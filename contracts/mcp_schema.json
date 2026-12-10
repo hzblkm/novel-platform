@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/hzblkm/novel-platform/contracts/mcp_schema.json",
+  "title": "Novel Platform MCP Tool Contract",
+  "description": "Seven MCP tools. Short deterministic tools are synchronous; outline and chapter generation are asynchronous and return a workflow_id immediately.",
+  "type": "object",
+  "required": ["tools"],
+  "properties": {
+    "tools": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/tool" }
+    }
+  },
+  "$defs": {
+    "tool": {
+      "type": "object",
+      "required": ["name", "description", "execution", "inputSchema", "outputSchema"],
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "execution": { "type": "string", "enum": ["sync", "async"] },
+        "inputSchema": { "type": "object" },
+        "outputSchema": { "type": "object" }
+      }
+    },
+    "workflowStatus": {
+      "type": "object",
+      "required": ["workflow_id", "status", "current_step"],
+      "properties": {
+        "workflow_id": { "type": "string", "format": "uuid" },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "running", "waiting_confirm", "completed", "failed", "cancelled"]
+        },
+        "current_step": { "type": "string" },
+        "step_artifacts": { "type": "object", "additionalProperties": true },
+        "error": { "type": ["string", "null"] }
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "query_lorebook",
+      "description": "Search the lorebook with jieba-segmented full text and/or 1024-dim BGE-M3 vectors. Read-only and synchronous.",
+      "execution": "sync",
+      "inputSchema": {
+        "type": "object",
+        "required": ["book_id", "query"],
+        "properties": {
+          "book_id": { "type": "string", "format": "uuid" },
+          "query": { "type": "string", "minLength": 1 },
+          "top_k": { "type": "integer", "minimum": 1, "maximum": 50, "default": 8 },
+          "mode": { "type": "string", "enum": ["keyword", "vector", "hybrid"], "default": "hybrid" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["chunks"],
+        "properties": {
+          "chunks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["chunk_id", "content", "score"],
+              "properties": {
+                "chunk_id": { "type": "string", "format": "uuid" },
+                "content": { "type": "string" },
+                "score": { "type": "number" },
+                "chapter_num": { "type": ["integer", "null"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "get_world_state",
+      "description": "Return the current world state assembled from non-dirty fact snapshots and open loops. Read-only and synchronous.",
+      "execution": "sync",
+      "inputSchema": {
+        "type": "object",
+        "required": ["book_id"],
+        "properties": {
+          "book_id": { "type": "string", "format": "uuid" },
+          "up_to_chapter": { "type": ["integer", "null"], "minimum": 1 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["facts", "open_loops"],
+        "properties": {
+          "facts": { "type": "array", "items": { "type": "object" } },
+          "open_loops": { "type": "array", "items": { "type": "object" } }
+        }
+      }
+    },
+    {
+      "name": "check_consistency_gates",
+      "description": "Run deterministic local consistency rules only. Semantic gates belong to the async pipeline. Synchronous.",
+      "execution": "sync",
+      "inputSchema": {
+        "type": "object",
+        "required": ["book_id", "draft_text"],
+        "properties": {
+          "book_id": { "type": "string", "format": "uuid" },
+          "draft_text": { "type": "string" },
+          "chapter_num": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["passed", "violations"],
+        "properties": {
+          "passed": { "type": "boolean" },
+          "violations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["rule", "message"],
+              "properties": {
+                "rule": { "type": "string" },
+                "message": { "type": "string" },
+                "severity": { "type": "string", "enum": ["warning", "error"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "deslop_text",
+      "description": "Apply deterministic de-AI-flavor rules to text. No LLM call. Synchronous.",
+      "execution": "sync",
+      "inputSchema": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": { "type": "string" },
+          "profile": { "type": "string", "enum": ["light", "standard", "aggressive"], "default": "standard" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["text", "diff"],
+        "properties": {
+          "text": { "type": "string" },
+          "diff": { "type": "array", "items": { "type": "object" } }
+        }
+      }
+    },
+    {
+      "name": "create_book_outline",
+      "description": "Start outline generation asynchronously. Returns a workflow_id immediately; poll with get_workflow_status.",
+      "execution": "async",
+      "inputSchema": {
+        "type": "object",
+        "required": ["book_id"],
+        "properties": {
+          "book_id": { "type": "string", "format": "uuid" },
+          "premise": { "type": "string", "default": "" },
+          "volume_count": { "type": "integer", "minimum": 1, "maximum": 20, "default": 1 },
+          "chapter_count": { "type": "integer", "minimum": 1, "maximum": 500, "default": 30 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["workflow_id"],
+        "properties": {
+          "workflow_id": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "enum": ["pending"] }
+        }
+      }
+    },
+    {
+      "name": "write_next_chapter",
+      "description": "Start chapter generation asynchronously. Returns a workflow_id immediately; poll with get_workflow_status or subscribe to the SSE stream.",
+      "execution": "async",
+      "inputSchema": {
+        "type": "object",
+        "required": ["book_id", "chapter_num"],
+        "properties": {
+          "book_id": { "type": "string", "format": "uuid" },
+          "chapter_num": { "type": "integer", "minimum": 1 },
+          "hint": { "type": "string", "default": "" },
+          "auto_confirm": { "type": "boolean", "default": false }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["workflow_id"],
+        "properties": {
+          "workflow_id": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "enum": ["pending"] }
+        }
+      }
+    },
+    {
+      "name": "get_workflow_status",
+      "description": "Poll the current state of a workflow. The workflows table is the single source of truth. Synchronous short tool.",
+      "execution": "sync",
+      "inputSchema": {
+        "type": "object",
+        "required": ["workflow_id"],
+        "properties": {
+          "workflow_id": { "type": "string", "format": "uuid" },
+          "include_artifacts": { "type": "boolean", "default": false }
+        }
+      },
+      "outputSchema": { "$ref": "#/$defs/workflowStatus" }
+    }
+  ]
+}
