@@ -36,7 +36,9 @@ services:
       timeout: 3s
       retries: 5
   minio:
-    image: minio/minio:latest
+    # minio/minio was removed from Docker Hub in 2026-09; pgsty/minio is a
+    # maintained S3-compatible drop-in replacement.
+    image: pgsty/minio:latest
     container_name: novel_minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -49,6 +51,12 @@ services:
 
     volumes:
       - minio_data:/data
+
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
 volumes:
   pg_data:

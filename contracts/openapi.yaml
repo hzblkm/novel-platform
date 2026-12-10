@@ -1,0 +1,483 @@
+openapi: 3.1.0
+info:
+  title: Novel Platform API
+  description: Phase A backend core engine — multi-tenant, optimistic-locked, workflow-backed.
+  version: 0.1.0
+paths:
+  /api/v1/books/{book_id}/chapters/{num}/workflow/start:
+    post:
+      tags:
+      - chapters
+      summary: Start Chapter Workflow
+      operationId: start_chapter_workflow_api_v1_books__book_id__chapters__num__workflow_start_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: num
+        in: path
+        required: true
+        schema:
+          type: integer
+          exclusiveMinimum: 0
+          title: Num
+      - name: hint
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Hint
+      - name: auto_confirm
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Auto Confirm
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowStartResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/chapters/{num}:
+    patch:
+      tags:
+      - chapters
+      summary: Update Chapter
+      operationId: update_chapter_api_v1_books__book_id__chapters__num__patch
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: num
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Num
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChapterUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Update Chapter Api V1 Books  Book Id  Chapters  Num  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/snapshots/{num}:
+    patch:
+      tags:
+      - chapters
+      summary: Update Snapshot
+      operationId: update_snapshot_api_v1_books__book_id__snapshots__num__patch
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: num
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Num
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SnapshotUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Update Snapshot Api V1 Books  Book Id  Snapshots  Num  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/workflows/{workflow_id}/stream:
+    get:
+      tags:
+      - workflows
+      summary: Stream Workflow
+      operationId: stream_workflow_api_v1_workflows__workflow_id__stream_get
+      parameters:
+      - name: workflow_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Workflow Id
+      - name: max_wait
+        in: query
+        required: false
+        schema:
+          type: number
+          maximum: 60
+          exclusiveMinimum: 0
+          default: 5.0
+          title: Max Wait
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/workflows/{workflow_id}:
+    get:
+      tags:
+      - workflows
+      summary: Get Workflow
+      operationId: get_workflow_api_v1_workflows__workflow_id__get
+      parameters:
+      - name: workflow_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Workflow Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowStatusResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/workflows/{workflow_id}/confirm:
+    post:
+      tags:
+      - workflows
+      summary: Confirm Workflow
+      operationId: confirm_workflow_api_v1_workflows__workflow_id__confirm_post
+      parameters:
+      - name: workflow_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Workflow Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowStatusResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/workflows/{workflow_id}/retry:
+    post:
+      tags:
+      - workflows
+      summary: Retry Workflow
+      operationId: retry_workflow_api_v1_workflows__workflow_id__retry_post
+      parameters:
+      - name: workflow_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Workflow Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetryRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowStatusResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/open-loops/{loop_id}:
+    patch:
+      tags:
+      - open-loops
+      summary: Update Open Loop
+      operationId: update_open_loop_api_v1_open_loops__loop_id__patch
+      parameters:
+      - name: loop_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Loop Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenLoopUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Update Open Loop Api V1 Open Loops  Loop Id  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /health:
+    get:
+      tags:
+      - ops
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+                title: Response Health Health Get
+components:
+  schemas:
+    ChapterUpdate:
+      properties:
+        title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Title
+        content:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Content
+        status:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+        is_published:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Is Published
+      type: object
+      title: ChapterUpdate
+    ConfirmRequest:
+      properties:
+        decision:
+          type: string
+          title: Decision
+          default: approve
+        note:
+          type: string
+          title: Note
+          default: ''
+      type: object
+      title: ConfirmRequest
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    OpenLoopUpdate:
+      properties:
+        title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Title
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        status:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+        closed_chapter:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Closed Chapter
+      type: object
+      title: OpenLoopUpdate
+    RetryRequest:
+      properties:
+        from_step:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: From Step
+      type: object
+      title: RetryRequest
+    SnapshotUpdate:
+      properties:
+        facts:
+          anyOf:
+          - items:
+              additionalProperties: true
+              type: object
+            type: array
+          - type: 'null'
+          title: Facts
+        is_dirty:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Is Dirty
+      type: object
+      title: SnapshotUpdate
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+    WorkflowStartResponse:
+      properties:
+        workflow_id:
+          type: string
+          format: uuid
+          title: Workflow Id
+        status:
+          type: string
+          title: Status
+      type: object
+      required:
+      - workflow_id
+      - status
+      title: WorkflowStartResponse
+    WorkflowStatusResponse:
+      properties:
+        workflow_id:
+          type: string
+          format: uuid
+          title: Workflow Id
+        status:
+          type: string
+          title: Status
+        current_step:
+          type: string
+          title: Current Step
+        step_artifacts:
+          additionalProperties: true
+          type: object
+          title: Step Artifacts
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        version:
+          type: integer
+          title: Version
+      type: object
+      required:
+      - workflow_id
+      - status
+      - current_step
+      - version
+      title: WorkflowStatusResponse

@@ -1,0 +1,1 @@
+"""Novel Platform backend application."""
