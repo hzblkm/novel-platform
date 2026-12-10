@@ -3,8 +3,11 @@ import {
   INITIAL_FACT_SNAPSHOT,
   INITIAL_OPEN_LOOPS,
   INITIAL_VOLUMES,
+  WORKSPACE_META,
 } from '@/mocks/mockData'
 import {
+  IS_MOCK_MODE,
+  patchSnapshot,
   startChapterGenerationStream,
   type WorkflowStreamHandle,
 } from '@/services/workflowClient'
@@ -186,7 +189,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     })
   },
 
-  reconcileFactSnapshot: () =>
+  reconcileFactSnapshot: () => {
+    const current = get().factSnapshot
+    if (!IS_MOCK_MODE) {
+      void patchSnapshot(WORKSPACE_META.book_id, current.chapter_number, {
+        is_dirty: false,
+      }).catch(() => {
+        // 保留本地提示；真实后端错误由接口日志暴露
+      })
+    }
     set((state) => ({
       factSnapshot: {
         ...state.factSnapshot,
@@ -199,7 +210,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         ...vol,
         chapters: vol.chapters.map((ch) => ({ ...ch, is_dirty: false })),
       })),
-    })),
+    }))
+  },
 
   startGenerateChapter: () => {
     const state = get()
@@ -311,6 +323,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
 
     activeStreamHandle = startChapterGenerationStream({
+      bookId: WORKSPACE_META.book_id,
       chapterId: targetChapter.id,
       chapterNumber: targetChapter.number,
       stylePreset: state.stylePreset,

@@ -7,6 +7,7 @@ import type {
 
 export const WORKSPACE_META = {
   workspace_id: 'ws_novel_cangming_01',
+  book_id: '00000000-0000-4000-8000-000000000001',
   created_by: 'author_lin',
   book_title: '问道沧溟',
   genre: '古典仙侠 · 悬疑权谋',
