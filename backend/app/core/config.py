@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     embedding_base_url: str = "https://api.siliconflow.cn/v1"
     embedding_api_key: str = ""
     embedding_model: str = "BAAI/bge-m3"
+    embedding_mock: bool = False
 
     default_llm_model: str = "deepseek/deepseek-chat"
     default_llm_api_key: str = ""
