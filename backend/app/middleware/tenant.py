@@ -15,7 +15,7 @@ _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4
 class TenantMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         settings = get_settings()
-        if request.url.path.startswith(("/docs", "/openapi.json", "/redoc", "/health", "/mcp")):
+        if request.url.path.startswith(("/docs", "/openapi.json", "/redoc", "/health", "/mcp", "/api/v1/evals/")):
             return await call_next(request)
         raw = request.headers.get(settings.workspace_header)
         if not raw or not _UUID.match(raw):

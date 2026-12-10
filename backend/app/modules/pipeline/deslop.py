@@ -36,7 +36,7 @@ class Signal:
 SIGNALS: tuple[Signal, ...] = (
     Signal("not-is-comparison", ADVISORY, "高频 AI 对比句式；删掉否定铺垫，直接写后项", r"不是[^。！？\n]{1,20}，而是[^。！？\n]{1,30}"),
     Signal("reverse-not-is", REVIEW_REQUIRED, "反向否定铺垫；直接写结论", r"并非[^。！？\n]{1,20}，而是|与其说[^。！？\n]{1,20}，不如说"),
-    Signal("negation-parade", ADVISORY, "否定排比；删掉否定清单，直接写现场", r"没有[^。！？\n]{1,15}，没有"),
+    Signal("negation-parade", ADVISORY, "否定排比；删掉否定清单，直接写现场", r"没有[^。！？\n]{1,15}，没有|不是[^。！？\n]{1,15}，不是[^。！？\n]{1,15}，甚至不是"),
     Signal("negation-pair-tic", REVIEW_REQUIRED, "没有 X，只有 Z 模板；直接写现场", r"没有[^。！？\n]{1,15}，只有"),
     Signal("voice-contrast", ADVISORY, "音量反差腔；删铺垫写台词分量", r"声音(?:不大|不高)[^。！？\n]{0,10}(?:却|但)"),
     Signal("em-dash", ADVISORY, "破折号过密；改标点", r"——", threshold=3),
@@ -46,7 +46,13 @@ SIGNALS: tuple[Signal, ...] = (
     Signal("trailer-summary", REVIEW_REQUIRED, "命运/注定式升华；删空洞总结", r"注定|终将|即将掀起|命运的安排"),
     Signal("formulaic-parallelism", ADVISORY, "工整栏目式排比；改自然口语", r"首先[^。！？\n]{0,30}其次|一方面[^。！？\n]{0,40}另一方面"),
     Signal("quote-emphasis-tic", ADVISORY, "滥加引号强调", r"[\"“][^\"”]{1,8}[\"”]", threshold=3),
-    Signal("cliche-density-tic", ADVISORY, "高危 AI 套词扎堆", r"仿佛|一丝|深吸一口气|缓缓|微微", threshold=3),
+    Signal(
+        "cliche-density-tic",
+        ADVISORY,
+        "高危 AI 套词扎堆",
+        r"空气仿佛凝固|嘴角[^。！？\n]{0,8}勾起[^。！？\n]{0,8}弧度|蓄势待发的猎豹|这一切的一切|命运齿轮|前所未有的风暴|深吸了?一口气|声音低沉而富有磁性|从某种意义上来说|不仅仅[^。！？\n]{0,20}更是|精准、冷酷、毫不留情|在这个弱肉强食|近乎残忍|无声[^。！？\n]{0,8}默契|沉默像一张无形的网|几分戏谑|如潮水般涌遍|打破了某种无形的枷锁|心跳不由自主地漏了一拍|惊天阴谋|千言万语都显得苍白无力|镌刻在灵魂深处|首先，必须明确的是|值得一提|如果你仔细观察|仿佛|一丝|缓缓|微微",
+        threshold=2,
+    ),
     Signal("metaphor-density-tic", ADVISORY, "比喻扎堆", r"仿佛|宛如|像是|犹如", threshold=3),
     Signal("dramatic-cliche-tic", ADVISORY, "戏剧化套式反应", r"瞳孔一缩|心头一震|眼底闪过|如遭雷击"),
     Signal("romance-cliche-tic", ADVISORY, "女频油腻套路", r"壁咚|喉结滚动|眸色一暗|空气发烫|小女人还想跑"),
@@ -60,7 +66,7 @@ SIGNALS: tuple[Signal, ...] = (
     Signal("low-connective-density-tic", ADVISORY, "缺口语因果连接", r"因为|所以|但是|于是|不过", threshold=1, checker="low_connective"),
     Signal("staccato-paragraph-tic", ADVISORY, "一行一句的均匀碎段", r"", threshold=3, checker="staccato"),
     Signal("long-paragraph", ADVISORY, "段落过长，按镜头断段", r"", threshold=500, checker="long_paragraph"),
-    Signal("abstract-summary-tic", ADVISORY, "空泛总结句", r"总之|总而言之|可以说|归根结底"),
+    Signal("abstract-summary-tic", ADVISORY, "空泛总结句", r"总之|总而言之|可以说|归根结底|在这个[^。！？\n]{1,12}世界里"),
     Signal("reasoning-chain-tic", ADVISORY, "公文推导腔", r"因为[^。！？\n]{1,30}所以[^。！？\n]{1,30}"),
     Signal("system-notice-formality-tic", ADVISORY, "系统提示语气过硬", r"【系统提示】|检测到[^。！？\n]{0,20}|任务完成"),
 )
