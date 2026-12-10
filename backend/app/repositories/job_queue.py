@@ -1,13 +1,16 @@
-"""JobQueue implementations: ARQ (production) and in-memory (tests)."""
+"""JobQueue implementations: ARQ (production) and inline (tests)."""
 
+import asyncio
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import urlparse
 
 import arq
-from redis.asyncio import Redis
 
 from app.repositories.base import JobQueue
+
+Handler = Callable[[dict[str, Any]], Awaitable[None]]
 
 
 def _settings_from_url(url: str) -> arq.connections.RedisSettings:
@@ -40,15 +43,31 @@ class ArqJobQueue:
             await self._pool.aclose()
 
 
-class InMemoryJobQueue:
+class InlineJobQueue:
+    """Deterministic in-process queue; handlers run as background tasks."""
+
     def __init__(self) -> None:
-        self.jobs: list[tuple[str, dict[str, Any]]] = []
+        self.handlers: dict[str, Handler] = {}
+        self.tasks: list[asyncio.Task] = []
+        self.enqueued: list[tuple[str, dict[str, Any]]] = []
+
+    def register(self, name: str, handler: Handler) -> None:
+        self.handlers[name] = handler
 
     async def enqueue(self, task: str, payload: dict[str, Any]) -> str:
         job_id = str(uuid.uuid4())
-        self.jobs.append((task, {"job_id": job_id, **payload}))
+        self.enqueued.append((task, payload))
+        handler = self.handlers.get(task)
+        if handler is not None:
+            self.tasks.append(asyncio.create_task(handler(payload)))
         return job_id
+
+    async def drain(self) -> None:
+        while self.tasks:
+            pending = list(self.tasks)
+            self.tasks.clear()
+            await asyncio.gather(*pending)
 
 
 def build_job_queue(redis_url: str, in_memory: bool = False) -> JobQueue:
-    return InMemoryJobQueue() if in_memory else ArqJobQueue(redis_url)
+    return InlineJobQueue() if in_memory else ArqJobQueue(redis_url)

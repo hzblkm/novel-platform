@@ -32,6 +32,12 @@ def get_job_queue() -> JobQueue:
     return _job_queue
 
 
+def set_job_queue(queue: JobQueue) -> None:
+    """Replace the process-wide queue (tests use an inline deterministic queue)."""
+    global _job_queue
+    _job_queue = queue
+
+
 def get_blob_store() -> BlobStore:
     return _blob_store
 

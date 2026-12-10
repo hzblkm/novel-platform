@@ -5,12 +5,15 @@ os.environ.setdefault(
     "DATABASE_URL",
     "postgresql+asyncpg://novel:novel_dev_pass@localhost:5432/novel_db",
 )
+os.environ.setdefault("LLM_MOCK_MODE", "true")
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402
 
-from app.core.deps import get_store  # noqa: E402
+from app.core.deps import get_job_queue, get_store, set_job_queue  # noqa: E402
 from app.main import app  # noqa: E402
+from app.modules.pipeline.dag import register_inline_handlers  # noqa: E402
+from app.repositories.job_queue import InlineJobQueue  # noqa: E402
 
 WORKSPACE_ID = str(uuid.UUID(int=1))
 USER_ID = str(uuid.UUID(int=2))
@@ -38,7 +41,15 @@ async def reset_database():
         "VALUES (:id, 'dev', :slug, :uid, :uid)",
         {"id": WORKSPACE_ID, "slug": "dev-" + WORKSPACE_ID, "uid": USER_ID},
     )
+    queue = InlineJobQueue()
+    await register_inline_handlers(queue)
+    set_job_queue(queue)
     yield
+
+
+@pytest.fixture
+def queue():
+    return get_job_queue()
 
 
 @pytest.fixture

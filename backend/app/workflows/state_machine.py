@@ -10,8 +10,21 @@ from typing import Any
 from app.core.errors import ConflictError, NotFoundError
 from app.repositories.base import JobQueue, StateStore
 
-CHAPTER_STEPS = ("init", "retrieve", "draft", "gate", "deslop", "wait_confirm", "finalize")
+# ADR-003: standard I/O module chain. `workflows.current_step` is the pointer;
+# every artifact is persisted so a restarted worker resumes from this row.
+CHAPTER_STEPS = (
+    "init",
+    "rag_retrieve",
+    "outline_gen",
+    "wait_confirm",
+    "chapter_draft",
+    "hard_gates",
+    "sidecar_semantic_deslop",
+    "ledger_commit",
+    "completed",
+)
 OUTLINE_STEPS = ("init", "outline", "wait_confirm", "finalize")
+DAG_STEPS = CHAPTER_STEPS
 TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
 
 

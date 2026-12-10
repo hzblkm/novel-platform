@@ -90,7 +90,7 @@ async def test_published_rewrite_marks_downstream_dirty(client, headers, seeded_
 
 
 @pytest.mark.asyncio
-async def test_workflow_suspend_and_resume(client, headers, seeded_chapter):
+async def test_workflow_suspend_and_resume(client, headers, seeded_chapter, queue):
     started = await client.post(
         f"/api/v1/books/{BOOK_ID}/chapters/1/workflow/start",
         headers=headers,
@@ -99,13 +99,14 @@ async def test_workflow_suspend_and_resume(client, headers, seeded_chapter):
     workflow_id = started.json()["workflow_id"]
 
     store = get_store()
+    await queue.drain()
     workflow = await load_workflow(store, workflow_id, WORKSPACE_ID)
-    assert workflow["status"] == "pending"
-    assert workflow["current_step"] == "init"
+    assert workflow["status"] == "waiting_confirm"
+    assert workflow["current_step"] == "wait_confirm"
 
     suspended = await suspend(
         store, workflow_id, WORKSPACE_ID, workflow["version"],
-        {"draft": "第一章草稿", "gate_warning": "none"},
+        {**dict(workflow["step_artifacts"]), "draft": "第一章草稿", "gate_warning": "none"},
     )
     assert suspended["status"] == "waiting_confirm"
 
@@ -123,8 +124,9 @@ async def test_workflow_suspend_and_resume(client, headers, seeded_chapter):
     assert confirmed.status_code == 200, confirmed.text
     body = confirmed.json()
     assert body["status"] == "running"
-    assert body["current_step"] == "finalize"
+    assert body["current_step"] == "chapter_draft"
     assert body["step_artifacts"]["confirmed"] is True
+    await queue.drain()
 
     stream = await client.get(
         f"/api/v1/workflows/{workflow_id}/stream?max_wait=1",

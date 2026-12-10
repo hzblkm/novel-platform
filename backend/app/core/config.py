@@ -30,6 +30,7 @@ class Settings(BaseSettings):
 
     default_llm_model: str = "deepseek/deepseek-chat"
     default_llm_api_key: str = ""
+    llm_mock_mode: bool = False
 
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
