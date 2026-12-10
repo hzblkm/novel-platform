@@ -84,6 +84,47 @@ export interface WorkflowCheckpoint {
   canRetry: boolean
 }
 
+export interface HardConstraintRule {
+  id: string
+  category: '力量体系' | '地理时空' | '禁忌铁律' | '角色红线'
+  title: string
+  rule: string
+  strictness: 'hard' | 'soft'
+}
+
+export interface WorldBible {
+  title: string
+  genre: string
+  defaultStylePreset: StylePresetId
+  targetWords: number
+  synopsis: string
+  hardConstraints: HardConstraintRule[]
+  updatedAt: string
+}
+
+export interface LoreDocument {
+  id: string
+  filename: string
+  format: 'md' | 'txt'
+  sizeBytes: number
+  chunkCount: number
+  status: 'parsing' | 'segmenting' | 'embedding' | 'indexed'
+  preview: string
+  uploadedAt: string
+}
+
+export interface BookProject {
+  id: string
+  workspace_id: string
+  created_by: string
+  worldBible: WorldBible
+  volumes: VolumeNode[]
+  activeChapterId: string
+  factSnapshot: FactSnapshot
+  openLoops: OpenLoop[]
+  loreDocuments: LoreDocument[]
+}
+
 export interface SnapshotDimensionItem {
   key: string
   label: string

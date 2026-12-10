@@ -2,8 +2,10 @@ import { CheckCircle2, Info, AlertTriangle, X } from 'lucide-react'
 import { CenterEditorPane } from '@/components/editor/CenterEditorPane'
 import { StudioHeader } from '@/components/layout/StudioHeader'
 import { LeftSidebar } from '@/components/left-sidebar/LeftSidebar'
+import { BookSwitcherModal } from '@/components/modals/BookSwitcherModal'
 import { ByokSettingsModal } from '@/components/modals/ByokSettingsModal'
 import { OptimisticLockModal } from '@/components/modals/OptimisticLockModal'
+import { WorldBibleModal } from '@/components/modals/WorldBibleModal'
 import { RightSidebar } from '@/components/right-sidebar/RightSidebar'
 import { useStudioStore } from '@/store/useStudioStore'
 import { cn } from '@/lib/utils'
@@ -26,7 +28,7 @@ function StudioToastBanner() {
       id="studio-action-toast"
       role="status"
       className={cn(
-        'fixed bottom-4 right-4 z-40 flex max-w-[420px] items-center gap-2 rounded-lg border px-3.5 py-2.5 text-xs shadow-lg',
+        'fixed bottom-4 right-4 z-40 flex max-w-[440px] items-center gap-2 rounded-lg border px-3.5 py-2.5 text-xs shadow-lg',
         toast.tone === 'success'
           ? 'border-teal-300 bg-teal-50 text-teal-950'
           : toast.tone === 'warning'
@@ -57,6 +59,8 @@ export default function App() {
         <CenterEditorPane />
         <RightSidebar />
       </div>
+      <BookSwitcherModal />
+      <WorldBibleModal />
       <ByokSettingsModal />
       <OptimisticLockModal />
       <StudioToastBanner />

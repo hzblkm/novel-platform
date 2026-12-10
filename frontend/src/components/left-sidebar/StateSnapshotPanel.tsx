@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Database,
+  FolderOpen,
   Pencil,
   RefreshCw,
   RotateCcw,
@@ -17,6 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useStudioStore } from '@/store/useStudioStore'
 import type { SnapshotDimensionItem } from '@/types/studio'
 import { cn } from '@/lib/utils'
+import { LoreImportPanel } from './LoreImportPanel'
 
 const GROUP_META: Record<SnapshotDimensionItem['group'], string> = {
   scene: '场景与承接 (01–05)',
@@ -27,6 +29,7 @@ const GROUP_META: Record<SnapshotDimensionItem['group'], string> = {
 export function StateSnapshotPanel() {
   const factSnapshot = useStudioStore((s) => s.factSnapshot)
   const openLoops = useStudioStore((s) => s.openLoops)
+  const loreDocuments = useStudioStore((s) => s.loreDocuments)
   const reconcileFactSnapshot = useStudioStore((s) => s.reconcileFactSnapshot)
   const updateSnapshotDimension = useStudioStore((s) => s.updateSnapshotDimension)
   const updateOpenLoopItem = useStudioStore((s) => s.updateOpenLoopItem)
@@ -122,18 +125,29 @@ export function StateSnapshotPanel() {
         </div>
       )}
 
-      {/* 15维状态快照 & 未闭合伏笔 Tabs */}
+      {/* 15维状态快照 / 未闭合伏笔 / 参考设定资料库 Tabs */}
       <Tabs defaultValue="snapshot" className="flex min-h-0 flex-1 flex-col px-3 pt-3">
-        <TabsList className="grid w-full shrink-0 grid-cols-2">
-          <TabsTrigger value="snapshot" className="text-[11px]">
+        <TabsList className="grid w-full shrink-0 grid-cols-3">
+          <TabsTrigger value="snapshot" className="px-1.5 text-[11px]">
             <Database className="h-3 w-3" />
-            15维状态快照
+            15维快照
           </TabsTrigger>
-          <TabsTrigger value="loops" className="text-[11px]">
+          <TabsTrigger value="loops" className="px-1.5 text-[11px]">
             <Bookmark className="h-3 w-3" />
-            未闭合伏笔
+            伏笔
             <span className="rounded bg-stone-200/80 px-1 font-mono text-[10px] text-stone-700">
               {activeLoopsCount}
+            </span>
+          </TabsTrigger>
+          <TabsTrigger
+            id="tab-lore-library"
+            value="lore"
+            className="px-1.5 text-[11px]"
+          >
+            <FolderOpen className="h-3 w-3" />
+            资料库
+            <span className="rounded bg-stone-200/80 px-1 font-mono text-[10px] text-stone-700">
+              {loreDocuments.length}
             </span>
           </TabsTrigger>
         </TabsList>
@@ -405,6 +419,13 @@ export function StateSnapshotPanel() {
               )
             })}
           </div>
+        </TabsContent>
+
+        <TabsContent
+          value="lore"
+          className="mt-2.5 flex-1 overflow-y-auto pb-4 pr-0.5"
+        >
+          <LoreImportPanel />
         </TabsContent>
       </Tabs>
     </div>

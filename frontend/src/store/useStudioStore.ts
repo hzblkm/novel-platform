@@ -1,9 +1,7 @@
 import { create } from 'zustand'
 import {
+  INITIAL_BOOKS,
   INITIAL_BYOK_CONFIG,
-  INITIAL_FACT_SNAPSHOT,
-  INITIAL_OPEN_LOOPS,
-  INITIAL_VOLUMES,
   WORKSPACE_META,
 } from '@/mocks/mockData'
 import {
@@ -16,12 +14,15 @@ import {
   type WorkflowStreamHandle,
 } from '@/services/workflowClient'
 import type {
+  BookProject,
   ByokConfig,
   ByokProviderId,
   ChapterItem,
   DeslopDiff,
   FactSnapshot,
   GateWarning,
+  HardConstraintRule,
+  LoreDocument,
   OpenLoop,
   OptimisticLockConflict,
   SSEEventMessage,
@@ -29,6 +30,7 @@ import type {
   VolumeNode,
   WorkflowCheckpoint,
   WorkflowStep,
+  WorldBible,
 } from '@/types/studio'
 
 export interface EditorImperativeBridge {
@@ -54,6 +56,29 @@ function maskApiKey(rawKey: string): string {
   return `${prefix}****${trimmed.slice(-4)}`
 }
 
+function makeUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0
+    const v = c === 'x' ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
+}
+
+function triggerFileDownload(filename: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 interface StudioToast {
   id: number
   message: string
@@ -61,6 +86,15 @@ interface StudioToast {
 }
 
 interface StudioState {
+  // Multi-book Shelf & World Bible
+  books: BookProject[]
+  activeBookId: string
+  worldBible: WorldBible
+  loreDocuments: LoreDocument[]
+  isBookSwitcherOpen: boolean
+  isWorldBibleOpen: boolean
+
+  // Active Book Workspace State
   volumes: VolumeNode[]
   activeChapterId: string
   factSnapshot: FactSnapshot
@@ -111,6 +145,25 @@ interface StudioState {
   setActiveIssueId: (id: string | null) => void
   updateLiveStats: (wordCount: number, paragraphIndex: number) => void
   updateChapterContent: (chapterId: string, content: string, wordCount: number) => void
+
+  // Bookshelf, World Bible, Lore Import & Full-Book Export Actions
+  openBookSwitcher: () => void
+  closeBookSwitcher: () => void
+  openWorldBible: () => void
+  closeWorldBible: () => void
+  switchBook: (bookId: string) => void
+  createNewBook: (params: {
+    title: string
+    genre: string
+    defaultStylePreset: StylePresetId
+    targetWords: number
+    synopsis: string
+    hardConstraints: HardConstraintRule[]
+  }) => void
+  saveWorldBible: (nextBible: WorldBible) => void
+  importLoreDocument: (params: { filename: string; content: string }) => void
+  deleteLoreDocument: (docId: string) => void
+  exportFullBook: (format: 'md' | 'txt') => void
 
   // BYOK Modal Actions
   openByokModal: () => void
@@ -163,6 +216,24 @@ function findChapter(volumes: VolumeNode[], chapterId: string): ChapterItem | un
   }
   return undefined
 }
+
+function syncCurrentBookIntoShelf(state: StudioState): BookProject[] {
+  return state.books.map((book) =>
+    book.id === state.activeBookId
+      ? {
+          ...book,
+          worldBible: state.worldBible,
+          volumes: state.volumes,
+          activeChapterId: state.activeChapterId,
+          factSnapshot: state.factSnapshot,
+          openLoops: state.openLoops,
+          loreDocuments: state.loreDocuments,
+        }
+      : book
+  )
+}
+
+const initialPrimaryBook = INITIAL_BOOKS[0]
 
 export const useStudioStore = create<StudioState>((set, get) => {
   const handleWorkflowEvent = (msg: SSEEventMessage) => {
@@ -257,11 +328,18 @@ export const useStudioStore = create<StudioState>((set, get) => {
   }
 
   return {
-    volumes: INITIAL_VOLUMES,
-    activeChapterId: 'ch_42',
-    factSnapshot: INITIAL_FACT_SNAPSHOT,
-    openLoops: INITIAL_OPEN_LOOPS,
-    stylePreset: 'fierce_action',
+    books: INITIAL_BOOKS,
+    activeBookId: initialPrimaryBook.id,
+    worldBible: initialPrimaryBook.worldBible,
+    loreDocuments: initialPrimaryBook.loreDocuments,
+    isBookSwitcherOpen: false,
+    isWorldBibleOpen: false,
+
+    volumes: initialPrimaryBook.volumes,
+    activeChapterId: initialPrimaryBook.activeChapterId,
+    factSnapshot: initialPrimaryBook.factSnapshot,
+    openLoops: initialPrimaryBook.openLoops,
+    stylePreset: initialPrimaryBook.worldBible.defaultStylePreset,
     instruction: '承接第41章毒箭左肩伤势，在石洞深处回收第12章无舌青铜铃伏笔并引出黑风峡内鬼线索',
     targetWordCount: 3000,
 
@@ -346,6 +424,355 @@ export const useStudioStore = create<StudioState>((set, get) => {
         })),
       })),
 
+    openBookSwitcher: () => set({ isBookSwitcherOpen: true }),
+    closeBookSwitcher: () => set({ isBookSwitcherOpen: false }),
+    openWorldBible: () => set({ isWorldBibleOpen: true }),
+    closeWorldBible: () => set({ isWorldBibleOpen: false }),
+
+    switchBook: (bookId) => {
+      const state = get()
+      if (bookId === state.activeBookId) {
+        set({ isBookSwitcherOpen: false })
+        return
+      }
+      if (activeStreamHandle) {
+        activeStreamHandle.cancel()
+        activeStreamHandle = null
+      }
+      const syncedBooks = syncCurrentBookIntoShelf(state)
+      const target = syncedBooks.find((b) => b.id === bookId)
+      if (!target) return
+
+      const targetChapter =
+        findChapter(target.volumes, target.activeChapterId) ??
+        target.volumes[0]?.chapters[0]
+
+      set({
+        books: syncedBooks,
+        activeBookId: target.id,
+        worldBible: target.worldBible,
+        volumes: target.volumes,
+        activeChapterId: targetChapter?.id ?? '',
+        factSnapshot: target.factSnapshot,
+        openLoops: target.openLoops,
+        loreDocuments: target.loreDocuments,
+        stylePreset: target.worldBible.defaultStylePreset,
+        isBookSwitcherOpen: false,
+        workflowStep: 'idle',
+        workflowLabel: '就绪 · 等待生成本章',
+        workflowProgress: 0,
+        isStreamingDraft: false,
+        lastError: null,
+        workflowCheckpoint: null,
+        outlineText: '',
+        outlineWaitMessage: '',
+        isOutlineConfirmed: false,
+        gateWarnings: [],
+        deslopDiffs: [],
+        activeIssueId: null,
+        liveWordCount: targetChapter?.word_count ?? 0,
+      })
+
+      editorBridge?.loadChapterContent(targetChapter?.content ?? '')
+      get().showToast(`已切换至作品《${target.worldBible.title}》`, 'info')
+    },
+
+    createNewBook: ({
+      title,
+      genre,
+      defaultStylePreset,
+      targetWords,
+      synopsis,
+      hardConstraints,
+    }) => {
+      const state = get()
+      if (activeStreamHandle) {
+        activeStreamHandle.cancel()
+        activeStreamHandle = null
+      }
+      const syncedBooks = syncCurrentBookIntoShelf(state)
+      const newBookId = makeUuid()
+      const firstChapterId = `ch_${newBookId.slice(0, 6)}_1`
+      const firstVolId = `vol_${newBookId.slice(0, 6)}_1`
+
+      const rulesSummary =
+        hardConstraints.map((r) => `${r.title}：${r.rule}`).join('；') ||
+        '遵循世界观圣经核心硬约束'
+
+      const newBible: WorldBible = {
+        title: title.trim() || '未命名新书',
+        genre: genre.trim() || '玄幻 · 长篇连载',
+        defaultStylePreset,
+        targetWords: Math.max(50000, targetWords || 1000000),
+        synopsis: synopsis.trim() || '新创建的长篇连载作品。',
+        hardConstraints,
+        updatedAt: '刚刚创建',
+      }
+
+      const newBook: BookProject = {
+        id: newBookId,
+        workspace_id: WORKSPACE_META.workspace_id,
+        created_by: WORKSPACE_META.created_by,
+        worldBible: newBible,
+        volumes: [
+          {
+            id: firstVolId,
+            title: '第一卷 · 启程',
+            order: 1,
+            chapters: [
+              {
+                id: firstChapterId,
+                workspace_id: WORKSPACE_META.workspace_id,
+                created_by: WORKSPACE_META.created_by,
+                version: 1,
+                volume_id: firstVolId,
+                number: 1,
+                title: '初章',
+                status: 'writing',
+                word_count: 0,
+                content: '',
+              },
+            ],
+          },
+        ],
+        activeChapterId: firstChapterId,
+        factSnapshot: {
+          id: `snap_${firstChapterId}`,
+          workspace_id: WORKSPACE_META.workspace_id,
+          created_by: WORKSPACE_META.created_by,
+          version: 1,
+          chapter_id: firstChapterId,
+          chapter_number: 1,
+          is_dirty: false,
+          updated_at: '刚刚初始化',
+          dimensions: [
+            { key: 'timeline_anchor', label: '01 时间锚点', value: '故事开篇 · 第1日', group: 'scene' },
+            { key: 'current_location', label: '02 当前地点', value: '起始场景（待细纲确认）', group: 'scene' },
+            { key: 'scene_atmosphere', label: '03 气候与氛围', value: '开篇悬念铺垫', group: 'scene' },
+            { key: 'present_characters', label: '04 在场角色', value: '主角（待补充）', group: 'scene' },
+            { key: 'previous_chapter_cliffhanger', label: '05 上章章末状态', value: '首章开篇，无前序遗留', group: 'scene' },
+            { key: 'protagonist_power_tier', label: '06 主角境界实力', value: '初始阶段', group: 'character' },
+            { key: 'protagonist_health_status', label: '07 伤势与体能', value: '状态完好', group: 'character' },
+            { key: 'inventory_items', label: '08 核心持有物', value: '随身初始装备', group: 'character' },
+            { key: 'resources_assets', label: '09 经济与消耗品', value: '基础盘缠', group: 'character' },
+            { key: 'character_relationships', label: '10 关键人际关系', value: '待建立关系网', group: 'character' },
+            { key: 'faction_standing', label: '11 阵营与声望', value: '初入局中', group: 'world' },
+            { key: 'character_mortality', label: '12 角色生死红线', value: '暂无已亡核心角色', group: 'world' },
+            { key: 'active_oaths', label: '13 已生效誓言/禁忌', value: '待立下核心目标', group: 'world' },
+            { key: 'world_rules_active', label: '14 世界观硬规则', value: rulesSummary, group: 'world' },
+            { key: 'information_asymmetry', label: '15 信息差与秘密', value: '开篇隐藏秘密待埋设', group: 'world' },
+          ],
+        },
+        openLoops: [],
+        loreDocuments: [],
+      }
+
+      set({
+        books: [newBook, ...syncedBooks],
+        activeBookId: newBook.id,
+        worldBible: newBook.worldBible,
+        volumes: newBook.volumes,
+        activeChapterId: firstChapterId,
+        factSnapshot: newBook.factSnapshot,
+        openLoops: [],
+        loreDocuments: [],
+        stylePreset: defaultStylePreset,
+        instruction: `为《${newBible.title}》撰写开篇第1章，建立核心冲突并严格遵守世界观圣经硬约束`,
+        isBookSwitcherOpen: false,
+        workflowStep: 'idle',
+        workflowLabel: '就绪 · 等待生成本章',
+        workflowProgress: 0,
+        isStreamingDraft: false,
+        lastError: null,
+        workflowCheckpoint: null,
+        outlineText: '',
+        outlineWaitMessage: '',
+        isOutlineConfirmed: false,
+        gateWarnings: [],
+        deslopDiffs: [],
+        activeIssueId: null,
+        liveWordCount: 0,
+      })
+
+      editorBridge?.loadChapterContent('')
+      get().showToast(`已创建新作品《${newBible.title}》并初始化 15 维状态快照`, 'success')
+    },
+
+    saveWorldBible: (nextBible) => {
+      const updatedBible: WorldBible = {
+        ...nextBible,
+        updatedAt: '刚刚保存',
+      }
+      const rulesText = updatedBible.hardConstraints
+        .map((r) => `${r.title}：${r.rule}`)
+        .join('；')
+
+      set((state) => {
+        const nextSnapshot: FactSnapshot = rulesText
+          ? {
+              ...state.factSnapshot,
+              version: state.factSnapshot.version + 1,
+              dimensions: state.factSnapshot.dimensions.map((d) =>
+                d.key === 'world_rules_active' ? { ...d, value: rulesText } : d
+              ),
+            }
+          : state.factSnapshot
+
+        return {
+          worldBible: updatedBible,
+          stylePreset: updatedBible.defaultStylePreset,
+          factSnapshot: nextSnapshot,
+          isWorldBibleOpen: false,
+          books: state.books.map((b) =>
+            b.id === state.activeBookId
+              ? { ...b, worldBible: updatedBible, factSnapshot: nextSnapshot }
+              : b
+          ),
+        }
+      })
+
+      get().showToast(
+        `已保存《${updatedBible.title}》世界观圣经（${updatedBible.hardConstraints.length} 条硬约束已同步至状态快照）`,
+        'success'
+      )
+    },
+
+    importLoreDocument: ({ filename, content }) => {
+      const ext = filename.toLowerCase().endsWith('.txt') ? 'txt' : 'md'
+      const docId = `lore_${Date.now().toString(36)}`
+      const sizeBytes = new Blob([content]).size
+      const estimatedChunks = Math.max(2, Math.ceil(content.replace(/\s+/g, '').length / 180))
+      const preview = content.trim().slice(0, 110).replace(/\s+/g, ' ') + (content.trim().length > 110 ? '…' : '')
+
+      const newDoc: LoreDocument = {
+        id: docId,
+        filename,
+        format: ext,
+        sizeBytes,
+        chunkCount: 0,
+        status: 'parsing',
+        preview,
+        uploadedAt: '处理中…',
+      }
+
+      set((s) => ({ loreDocuments: [newDoc, ...s.loreDocuments] }))
+
+      // 模拟后端切块 -> jieba 分词 -> BGE-M3 1024维向量化入库流水线
+      window.setTimeout(() => {
+        set((s) => ({
+          loreDocuments: s.loreDocuments.map((d) =>
+            d.id === docId ? { ...d, status: 'segmenting', chunkCount: estimatedChunks } : d
+          ),
+        }))
+      }, 280)
+
+      window.setTimeout(() => {
+        set((s) => ({
+          loreDocuments: s.loreDocuments.map((d) =>
+            d.id === docId ? { ...d, status: 'embedding' } : d
+          ),
+        }))
+      }, 650)
+
+      window.setTimeout(() => {
+        set((s) => ({
+          loreDocuments: s.loreDocuments.map((d) =>
+            d.id === docId
+              ? {
+                  ...d,
+                  status: 'indexed',
+                  chunkCount: estimatedChunks,
+                  uploadedAt: '刚刚入库',
+                }
+              : d
+          ),
+        }))
+        get().showToast(
+          `《${filename}》已切块为 ${estimatedChunks} 条 lore_chunks（jieba + BGE-M3 1024d 已入库）`,
+          'success'
+        )
+      }, 1050)
+    },
+
+    deleteLoreDocument: (docId) => {
+      const target = get().loreDocuments.find((d) => d.id === docId)
+      set((s) => ({
+        loreDocuments: s.loreDocuments.filter((d) => d.id !== docId),
+      }))
+      if (target) {
+        get().showToast(`已移除参考设定《${target.filename}》`, 'info')
+      }
+    },
+
+    exportFullBook: (format) => {
+      const state = get()
+      const { worldBible, volumes } = state
+      const totalChapters = volumes.reduce((sum, v) => sum + v.chapters.length, 0)
+
+      if (format === 'md') {
+        const mdLines: string[] = [
+          `# 《${worldBible.title}》`,
+          '',
+          `- **题材**: ${worldBible.genre}`,
+          `- **目标字数**: ${worldBible.targetWords.toLocaleString()} 字`,
+          `- **简介**: ${worldBible.synopsis}`,
+          '',
+          '## 世界观核心硬约束',
+          ...worldBible.hardConstraints.map(
+            (r) => `- **[${r.category} / ${r.strictness === 'hard' ? '红线' : '建议'}]** ${r.title}：${r.rule}`
+          ),
+          '',
+          '---',
+          '',
+        ]
+
+        for (const vol of volumes) {
+          mdLines.push(`## ${vol.title}`, '')
+          for (const ch of vol.chapters) {
+            mdLines.push(`### 第 ${ch.number} 章 · ${ch.title}`, '')
+            mdLines.push(ch.content.trim() || '（本章正文尚未撰写）', '')
+          }
+        }
+
+        triggerFileDownload(
+          `${worldBible.title}.md`,
+          mdLines.join('\n'),
+          'text/markdown;charset=utf-8'
+        )
+        get().showToast(
+          `已导出《${worldBible.title}.md》（共 ${volumes.length} 卷 ${totalChapters} 章）`,
+          'success'
+        )
+        return
+      }
+
+      const txtLines: string[] = [
+        `《${worldBible.title}》`,
+        `题材：${worldBible.genre}`,
+        `简介：${worldBible.synopsis}`,
+        '==================================================',
+        '',
+      ]
+
+      for (const vol of volumes) {
+        txtLines.push(`【${vol.title}】`, '')
+        for (const ch of vol.chapters) {
+          txtLines.push(`第 ${ch.number} 章 ${ch.title}`, '')
+          txtLines.push(ch.content.trim() || '（本章正文尚未撰写）', '', '--------------------------------------------------', '')
+        }
+      }
+
+      triggerFileDownload(
+        `${worldBible.title}.txt`,
+        txtLines.join('\n'),
+        'text/plain;charset=utf-8'
+      )
+      get().showToast(
+        `已导出《${worldBible.title}.txt》（共 ${volumes.length} 卷 ${totalChapters} 章）`,
+        'success'
+      )
+    },
+
     openByokModal: () => set({ isByokModalOpen: true }),
     closeByokModal: () => set({ isByokModalOpen: false }),
 
@@ -408,10 +835,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     reconcileFactSnapshot: () => {
-      const current = get().factSnapshot
+      const state = get()
+      const current = state.factSnapshot
       const nextVersion = current.version + 1
       if (!IS_MOCK_MODE) {
-        void patchSnapshot(WORKSPACE_META.book_id, current.chapter_number, {
+        void patchSnapshot(state.activeBookId, current.chapter_number, {
           facts: current.dimensions.map((d) => ({
             key: d.key,
             label: d.label,
@@ -420,15 +848,15 @@ export const useStudioStore = create<StudioState>((set, get) => {
           is_dirty: false,
         }).catch(() => {})
       }
-      set((state) => ({
+      set((s) => ({
         factSnapshot: {
-          ...state.factSnapshot,
+          ...s.factSnapshot,
           is_dirty: false,
           dirty_reason: undefined,
           version: nextVersion,
           updated_at: '刚刚校对同步',
         },
-        volumes: state.volumes.map((vol) => ({
+        volumes: s.volumes.map((vol) => ({
           ...vol,
           chapters: vol.chapters.map((ch) => ({ ...ch, is_dirty: false })),
         })),
@@ -439,14 +867,15 @@ export const useStudioStore = create<StudioState>((set, get) => {
     updateSnapshotDimension: (dimKey, nextValue) => {
       const trimmed = nextValue.trim()
       if (!trimmed) return
-      const current = get().factSnapshot
+      const state = get()
+      const current = state.factSnapshot
       const nextDimensions = current.dimensions.map((d) =>
         d.key === dimKey ? { ...d, value: trimmed } : d
       )
       const nextVersion = current.version + 1
 
       if (!IS_MOCK_MODE) {
-        void patchSnapshot(WORKSPACE_META.book_id, current.chapter_number, {
+        void patchSnapshot(state.activeBookId, current.chapter_number, {
           facts: nextDimensions.map((d) => ({
             key: d.key,
             label: d.label,
@@ -521,8 +950,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const state = get()
       const chapter =
         findChapter(state.volumes, state.activeChapterId) ??
-        findChapter(state.volumes, 'ch_42') ??
-        state.volumes[0].chapters[0]
+        state.volumes[0]?.chapters[0]
+      if (!chapter) return
 
       const localText =
         chapter.content.trim() ||
@@ -575,19 +1004,20 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     resolveConflictForceOverwrite: () => {
-      const conflict = get().optimisticLockConflict
+      const state = get()
+      const conflict = state.optimisticLockConflict
       if (!conflict) return
       const nextVersion = conflict.serverVersion + 1
 
       if (!IS_MOCK_MODE) {
-        void patchChapter(WORKSPACE_META.book_id, conflict.chapterNumber, {
+        void patchChapter(state.activeBookId, conflict.chapterNumber, {
           content: conflict.localContent,
         }).catch(() => {})
       }
 
-      set((state) => ({
+      set((s) => ({
         optimisticLockConflict: null,
-        volumes: state.volumes.map((vol) => ({
+        volumes: s.volumes.map((vol) => ({
           ...vol,
           chapters: vol.chapters.map((ch) =>
             ch.id === conflict.chapterId ? { ...ch, version: nextVersion } : ch
@@ -610,10 +1040,14 @@ export const useStudioStore = create<StudioState>((set, get) => {
       }
 
       const activeChapter = findChapter(state.volumes, state.activeChapterId)
+      const fallbackWriting = state.volumes
+        .flatMap((v) => v.chapters)
+        .find((c) => c.status === 'writing')
       const targetChapter =
-        activeChapter && activeChapter.status === 'writing'
+        (activeChapter && activeChapter.status === 'writing'
           ? activeChapter
-          : findChapter(state.volumes, 'ch_42') ?? state.volumes[0].chapters[0]
+          : fallbackWriting) ?? state.volumes[0]?.chapters[0]
+      if (!targetChapter) return
 
       set({
         activeChapterId: targetChapter.id,
@@ -632,7 +1066,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       })
 
       activeStreamHandle = startChapterGenerationStream({
-        bookId: WORKSPACE_META.book_id,
+        bookId: state.activeBookId,
         chapterId: targetChapter.id,
         chapterNumber: targetChapter.number,
         stylePreset: state.stylePreset,
