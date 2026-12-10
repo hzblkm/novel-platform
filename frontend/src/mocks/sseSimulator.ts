@@ -372,3 +372,155 @@ export function startMockWorkflowStream(params: {
     },
   }
 }
+
+/**
+ * 模拟工作流失败后调用 POST /api/v1/workflows/{workflow_id}/retry 从 step_artifacts 断点续传：
+ * 跳过已持久化的上下文检索与细纲确认阶段，直接从 drafting 恢复流式正文与旁路审校。
+ */
+export function startMockWorkflowResumeStream(params: {
+  workflowId: string
+  onEvent: (msg: SSEEventMessage) => void
+}): MockStreamController {
+  const abortController = new AbortController()
+  const { signal } = abortController
+
+  const emit = (msg: SSEEventMessage) => {
+    if (!signal.aborted) {
+      params.onEvent(msg)
+    }
+  }
+
+  const run = async () => {
+    try {
+      emit({
+        event: 'step_change',
+        data: {
+          workflow_id: params.workflowId,
+          step: 'drafting',
+          label: '已从 step_artifacts 断点续传 · 恢复正文流式写入',
+          progress: 62,
+        },
+      })
+      await wait(320, signal)
+
+      let totalChars = 0
+      let warningsCount = 0
+      let deslopCount = 0
+      const sidecarTimers: number[] = []
+
+      signal.addEventListener(
+        'abort',
+        () => {
+          sidecarTimers.forEach((id) => window.clearTimeout(id))
+        },
+        { once: true }
+      )
+
+      for (let pIdx = 0; pIdx < DRAFT_PARAGRAPHS.length; pIdx++) {
+        const para = DRAFT_PARAGRAPHS[pIdx]
+        if (pIdx > 0) {
+          emit({
+            event: 'draft_delta',
+            data: {
+              workflow_id: params.workflowId,
+              delta: '\n\n',
+              paragraph_index: pIdx,
+            },
+          })
+          await wait(70, signal)
+        }
+
+        const chunkSize = 4
+        for (let c = 0; c < para.text.length; c += chunkSize) {
+          const delta = para.text.slice(c, c + chunkSize)
+          totalChars += delta.length
+          emit({
+            event: 'draft_delta',
+            data: {
+              workflow_id: params.workflowId,
+              delta,
+              paragraph_index: pIdx,
+            },
+          })
+          await wait(22, signal)
+        }
+
+        if (para.gateWarning) {
+          const warningPayload = para.gateWarning
+          warningsCount += 1
+          sidecarTimers.push(
+            window.setTimeout(() => {
+              emit({
+                event: 'gate_warning',
+                data: { workflow_id: params.workflowId, warning: warningPayload },
+              })
+            }, 220)
+          )
+        }
+
+        if (para.deslopDiff) {
+          const diffPayload = para.deslopDiff
+          deslopCount += 1
+          sidecarTimers.push(
+            window.setTimeout(() => {
+              emit({
+                event: 'deslop_diff',
+                data: { workflow_id: params.workflowId, diff: diffPayload },
+              })
+            }, 360)
+          )
+        }
+      }
+
+      emit({
+        event: 'step_change',
+        data: {
+          workflow_id: params.workflowId,
+          step: 'sidecar_review',
+          label: '断点续传完成 · 收束旁路语义门禁与去 AI 味建议',
+          progress: 94,
+        },
+      })
+      await wait(550, signal)
+
+      emit({
+        event: 'step_change',
+        data: {
+          workflow_id: params.workflowId,
+          step: 'completed',
+          label: '断点续传与旁路审校已全部完成',
+          progress: 100,
+        },
+      })
+      emit({
+        event: 'completed',
+        data: {
+          workflow_id: params.workflowId,
+          total_chars: totalChars,
+          warnings_count: warningsCount,
+          deslop_count: deslopCount,
+          version: 3,
+        },
+      })
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      emit({
+        event: 'error',
+        data: {
+          workflow_id: params.workflowId,
+          code: 'RESUME_ERROR',
+          message: err instanceof Error ? err.message : '断点续传异常',
+        },
+      })
+    }
+  }
+
+  void run()
+
+  return {
+    confirmOutline: () => {},
+    cancel: () => {
+      abortController.abort()
+    },
+  }
+}

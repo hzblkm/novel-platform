@@ -1,0 +1,3 @@
+# Generated stress-test corpus datasets should not be committed to Git
+stress_corpus/
+*.tmp

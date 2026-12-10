@@ -41,11 +41,47 @@ export type ConsistencyCategory =
 
 export interface OpenLoop {
   id: string
+  /** 对应后端 contracts/schema.sql open_loops.id (UUID) */
+  uuid: string
   summary: string
   planted_chapter: number
   target_hint: string
-  status: 'open' | 'triggered' | 'resolved'
+  status: 'open' | 'triggered' | 'resolved' | 'abandoned'
+  closed_chapter?: number | null
   urgency: 'high' | 'medium' | 'low'
+}
+
+export type ByokProviderId = 'deepseek' | 'openai' | 'anthropic'
+
+export interface ByokConfig {
+  provider: ByokProviderId
+  model: string
+  baseUrl: string
+  /** 仅保存脱敏掩码（如 sk-****9e4b），前端永不保留或回显明文 Key */
+  maskedKey: string | null
+  hasKey: boolean
+  updatedAt: string | null
+}
+
+export interface OptimisticLockConflict {
+  chapterId: string
+  chapterNumber: number
+  chapterTitle: string
+  localVersion: number
+  serverVersion: number
+  serverUpdatedBy: string
+  serverUpdatedAt: string
+  localContent: string
+  serverContent: string
+}
+
+export interface WorkflowCheckpoint {
+  workflowId: string
+  failedStep: WorkflowStep
+  errorCode: string
+  errorMessage: string
+  savedArtifacts: string[]
+  canRetry: boolean
 }
 
 export interface SnapshotDimensionItem {

@@ -1,4 +1,5 @@
 import {
+  startMockWorkflowResumeStream,
   startMockWorkflowStream,
   type MockStreamController,
 } from '@/mocks/sseSimulator'
@@ -258,6 +259,84 @@ export function startChapterGenerationStream(params: {
         })
       })
     },
+    cancel: () => {
+      abortController.abort()
+      eventSource?.close()
+    },
+  }
+}
+
+/**
+ * 工作流失败断点续传（对齐 POST /api/v1/workflows/{workflow_id}/retry + 重新挂载 SSE 流）：
+ * - VITE_USE_MOCK=true：直接复用已持久化细纲产物从 drafting 断点恢复
+ * - VITE_USE_MOCK=false：调用 retryWorkflow 后重新订阅 /workflows/{workflow_id}/stream
+ */
+export function resumeWorkflowStream(params: {
+  workflowId: string
+  fromStep?: string | null
+  onEvent: (msg: SSEEventMessage) => void
+}): WorkflowStreamHandle {
+  if (IS_MOCK_MODE) {
+    const controller = startMockWorkflowResumeStream({
+      workflowId: params.workflowId,
+      onEvent: params.onEvent,
+    })
+    return {
+      confirmOutline: controller.confirmOutline,
+      cancel: controller.cancel,
+    }
+  }
+
+  const origin = getApiOrigin()
+  const abortController = new AbortController()
+  let eventSource: EventSource | null = null
+
+  retryWorkflow(params.workflowId, { from_step: params.fromStep ?? null })
+    .then(() => {
+      if (abortController.signal.aborted) return
+      const streamUrl = `${origin}/api/v1/workflows/${encodeURIComponent(
+        params.workflowId
+      )}/stream?max_wait=30`
+      eventSource = new EventSource(streamUrl)
+
+      SSE_CONTRACT_EVENTS.forEach((eventName) => {
+        eventSource?.addEventListener(eventName, (ev) => {
+          try {
+            const parsed = JSON.parse((ev as MessageEvent).data)
+            params.onEvent({ event: eventName, data: parsed } as SSEEventMessage)
+          } catch (parseErr) {
+            params.onEvent({
+              event: 'error',
+              data: {
+                workflow_id: params.workflowId,
+                code: 'SSE_PARSE_ERROR',
+                message:
+                  parseErr instanceof Error
+                    ? parseErr.message
+                    : `无法解析 SSE 事件 ${eventName}`,
+              },
+            })
+          }
+          if (eventName === 'completed' || eventName === 'error') {
+            eventSource?.close()
+          }
+        })
+      })
+    })
+    .catch((err) => {
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      params.onEvent({
+        event: 'error',
+        data: {
+          workflow_id: params.workflowId,
+          code: 'RETRY_ERROR',
+          message: err instanceof Error ? err.message : '断点续传请求失败',
+        },
+      })
+    })
+
+  return {
+    confirmOutline: () => {},
     cancel: () => {
       abortController.abort()
       eventSource?.close()

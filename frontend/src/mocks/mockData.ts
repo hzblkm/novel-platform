@@ -154,26 +154,76 @@ export const INITIAL_FACT_SNAPSHOT: FactSnapshot = {
 export const INITIAL_OPEN_LOOPS: OpenLoop[] = [
   {
     id: 'LOOP-007',
+    uuid: '10000000-0000-4000-8000-000000000007',
     summary: '盲眼老铁匠临终赠无舌青铜铃：见九头蛇剑碑须以心头血滴入铃耳，切忌赤手触碑。',
     planted_chapter: 12,
     target_hint: '本章石洞深处出现九头蛇黑碑，建议正式回收',
     status: 'triggered',
+    closed_chapter: null,
     urgency: 'high',
   },
   {
     id: 'LOOP-004',
+    uuid: '10000000-0000-4000-8000-000000000004',
     summary: '师兄陆青山于黑风峡断后阵亡，遗留裂纹青铜酒葫芦，林玄立誓手刃玄煞宗三长老。',
     planted_chapter: 14,
     target_hint: '可通过血影卫统领之口引出三长老行踪',
     status: 'open',
+    closed_chapter: null,
     urgency: 'medium',
   },
   {
     id: 'LOOP-018',
+    uuid: '10000000-0000-4000-8000-000000000018',
     summary: '残缺玉简背面隐现青云宗掌门私印，暗示黑风峡遇袭另有内鬼通风报信。',
     planted_chapter: 27,
     target_hint: '后续入剑冢核心后揭晓',
     status: 'open',
+    closed_chapter: null,
     urgency: 'low',
   },
 ]
+
+export const BYOK_PROVIDERS: {
+  id: 'deepseek' | 'openai' | 'anthropic'
+  name: string
+  defaultBaseUrl: string
+  models: { id: string; label: string }[]
+}[] = [
+  {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    defaultBaseUrl: 'https://api.deepseek.com/v1',
+    models: [
+      { id: 'deepseek/deepseek-chat', label: 'DeepSeek-V3 (高性价比中文网文主力)' },
+      { id: 'deepseek/deepseek-reasoner', label: 'DeepSeek-R1 (强推理细纲推演)' },
+    ],
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI',
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    models: [
+      { id: 'openai/gpt-4o', label: 'GPT-4o (均衡指令遵循)' },
+      { id: 'openai/o3-mini', label: 'o3-mini (结构化逻辑门禁)' },
+    ],
+  },
+  {
+    id: 'anthropic',
+    name: 'Anthropic Claude',
+    defaultBaseUrl: 'https://api.anthropic.com',
+    models: [
+      { id: 'anthropic/claude-3-7-sonnet', label: 'Claude 3.7 Sonnet (细腻文风与去 AI 味)' },
+      { id: 'anthropic/claude-3-5-sonnet', label: 'Claude 3.5 Sonnet (稳定长文输出)' },
+    ],
+  },
+]
+
+export const INITIAL_BYOK_CONFIG = {
+  provider: 'deepseek' as const,
+  model: 'deepseek/deepseek-chat',
+  baseUrl: 'https://api.deepseek.com/v1',
+  maskedKey: 'sk-****9e4b',
+  hasKey: true,
+  updatedAt: '2026-12-09 21:30（AES-256-GCM 已加密）',
+}
