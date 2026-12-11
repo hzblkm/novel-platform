@@ -20,9 +20,11 @@ def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-async def _stream(store, workflow_id: str, workspace_id: str, max_wait: float) -> AsyncIterator[str]:
+async def _stream(
+    store, workflow_id: str, workspace_id: str, max_wait: float, from_index: int = 0
+) -> AsyncIterator[str]:
     seen_version: int | None = None
-    emitted_events = 0
+    emitted_events = max(0, from_index)
     deadline = asyncio.get_running_loop().time() + max_wait
     while asyncio.get_running_loop().time() < deadline:
         workflow = await load_workflow(store, workflow_id, workspace_id)
@@ -42,13 +44,13 @@ async def _stream(store, workflow_id: str, workspace_id: str, max_wait: float) -
         while emitted_events < len(stream_events):
             event, data = stream_events[emitted_events]
             emitted_events += 1
-            yield _sse(str(event), {"workflow_id": payload["workflow_id"], **dict(data)})
+            yield _sse(str(event), {"workflow_id": payload["workflow_id"], "event_index": emitted_events, **dict(data)})
 
         if workflow["status"] == "waiting_confirm":
-            yield _sse("wait_confirm", payload)
+            yield _sse("wait_confirm", {**payload, "event_index": emitted_events})
             return
         if workflow["status"] == "completed":
-            yield _sse("completed", payload)
+            yield _sse("completed", {**payload, "event_index": emitted_events})
             return
         if workflow["status"] in {"failed", "cancelled"}:
             yield _sse("error", {**payload, "error": workflow["error"]})
@@ -61,10 +63,11 @@ async def stream_workflow(
     workflow_id: UUID,
     store: StoreDep,
     tenant: TenantDep,
-    max_wait: float = Query(default=5.0, gt=0, le=60),
+    max_wait: float = Query(default=5.0, gt=0, le=300),
+    from_index: int = Query(default=0, ge=0),
 ) -> StreamingResponse:
     return StreamingResponse(
-        _stream(store, str(workflow_id), tenant.workspace_id, max_wait),
+        _stream(store, str(workflow_id), tenant.workspace_id, max_wait, from_index),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
