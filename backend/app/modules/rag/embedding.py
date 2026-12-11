@@ -44,7 +44,8 @@ class OpenAICompatibleEmbedding:
             model=self.settings.embedding_model,
             input=texts,
             api_key=self.settings.embedding_api_key,
-            base_url=self.settings.embedding_base_url,
+            api_base=self.settings.embedding_base_url,
+            custom_llm_provider="openai",
         )
         vectors = [item["embedding"] for item in response.data]
         for vector in vectors:
@@ -53,8 +54,13 @@ class OpenAICompatibleEmbedding:
         return vectors
 
 
+def _is_placeholder_key(key: str) -> bool:
+    stripped = key.strip()
+    return not stripped or stripped.startswith("sk-your")
+
+
 def build_embedding(settings: Settings | None = None, *, force_mock: bool = False) -> EmbeddingPort:
     settings = settings or get_settings()
-    if force_mock or settings.embedding_mock:
+    if force_mock or settings.embedding_mock or _is_placeholder_key(settings.embedding_api_key):
         return MockEmbedding()
     return OpenAICompatibleEmbedding(settings)

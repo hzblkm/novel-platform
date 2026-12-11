@@ -19,7 +19,7 @@ class TenantMiddleware(BaseHTTPMiddleware):
             ("/docs", "/openapi.json", "/redoc", "/health", "/mcp", "/api/v1/evals/")
         ):
             return await call_next(request)
-        raw = request.headers.get(settings.workspace_header)
+        raw = request.headers.get(settings.workspace_header) or request.query_params.get("workspace_id")
         if not raw or not _UUID.match(raw):
             return JSONResponse(
                 status_code=401,

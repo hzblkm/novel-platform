@@ -34,6 +34,7 @@ class LiteLLMGateway:
         *,
         model: str | None = None,
         api_key: str | None = None,
+        api_base: str | None = None,
         workspace_id: str = "",
         trace_name: str = "llm.completion",
     ) -> str:
@@ -46,6 +47,9 @@ class LiteLLMGateway:
                 kwargs["api_key"] = api_key
             elif self.settings.default_llm_api_key:
                 kwargs["api_key"] = self.settings.default_llm_api_key
+            resolved_base = api_base or self.settings.default_llm_base_url
+            if resolved_base:
+                kwargs["api_base"] = resolved_base
             response = await litellm.acompletion(**kwargs)
             return response.choices[0].message.content or ""
 

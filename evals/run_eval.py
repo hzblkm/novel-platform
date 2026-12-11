@@ -344,6 +344,12 @@ def main() -> int:
         default=30.0,
         help="单条 API 请求超时时间（秒）",
     )
+    parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=1,
+        help="API 模式最大并发数（默认 1，建议 ≤ 4 防中转站限流）",
+    )
     args = parser.parse_args()
 
     if not args.input.exists():
@@ -355,8 +361,7 @@ def main() -> int:
         if line.strip()
     ]
 
-    results: list[CaseResult] = []
-    for case in cases:
+    def _run_one(case: dict[str, Any]) -> CaseResult:
         t0 = time.perf_counter()
         err: str | None = None
         if args.mode == "mock":
@@ -366,17 +371,23 @@ def main() -> int:
                 case, args.base_url, args.endpoint, args.timeout
             )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        results.append(
-            CaseResult(
-                case_id=case["id"],
-                category=case["category"],
-                expected_pass=bool(case["expected_pass"]),
-                predicted_pass=predicted_pass,
-                latency_ms=elapsed_ms,
-                reason=reason,
-                error=err,
-            )
+        return CaseResult(
+            case_id=case["id"],
+            category=case["category"],
+            expected_pass=bool(case["expected_pass"]),
+            predicted_pass=predicted_pass,
+            latency_ms=elapsed_ms,
+            reason=reason,
+            error=err,
         )
+
+    if args.mode == "api" and args.concurrency > 1:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
+            results = list(pool.map(_run_one, cases))
+    else:
+        results = [_run_one(case) for case in cases]
 
     report_md = render_markdown_report(
         results=results,

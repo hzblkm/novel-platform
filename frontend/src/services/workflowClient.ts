@@ -41,11 +41,14 @@ function getApiOrigin(): string {
   return raw.replace(/\/api\/v1\/?$/, '').replace(/\/+$/, '')
 }
 
+const DEFAULT_WORKSPACE_ID = '00000000-0000-4000-8000-000000000001'
+
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      'X-Workspace-ID': DEFAULT_WORKSPACE_ID,
       ...(init?.headers ?? {}),
     },
   })
@@ -181,7 +184,7 @@ export function startChapterGenerationStream(params: {
 
       const streamUrl = `${origin}/api/v1/workflows/${encodeURIComponent(
         workflow_id
-      )}/stream?max_wait=30`
+      )}/stream?max_wait=120&workspace_id=${DEFAULT_WORKSPACE_ID}`
       eventSource = new EventSource(streamUrl)
 
       SSE_CONTRACT_EVENTS.forEach((eventName) => {
@@ -296,7 +299,7 @@ export function resumeWorkflowStream(params: {
       if (abortController.signal.aborted) return
       const streamUrl = `${origin}/api/v1/workflows/${encodeURIComponent(
         params.workflowId
-      )}/stream?max_wait=30`
+      )}/stream?max_wait=120&workspace_id=${DEFAULT_WORKSPACE_ID}`
       eventSource = new EventSource(streamUrl)
 
       SSE_CONTRACT_EVENTS.forEach((eventName) => {

@@ -214,15 +214,35 @@ async def check_eval_case(req: EvalCheckRequest) -> EvalCheckResponse:
     # Layer 2 semantic gate when real LLM mode is enabled and Layer 1 passed
     settings = get_settings()
     if not violations and not settings.llm_mock_mode and req.category != "deslop_quality":
+        import asyncio
+
         summary = json.dumps(
-            {"world_state_snapshot": req.world_state_snapshot, "open_loops": req.open_loops},
+            {
+                "planted_chapter": req.planted_chapter,
+                "test_chapter": req.test_chapter,
+                "world_state_snapshot": req.world_state_snapshot,
+                "open_loops": req.open_loops,
+            },
             ensure_ascii=False,
         )
-        events = await run_sidecar(req.draft_excerpt, summary)
+        events = []
+        last_err: Exception | None = None
+        for attempt in range(3):
+            try:
+                events = await run_sidecar(req.draft_excerpt, summary)
+                last_err = None
+                break
+            except Exception as exc:
+                last_err = exc
+                await asyncio.sleep(1.5 * (attempt + 1))
+        if last_err is not None:
+            raise last_err
         for event_name, payload in events:
             if event_name == "gate_warning" and not payload.get("gate_passed", True):
                 for warn in payload.get("warnings", []):
                     violations.append({"rule": "semantic_gate", "severity": "error", "message": str(warn)})
+                if not payload.get("warnings"):
+                    violations.append({"rule": "semantic_gate", "severity": "error", "message": "语义一致性门禁判定不通过"})
 
     if violations:
         reason = "; ".join(f"[{v['rule']}] {v['message']}" for v in violations[:3])

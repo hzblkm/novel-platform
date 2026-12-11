@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     embedding_mock: bool = False
 
     default_llm_model: str = "deepseek/deepseek-chat"
+    default_llm_base_url: str = ""
     default_llm_api_key: str = ""
     llm_mock_mode: bool = False
 
