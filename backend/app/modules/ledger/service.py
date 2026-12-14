@@ -65,8 +65,17 @@ async def sync_open_loops(
             "closed_chapter, created_by) "
             "VALUES (:ws, :book, :code, :title, :status, :opened, :closed, :uid) "
             "ON CONFLICT (book_id, code) DO UPDATE SET "
-            "status = EXCLUDED.status, "
-            "closed_chapter = COALESCE(EXCLUDED.closed_chapter, open_loops.closed_chapter), "
+            "status = CASE "
+            "  WHEN open_loops.status IN ('resolved', 'abandoned') AND EXCLUDED.status = 'open' "
+            "  THEN open_loops.status "
+            "  ELSE EXCLUDED.status "
+            "END, "
+            "title = CASE WHEN EXCLUDED.title <> '' AND EXCLUDED.title <> open_loops.code THEN EXCLUDED.title ELSE open_loops.title END, "
+            "closed_chapter = CASE "
+            "  WHEN open_loops.status IN ('resolved', 'abandoned') AND EXCLUDED.status = 'open' "
+            "  THEN open_loops.closed_chapter "
+            "  ELSE COALESCE(EXCLUDED.closed_chapter, open_loops.closed_chapter) "
+            "END, "
             "version = open_loops.version + 1, updated_at = now()",
             {
                 "ws": workspace_id,

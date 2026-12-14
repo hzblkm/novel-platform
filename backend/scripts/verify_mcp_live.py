@@ -27,6 +27,7 @@ EXPECTED_TOOLS = {
     "deslop_text",
     "create_book_outline",
     "write_next_chapter",
+    "confirm_workflow",
     "get_workflow_status",
 }
 

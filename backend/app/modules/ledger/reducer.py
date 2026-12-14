@@ -31,7 +31,8 @@ from app.modules.ledger.models import (
 )
 
 _CHANGES_MARKER = "---CHANGES---"
-_FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
+_FENCE_OPEN = re.compile(r"^\s*`{1,3}(?:json)?\s*", re.IGNORECASE)
+_FENCE_CLOSE = re.compile(r"\s*`{1,3}\s*$")
 
 # Real LLM output often uses `type` and free-form labels instead of the strict
 # 12 `kind` values. Normalise those aliases before Pydantic validation.
@@ -219,16 +220,36 @@ class ChangeParseError(ApiError):
     code = "invalid_changes"
 
 
+def _extract_changes_json(payload: str) -> Any:
+    cleaned = payload.strip()
+    # Strip leading/trailing inline backticks or fenced code blocks (```json ... ```)
+    for _ in range(3):
+        prev = cleaned
+        cleaned = _FENCE_OPEN.sub("", cleaned).strip()
+        cleaned = _FENCE_CLOSE.sub("", cleaned).strip()
+        if cleaned == prev:
+            break
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError as first_exc:
+        # Fallback: locate the first JSON array/object and decode strictly from there
+        decoder = json.JSONDecoder()
+        for idx, ch in enumerate(cleaned):
+            if ch in "[{":
+                try:
+                    obj, _ = decoder.raw_decode(cleaned[idx:])
+                    return obj
+                except json.JSONDecodeError:
+                    continue
+        raise ChangeParseError(f"CHANGES is not valid JSON: {first_exc.msg}") from first_exc
+
+
 def parse_changes(text: str) -> list[Change]:
     """Parse a chapter draft tail into validated CHANGES."""
     payload = text
     if _CHANGES_MARKER in text:
         payload = text.rsplit(_CHANGES_MARKER, 1)[1]
-    payload = _FENCE.sub("", payload.strip())
-    try:
-        raw = json.loads(payload)
-    except json.JSONDecodeError as exc:
-        raise ChangeParseError(f"CHANGES is not valid JSON: {exc.msg}") from exc
+    raw = _extract_changes_json(payload)
     if isinstance(raw, list):
         raw = {"changes": raw}
     try:
@@ -318,17 +339,21 @@ def apply_changes(
             entry = data["foreshadowing"].setdefault(
                 change.foreshadow_id, Foreshadow().model_dump()
             )
-            entry["status"] = {
+            next_status = {
                 "setup": "open",
                 "progress": "open",
                 "payoff": "resolved",
                 "abandon": "abandoned",
             }[change.action]
+            # Monotonic protection: never revert a resolved/abandoned foreshadow back to open.
+            if entry.get("status") in {"resolved", "abandoned"} and next_status == "open":
+                continue
+            entry["status"] = next_status
             if change.tier:
                 entry["tier"] = change.tier
             if change.note:
                 entry["note"] = change.note
-            if change.action == "setup":
+            if change.action == "setup" and entry.get("setup_chapter") is None:
                 entry["setup_chapter"] = chapter_num
             if change.action in {"payoff", "abandon"}:
                 entry["payoff_chapter"] = chapter_num

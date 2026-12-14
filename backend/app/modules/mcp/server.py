@@ -22,7 +22,7 @@ from app.modules.pipeline.deslop import scan_deslop
 from app.modules.pipeline.gates import run_local_gates
 from app.modules.rag.embedding import build_embedding
 from app.modules.rag.service import search
-from app.workflows.state_machine import create_workflow, load_workflow
+from app.workflows.state_machine import create_workflow, load_workflow, resume
 
 mcp = MCPServer("novel-platform")
 
@@ -139,6 +139,48 @@ async def write_next_chapter(
         hint=hint, auto_confirm=auto_confirm,
     )
     return {"workflow_id": str(workflow["id"]), "status": "pending"}
+
+
+@mcp.tool()
+async def confirm_workflow(workflow_id: str, edited_outline: str | None = None) -> dict:
+    """Sync short tool: approve a waiting_confirm workflow (optionally with edited outline) and resume drafting."""
+    ws_row = await _store().fetch_one(
+        "SELECT workspace_id, version, status FROM workflows WHERE id = :id LIMIT 1",
+        {"id": workflow_id},
+    )
+    workspace_id = str(ws_row["workspace_id"]) if ws_row is not None else DEV_WORKSPACE_ID
+    current = await load_workflow(_store(), workflow_id, workspace_id)
+    if current["status"] != "waiting_confirm":
+        return {
+            "workflow_id": str(current["id"]),
+            "status": current["status"],
+            "current_step": current["current_step"],
+            "version": int(current["version"]),
+            "message": f"workflow is in status '{current['status']}', not 'waiting_confirm'",
+        }
+    confirm_artifacts: dict[str, Any] = {
+        "confirm_decision": "approve",
+        "confirm_note": edited_outline or "",
+    }
+    if edited_outline is not None and edited_outline.strip():
+        confirm_artifacts["outline"] = edited_outline.strip()
+    row = await resume(
+        _store(),
+        workflow_id,
+        workspace_id,
+        int(current["version"]),
+        confirm_artifacts,
+    )
+    await get_job_queue().enqueue(
+        "run_workflow",
+        {"workflow_id": workflow_id, "workspace_id": workspace_id},
+    )
+    return {
+        "workflow_id": str(row["id"]),
+        "status": row["status"],
+        "current_step": row["current_step"],
+        "version": int(row["version"]),
+    }
 
 
 @mcp.tool()

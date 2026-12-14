@@ -34,7 +34,7 @@ def run_local_gates(
     dead_characters: set[str] | None = None,
     loose_entities: list[str] | None = None,
     min_chars: int = 50,
-    max_unknown: int = 5,
+    max_unknown: int = 15,
     max_loose: int = 3,
 ) -> GateResult:
     known = known_entities or set()
@@ -58,12 +58,14 @@ def run_local_gates(
         if character in draft_text or character in referenced_ids(changes):
             result.add("dead_character_return", f"dead character '{character}' appears in draft")
 
-    # 未知实体突增检测
+    # 未知实体突增检测（底账为空时降级为低优先级 warning，不阻塞门禁）
     unknown = referenced_ids(changes) - known
     if len(unknown) > max_unknown:
+        severity = "warning" if not known else "error"
         result.add(
             "unknown_entity_spike",
             f"{len(unknown)} unregistered entities referenced (limit {max_unknown})",
+            severity=severity,
         )
     if len(loose) > max_loose:
         result.add(
@@ -71,5 +73,5 @@ def run_local_gates(
             f"{len(loose)} unnamed extras without CHANGES records (limit {max_loose})",
         )
 
-    result.passed = not result.violations
+    result.passed = not any(v.get("severity") == "error" for v in result.violations)
     return result

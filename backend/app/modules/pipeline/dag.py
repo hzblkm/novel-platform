@@ -17,6 +17,7 @@ from app.core.deps import get_job_queue, get_store
 from app.core.errors import ApiError
 from app.core.tracing import trace_span
 from app.modules.ledger.reducer import (
+    LoopAction,
     apply_changes,
     derive_loop_actions,
     parse_changes,
@@ -199,12 +200,15 @@ class LiteLLMChapterLLM:
                     "你是顶尖中文长篇网文作家。请严格按照确认后的细纲与世界观快照撰写本章正文（约 1500-2500 字）：\n"
                     "1. 坚持五感具象与动作细节，严禁高频 AI 套话（如‘空气仿佛凝固’‘嘴角勾起弧度’‘命运齿轮’‘从某种意义上’等）；\n"
                     "2. 严守上章伤势、持有物与未闭合伏笔约束；\n"
-                    "3. 正文结束后必须另起一行输出 `---CHANGES---` 以及合法的 JSON 数组（可为空数组 `[]`），"
-                    "数组每项必须使用字段 `kind`（不是 `type`），且 `kind` 只能是以下 12 类之一："
+                    "3. 正文结束后必须另起一行直接输出 `---CHANGES---`（不要用反引号或 ``` 代码块包裹标记），"
+                    "紧接着输出合法 JSON 数组（若本章无状态变更则输出 `[]`）。\n"
+                    "   - 每项必须使用字段 `kind`（不是 `type`），且只能取以下 12 类之一："
                     "character_state_change / conflict_progress / plot_node / foreshadow_action / "
                     "location_state_change / faction_state_change / time_advance / character_move / "
-                    "item_transfer / secret_reveal / oath_constraint_change / deadline_constraint_change；"
-                    "其余字段按语义填写（如 foreshadow_id、action=setup|progress|payoff|abandon、note）。"
+                    "item_transfer / secret_reveal / oath_constraint_change / deadline_constraint_change；\n"
+                    "   - 仅输出本章**实际发生变化**的维度，且必须填写具体语义值（如 character_state_change 填 realm/psychological/key_event，"
+                    "character_move 填具体 destination，time_advance 填具体 period/event，foreshadow_action 填具体 note 与 action=setup|progress|payoff|abandon）；\n"
+                    "   - 严禁输出空占位对象，严禁对已 resolved/abandoned 的旧伏笔重复输出 setup 或 progress。"
                 ),
             },
             {
@@ -431,10 +435,39 @@ async def chapter_draft_node(ctx: PipelineContext) -> None:
     ctx.artifacts["total_chars"] = len(clean_body)
 
 
+def _strip_clean_body(draft: str) -> str:
+    body = draft.split(CHANGES_MARKER, 1)[0].rstrip()
+    # Strip trailing dangling markdown code fence or inline backtick placed before ---CHANGES---
+    while body.endswith("```") or body.endswith("`"):
+        body = body[:-3].rstrip() if body.endswith("```") else body[:-1].rstrip()
+    return body
+
+
 @registry.register("hard_gates")
 async def hard_gates_node(ctx: PipelineContext) -> None:
     draft = ctx.artifacts.get("draft", "")
-    result = run_local_gates(draft, known_entities={"C1", "C2", "K1", "F1"}, min_chars=30)
+    previous = await load_snapshot(
+        ctx.store,
+        workspace_id=ctx.workspace_id,
+        book_id=ctx.book_id,
+        chapter_num=max(0, ctx.chapter_num - 1),
+    )
+    known_entities: set[str] = (
+        set(previous.character_states)
+        | set(previous.item_states)
+        | set(previous.location_states)
+        | set(previous.faction_states)
+        | set(previous.foreshadowing)
+        | set(previous.conflict_progress)
+    )
+    if known_entities:
+        known_entities |= {"C1", "C2", "K1", "F1"}
+    result = run_local_gates(
+        draft,
+        known_entities=known_entities,
+        min_chars=30,
+        max_unknown=15,
+    )
     hits = scan_deslop(draft)
     ctx.artifacts["local_gates"] = {
         "passed": result.passed,
@@ -462,7 +495,7 @@ async def sidecar_node(ctx: PipelineContext) -> None:
                 snapshot_ctx,
                 llm=llm,
             ),
-            timeout=60.0,
+            timeout=120.0,
         )
         for event, data in events:
             ctx.emit(event, data)
@@ -496,14 +529,37 @@ async def ledger_commit_node(ctx: PipelineContext) -> None:
         snapshot=snapshot,
         user_id=ctx.user_id,
     )
+    # Build loop actions with monotonic consistency between fact_snapshots and open_loops
+    action_by_code: dict[str, LoopAction] = {}
+    for act in derive_loop_actions(changes, ctx.chapter_num):
+        snap_entry = snapshot.foreshadowing.get(act.code)
+        if snap_entry is not None and snap_entry.status in {"resolved", "abandoned"} and act.status == "open":
+            action_by_code[act.code] = LoopAction(
+                code=act.code,
+                title=snap_entry.note or act.title,
+                status=snap_entry.status,
+                chapter_num=snap_entry.payoff_chapter or ctx.chapter_num,
+                tier=snap_entry.tier or act.tier,
+            )
+        else:
+            action_by_code[act.code] = act
+    for code, entry in snapshot.foreshadowing.items():
+        if entry.status in {"resolved", "abandoned"} and code not in action_by_code:
+            action_by_code[code] = LoopAction(
+                code=code,
+                title=entry.note or code,
+                status=entry.status,
+                chapter_num=entry.payoff_chapter or ctx.chapter_num,
+                tier=entry.tier,
+            )
     await sync_open_loops(
         ctx.store,
         workspace_id=ctx.workspace_id,
         book_id=ctx.book_id,
         user_id=ctx.user_id,
-        actions=derive_loop_actions(changes, ctx.chapter_num),
+        actions=list(action_by_code.values()),
     )
-    clean_body = draft.split(CHANGES_MARKER, 1)[0].strip()
+    clean_body = _strip_clean_body(draft)
     word_count = len("".join(clean_body.split()))
     await ctx.store.execute(
         "INSERT INTO chapters (workspace_id, book_id, num, title, content, status, is_published, word_count, created_by) "

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/hzblkm/novel-platform/contracts/mcp_schema.json",
   "title": "Novel Platform MCP Tool Contract",
-  "description": "Seven MCP tools. Short deterministic tools are synchronous; outline and chapter generation are asynchronous and return a workflow_id immediately.",
+  "description": "Eight MCP tools. Short deterministic tools are synchronous; outline and chapter generation are asynchronous and return a workflow_id immediately.",
   "type": "object",
   "required": ["tools"],
   "properties": {
@@ -191,6 +191,29 @@
         "properties": {
           "workflow_id": { "type": "string", "format": "uuid" },
           "status": { "type": "string", "enum": ["pending"] }
+        }
+      }
+    },
+    {
+      "name": "confirm_workflow",
+      "description": "Approve a waiting_confirm workflow (optionally supplying an edited outline) and enqueue resumption to draft the chapter. Synchronous.",
+      "execution": "sync",
+      "inputSchema": {
+        "type": "object",
+        "required": ["workflow_id"],
+        "properties": {
+          "workflow_id": { "type": "string", "format": "uuid" },
+          "edited_outline": { "type": ["string", "null"], "default": null }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["workflow_id", "status", "current_step", "version"],
+        "properties": {
+          "workflow_id": { "type": "string", "format": "uuid" },
+          "status": { "type": "string" },
+          "current_step": { "type": "string" },
+          "version": { "type": "integer" }
         }
       }
     },

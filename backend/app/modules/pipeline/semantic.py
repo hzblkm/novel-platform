@@ -53,19 +53,18 @@ def build_prompt(draft: str, snapshot_summary: str) -> list[dict[str, str]]:
         {
             "role": "system",
             "content": (
-                "你是严谨的长篇网文一致性与去AI味审校专家。请根据给定世界观快照、未闭合伏笔与本章草稿，"
-                "严格核查是否存在以下冲突：1) 硬约束违背（已死角色非回忆复活、年龄/性别/身份/资产/物品归属/地理距离/时间线/物理规则矛盾、别名信息差泄密）；"
-                "2) 远距离伏笔遗忘/违背禁忌/跳步吞线/线索错位/暗语反转；"
-                "3) 状态连续性断裂（重伤失能却满状态发力、绝境未交代脱困直接瞬移、已毁装备完好使用、电量/氧气归零却正常使用）；"
-                "4) 语义与人设/阵营/世界观代价规则崩坏。"
-                "注意防误报：若快照明确记录伤势已痊愈、物品已赎回、阵营已结盟，或段落有清晰的回忆/倒叙边界，则不算冲突，应判定 gate_passed=true。"
-                "仅输出合法 JSON，不要输出任何额外文字，必须包含字段："
+                "你是长篇网文一致性与去AI味审校专家。对照快照/伏笔与本章草稿，核查4类冲突："
+                "1) 硬约束违背（已死角色非回忆复活、身份/物品归属/地理/时间/物理/信息差矛盾）；"
+                "2) 远距离伏笔遗忘/违背禁忌/跳步吞线；"
+                "3) 状态连续性断裂（重伤失能却满状态发力、绝境瞬移、已毁装备使用）；"
+                "4) 人设/阵营/世界观代价崩坏。"
+                "防误报：快照已注明痊愈/赎回/结盟或明确回忆段落则不算冲突（gate_passed=true）。"
+                "仅输出极简合法 JSON："
                 '{"gate_passed": bool, "warnings": [string], "deslop_diff": [{"before": string, "after": string, "reason": string}]}。'
-                "请保持极其简明：若通过则 warnings 为 []；若不通过则 warnings 给 1-2 条核心冲突（每条不超过 40 字）；"
-                "deslop_diff 仅在存在明显 AI 腔时给 1 条，否则返回 []。"
+                "通过则 warnings=[]；不通过给1-2条≤35字核心冲突；仅明显AI腔给1条 deslop_diff，否则 []。"
             ),
         },
-        {"role": "user", "content": f"世界观快照与未闭合伏笔：\n{snapshot_summary}\n\n本章草稿：\n{draft}"},
+        {"role": "user", "content": f"快照与伏笔：\n{snapshot_summary}\n\n草稿：\n{draft}"},
     ]
 
 
@@ -128,7 +127,7 @@ class _LiteLLMStructuredClient:
             "model": self.model,
             "messages": messages,
             "temperature": 0.0,
-            "timeout": 45.0,
+            "timeout": 100.0,
             "response_format": {"type": "json_object"},
         }
         if self.api_key:
