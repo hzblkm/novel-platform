@@ -6,6 +6,7 @@ import {
   FileText,
   History,
   PenLine,
+  Plus,
 } from 'lucide-react'
 import { useStudioStore } from '@/store/useStudioStore'
 import { cn } from '@/lib/utils'
@@ -14,6 +15,7 @@ export function VolumeChapterTree() {
   const volumes = useStudioStore((s) => s.volumes)
   const activeChapterId = useStudioStore((s) => s.activeChapterId)
   const selectChapter = useStudioStore((s) => s.selectChapter)
+  const createNextChapter = useStudioStore((s) => s.createNextChapter)
   const simulateHistoricalChapterEdit = useStudioStore(
     (s) => s.simulateHistoricalChapterEdit
   )
@@ -30,9 +32,21 @@ export function VolumeChapterTree() {
         <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           卷 / 章目录
         </span>
-        <span className="font-mono text-[10px] text-muted-foreground">
-          {volumes.reduce((sum, v) => sum + v.chapters.length, 0)} 章
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="font-mono text-[10px] text-muted-foreground">
+            {volumes.reduce((sum, v) => sum + v.chapters.length, 0)} 章
+          </span>
+          <button
+            id="btn-create-next-chapter"
+            type="button"
+            onClick={() => void createNextChapter()}
+            title="新建下一章"
+            className="inline-flex items-center gap-0.5 rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-700 hover:bg-stone-200"
+          >
+            <Plus className="h-2.5 w-2.5" />
+            新章
+          </button>
+        </div>
       </div>
 
       <div className="max-h-[210px] overflow-y-auto px-2 pb-2.5">

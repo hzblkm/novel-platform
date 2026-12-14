@@ -53,19 +53,16 @@ async def update_chapter(
     values = payload.model_dump(exclude_unset=True, exclude_none=True)
     if not values:
         raise NotFoundError("no fields to update")
+    if "content" in values:
+        values["word_count"] = len("".join(str(values["content"]).split()))
     existing = await store.fetch_one(
-        "SELECT is_published FROM chapters WHERE book_id = :book AND num = :num AND workspace_id = :ws",
+        "SELECT id, is_published, version FROM chapters WHERE book_id = :book AND num = :num AND workspace_id = :ws",
         {"book": str(book_id), "num": num, "ws": tenant.workspace_id},
     )
     if existing is None:
         raise NotFoundError("chapter not found")
-    row = await store.fetch_one(
-        "SELECT id, version FROM chapters WHERE book_id = :book AND num = :num AND workspace_id = :ws",
-        {"book": str(book_id), "num": num, "ws": tenant.workspace_id},
-    )
-    assert row is not None
     ok = await store.update_versioned(
-        "chapters", str(row["id"]), tenant.workspace_id, version, values
+        "chapters", str(existing["id"]), tenant.workspace_id, version, values
     )
     if not ok:
         from app.core.errors import ConflictError
@@ -73,8 +70,9 @@ async def update_chapter(
         raise ConflictError("chapter version conflict")
     becoming_published = values.get("is_published", existing["is_published"])
     content_changed = "content" in values
+    dirty_count = 0
     if becoming_published and content_changed:
-        await mark_downstream_dirty(
+        dirty_count = await mark_downstream_dirty(
             store, queue,
             workspace_id=tenant.workspace_id,
             book_id=str(book_id),
@@ -84,7 +82,9 @@ async def update_chapter(
         "book_id": str(book_id),
         "num": num,
         "version": version + 1,
+        "word_count": values.get("word_count"),
         "downstream_marked_dirty": becoming_published and content_changed,
+        "downstream_dirty_count": dirty_count,
     }
 
 

@@ -456,10 +456,13 @@ async def sidecar_node(ctx: PipelineContext) -> None:
         or json.dumps(ctx.artifacts.get("context_summary", {}), ensure_ascii=False)
     )
     try:
-        events = await run_sidecar(
-            ctx.artifacts.get("draft", ""),
-            snapshot_ctx,
-            llm=llm,
+        events = await asyncio.wait_for(
+            run_sidecar(
+                ctx.artifacts.get("draft", ""),
+                snapshot_ctx,
+                llm=llm,
+            ),
+            timeout=60.0,
         )
         for event, data in events:
             ctx.emit(event, data)
@@ -500,18 +503,21 @@ async def ledger_commit_node(ctx: PipelineContext) -> None:
         user_id=ctx.user_id,
         actions=derive_loop_actions(changes, ctx.chapter_num),
     )
+    clean_body = draft.split(CHANGES_MARKER, 1)[0].strip()
+    word_count = len("".join(clean_body.split()))
     await ctx.store.execute(
-        "INSERT INTO chapters (workspace_id, book_id, num, title, content, status, is_published, created_by) "
-        "VALUES (:ws, :book, :num, :title, :content, 'published', true, :uid) "
+        "INSERT INTO chapters (workspace_id, book_id, num, title, content, status, is_published, word_count, created_by) "
+        "VALUES (:ws, :book, :num, :title, :content, 'published', true, :wc, :uid) "
         "ON CONFLICT (book_id, num) DO UPDATE SET "
-        "content = EXCLUDED.content, status = 'published', is_published = true, "
+        "content = EXCLUDED.content, status = 'published', is_published = true, word_count = EXCLUDED.word_count, "
         "version = chapters.version + 1, updated_at = now()",
         {
             "ws": ctx.workspace_id,
             "book": ctx.book_id,
             "num": ctx.chapter_num,
             "title": f"第{ctx.chapter_num}章",
-            "content": draft,
+            "content": clean_body,
+            "wc": word_count,
             "uid": ctx.user_id,
         },
     )
@@ -522,7 +528,7 @@ async def ledger_commit_node(ctx: PipelineContext) -> None:
             "book_id": ctx.book_id,
             "user_id": ctx.user_id,
             "chapter_num": ctx.chapter_num,
-            "text": draft,
+            "text": clean_body,
         },
     )
     ctx.artifacts["committed_dimensions"] = len(snapshot.dimension_names)
@@ -633,15 +639,43 @@ async def run_workflow(workflow_id: str, workspace_id: str) -> dict[str, Any]:
 
 
 async def recompute_lore_chunks(payload: dict[str, Any]) -> None:
+    store = get_store()
+    workspace_id = payload["workspace_id"]
+    book_id = payload["book_id"]
+    chapter_num = int(payload["chapter_num"])
+    text = payload.get("text")
+    user_id = payload.get("user_id")
+
+    if text is None or user_id is None:
+        chapter = await store.fetch_one(
+            "SELECT content, created_by FROM chapters "
+            "WHERE workspace_id = :ws AND book_id = :book AND num = :num",
+            {"ws": workspace_id, "book": book_id, "num": chapter_num},
+        )
+        if chapter is None:
+            return
+        text = text if text is not None else str(chapter["content"] or "")
+        user_id = user_id or str(chapter["created_by"])
+
+    # Remove stale chapter chunks before re-indexing (preserve uploaded lore docs).
+    await store.execute(
+        "DELETE FROM lore_chunks "
+        "WHERE workspace_id = :ws AND book_id = :book AND chapter_num = :num "
+        "AND COALESCE(metadata->>'source', '') <> 'lore_doc'",
+        {"ws": workspace_id, "book": book_id, "num": chapter_num},
+    )
+    if not str(text).strip():
+        return
+
     embedder = build_embedding(force_mock=get_settings().llm_mock_mode)
     await index_document(
-        get_store(),
+        store,
         embedder,
-        workspace_id=payload["workspace_id"],
-        book_id=payload["book_id"],
-        user_id=payload["user_id"],
-        text=payload["text"],
-        chapter_num=payload["chapter_num"],
+        workspace_id=workspace_id,
+        book_id=book_id,
+        user_id=str(user_id),
+        text=str(text),
+        chapter_num=chapter_num,
     )
 
 

@@ -4,6 +4,146 @@
  */
 
 export interface paths {
+    "/api/v1/books": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Books */
+        get: operations["list_books_api_v1_books_get"];
+        put?: never;
+        /** Create Book */
+        post: operations["create_book_api_v1_books_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/world-bible": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update World Bible */
+        patch: operations["update_world_bible_api_v1_books__book_id__world_bible_patch"];
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/chapters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Chapters */
+        get: operations["list_chapters_api_v1_books__book_id__chapters_get"];
+        put?: never;
+        /** Create Chapter */
+        post: operations["create_chapter_api_v1_books__book_id__chapters_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/chapters/{num}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Chapter */
+        get: operations["get_chapter_api_v1_books__book_id__chapters__num__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Chapter */
+        patch: operations["update_chapter_api_v1_books__book_id__chapters__num__patch"];
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Snapshots */
+        get: operations["list_snapshots_api_v1_books__book_id__snapshots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/open-loops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Open Loops */
+        get: operations["list_open_loops_api_v1_books__book_id__open_loops_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/lore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Lore Documents */
+        get: operations["list_lore_documents_api_v1_books__book_id__lore_get"];
+        put?: never;
+        /** Upload Lore Document */
+        post: operations["upload_lore_document_api_v1_books__book_id__lore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/lore/{doc_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Lore Document */
+        delete: operations["delete_lore_document_api_v1_books__book_id__lore__doc_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/books/{book_id}/chapters/{num}/workflow/start": {
         parameters: {
             query?: never;
@@ -19,23 +159,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/api/v1/books/{book_id}/chapters/{num}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Chapter */
-        patch: operations["update_chapter_api_v1_books__book_id__chapters__num__patch"];
         trace?: never;
     };
     "/api/v1/books/{book_id}/snapshots/{num}": {
@@ -140,6 +263,58 @@ export interface paths {
         patch: operations["update_open_loop_api_v1_open_loops__loop_id__patch"];
         trace?: never;
     };
+    "/api/v1/settings/byok": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Byok Settings */
+        get: operations["get_byok_settings_api_v1_settings_byok_get"];
+        /** Save Byok Settings */
+        put: operations["save_byok_settings_api_v1_settings_byok_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/byok/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Clear Byok Key */
+        delete: operations["clear_byok_key_api_v1_settings_byok_key_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evals/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Eval Case */
+        post: operations["check_eval_case_api_v1_evals_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -161,6 +336,172 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** BookCreate */
+        BookCreate: {
+            /** Title */
+            title: string;
+            /**
+             * Genre
+             * @default 玄幻 · 长篇连载
+             */
+            genre: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /**
+             * Target Words
+             * @default 1000000
+             */
+            target_words: number;
+            /**
+             * Default Style Preset
+             * @default fierce_action
+             */
+            default_style_preset: string;
+            /** Hard Constraints */
+            hard_constraints?: components["schemas"]["HardConstraintRuleSchema"][];
+        };
+        /** BookSummary */
+        BookSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+            /**
+             * Created By
+             * Format: uuid
+             */
+            created_by: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Author */
+            author: string;
+            /** Genre */
+            genre: string;
+            /** Target Words */
+            target_words: number;
+            /** Status */
+            status: string;
+            /** Version */
+            version: number;
+            world_bible: components["schemas"]["WorldBibleSchema"];
+            /** Updated At */
+            updated_at: string;
+        };
+        /** ByokSettingsResponse */
+        ByokSettingsResponse: {
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Base Url */
+            base_url: string;
+            /** Has Key */
+            has_key: boolean;
+            /** Masked Key */
+            masked_key?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** ByokSettingsUpdate */
+        ByokSettingsUpdate: {
+            /**
+             * Provider
+             * @default openai
+             */
+            provider: string;
+            /**
+             * Model
+             * @default openai/deepseek-v4.1-flash
+             */
+            model: string;
+            /**
+             * Base Url
+             * @default
+             */
+            base_url: string;
+            /** Api Key */
+            api_key?: string | null;
+        };
+        /** ChapterCreate */
+        ChapterCreate: {
+            /** Num */
+            num?: number | null;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Content
+             * @default
+             */
+            content: string;
+            /**
+             * Status
+             * @default writing
+             */
+            status: string;
+            /**
+             * Is Published
+             * @default false
+             */
+            is_published: boolean;
+        };
+        /** ChapterSummary */
+        ChapterSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+            /**
+             * Created By
+             * Format: uuid
+             */
+            created_by: string;
+            /**
+             * Book Id
+             * Format: uuid
+             */
+            book_id: string;
+            /** Num */
+            num: number;
+            /** Title */
+            title: string;
+            /** Content */
+            content: string;
+            /** Status */
+            status: string;
+            /** Is Published */
+            is_published: boolean;
+            /** Word Count */
+            word_count: number;
+            /** Version */
+            version: number;
+            /** Updated At */
+            updated_at: string;
+        };
         /** ChapterUpdate */
         ChapterUpdate: {
             /** Title */
@@ -185,10 +526,139 @@ export interface components {
              */
             note: string;
         };
+        /** EvalCheckRequest */
+        EvalCheckRequest: {
+            /**
+             * Case Id
+             * @default
+             */
+            case_id: string;
+            /**
+             * Category
+             * @default
+             */
+            category: string;
+            /**
+             * Planted Chapter
+             * @default 0
+             */
+            planted_chapter: number;
+            /**
+             * Test Chapter
+             * @default 0
+             */
+            test_chapter: number;
+            /** World State Snapshot */
+            world_state_snapshot?: {
+                [key: string]: unknown;
+            };
+            /** Open Loops */
+            open_loops?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Draft Excerpt
+             * @default
+             */
+            draft_excerpt: string;
+        };
+        /** EvalCheckResponse */
+        EvalCheckResponse: {
+            /** Passed */
+            passed: boolean;
+            /** Reason */
+            reason: string;
+            /** Violations */
+            violations?: {
+                [key: string]: unknown;
+            }[];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HardConstraintRuleSchema */
+        HardConstraintRuleSchema: {
+            /** Id */
+            id: string;
+            /** Category */
+            category: string;
+            /** Title */
+            title: string;
+            /** Rule */
+            rule: string;
+            /**
+             * Strictness
+             * @default hard
+             */
+            strictness: string;
+        };
+        /** LoreDocumentCreate */
+        LoreDocumentCreate: {
+            /** Filename */
+            filename: string;
+            /** Content */
+            content: string;
+        };
+        /** LoreDocumentSummary */
+        LoreDocumentSummary: {
+            /** Id */
+            id: string;
+            /** Filename */
+            filename: string;
+            /** Format */
+            format: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Chunk Count */
+            chunk_count: number;
+            /**
+             * Status
+             * @default indexed
+             */
+            status: string;
+            /** Preview */
+            preview: string;
+            /** Uploaded At */
+            uploaded_at: string;
+        };
+        /** OpenLoopSummary */
+        OpenLoopSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+            /**
+             * Created By
+             * Format: uuid
+             */
+            created_by: string;
+            /**
+             * Book Id
+             * Format: uuid
+             */
+            book_id: string;
+            /** Code */
+            code: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Status */
+            status: string;
+            /** Opened Chapter */
+            opened_chapter?: number | null;
+            /** Closed Chapter */
+            closed_chapter?: number | null;
+            /** Version */
+            version: number;
         };
         /** OpenLoopUpdate */
         OpenLoopUpdate: {
@@ -206,12 +676,47 @@ export interface components {
             /** From Step */
             from_step?: string | null;
         };
+        /** SnapshotSummary */
+        SnapshotSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+            /**
+             * Created By
+             * Format: uuid
+             */
+            created_by: string;
+            /**
+             * Book Id
+             * Format: uuid
+             */
+            book_id: string;
+            /** Chapter Num */
+            chapter_num: number;
+            /** Facts */
+            facts: unknown;
+            /** Is Dirty */
+            is_dirty: boolean;
+            /** Version */
+            version: number;
+            /** Updated At */
+            updated_at: string;
+        };
         /** SnapshotUpdate */
         SnapshotUpdate: {
             /** Facts */
             facts?: {
                 [key: string]: unknown;
-            }[] | null;
+            }[] | {
+                [key: string]: unknown;
+            } | null;
             /** Is Dirty */
             is_dirty?: boolean | null;
         };
@@ -258,6 +763,53 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** WorldBibleSchema */
+        WorldBibleSchema: {
+            /** Title */
+            title: string;
+            /**
+             * Genre
+             * @default
+             */
+            genre: string;
+            /**
+             * Defaultstylepreset
+             * @default fierce_action
+             */
+            defaultStylePreset: string;
+            /**
+             * Targetwords
+             * @default 1000000
+             */
+            targetWords: number;
+            /**
+             * Synopsis
+             * @default
+             */
+            synopsis: string;
+            /** Hardconstraints */
+            hardConstraints?: components["schemas"]["HardConstraintRuleSchema"][];
+            /**
+             * Updatedat
+             * @default
+             */
+            updatedAt: string;
+        };
+        /** WorldBibleUpdate */
+        WorldBibleUpdate: {
+            /** Title */
+            title?: string | null;
+            /** Genre */
+            genre?: string | null;
+            /** Defaultstylepreset */
+            defaultStylePreset?: string | null;
+            /** Targetwords */
+            targetWords?: number | null;
+            /** Synopsis */
+            synopsis?: string | null;
+            /** Hardconstraints */
+            hardConstraints?: components["schemas"]["HardConstraintRuleSchema"][] | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -267,12 +819,163 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    start_chapter_workflow_api_v1_books__book_id__chapters__num__workflow_start_post: {
+    list_books_api_v1_books_get: {
         parameters: {
-            query?: {
-                hint?: string;
-                auto_confirm?: boolean;
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookSummary"][];
+                };
             };
+        };
+    };
+    create_book_api_v1_books_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_world_bible_api_v1_books__book_id__world_bible_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorldBibleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_chapters_api_v1_books__book_id__chapters_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChapterSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_chapter_api_v1_books__book_id__chapters_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChapterCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChapterSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_chapter_api_v1_books__book_id__chapters__num__get: {
+        parameters: {
+            query?: never;
             header?: never;
             path: {
                 book_id: string;
@@ -283,12 +986,12 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            202: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkflowStartResponse"];
+                    "application/json": components["schemas"]["ChapterSummary"];
                 };
             };
             /** @description Validation Error */
@@ -327,6 +1030,203 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_snapshots_api_v1_books__book_id__snapshots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_open_loops_api_v1_books__book_id__open_loops_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenLoopSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_lore_documents_api_v1_books__book_id__lore_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoreDocumentSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_lore_document_api_v1_books__book_id__lore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoreDocumentCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoreDocumentSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_lore_document_api_v1_books__book_id__lore__doc_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+                doc_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_chapter_workflow_api_v1_books__book_id__chapters__num__workflow_start_post: {
+        parameters: {
+            query?: {
+                hint?: string;
+                auto_confirm?: boolean;
+            };
+            header?: never;
+            path: {
+                book_id: string;
+                num: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowStartResponse"];
                 };
             };
             /** @description Validation Error */
@@ -382,6 +1282,7 @@ export interface operations {
         parameters: {
             query?: {
                 max_wait?: number;
+                from_index?: number;
             };
             header?: never;
             path: {
@@ -536,6 +1437,112 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_byok_settings_api_v1_settings_byok_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ByokSettingsResponse"];
+                };
+            };
+        };
+    };
+    save_byok_settings_api_v1_settings_byok_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ByokSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ByokSettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_byok_key_api_v1_settings_byok_key_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ByokSettingsResponse"];
+                };
+            };
+        };
+    };
+    check_eval_case_api_v1_evals_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvalCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalCheckResponse"];
                 };
             };
             /** @description Validation Error */

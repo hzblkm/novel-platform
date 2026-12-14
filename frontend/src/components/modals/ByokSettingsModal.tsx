@@ -146,6 +146,9 @@ export function ByokSettingsModal() {
               onChange={(e) => setModel(e.target.value)}
               className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring/40"
             >
+              {model && !currentProvider.models.some((m) => m.id === model) && (
+                <option value={model}>{model}（当前工作区配置）</option>
+              )}
               {currentProvider.models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}

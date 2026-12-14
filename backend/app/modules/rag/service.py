@@ -32,7 +32,10 @@ async def upsert_chunk(
     chapter_num: int | None = None,
     chapter_id: str | None = None,
     embedding: list[float] | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    import json
+
     segmented = segment(content)
     entity = "CAST(:embedding AS vector(1024))" if embedding is not None else "NULL"
     params: dict[str, Any] = {
@@ -43,13 +46,14 @@ async def upsert_chunk(
         "segmented": segmented,
         "chapter_num": chapter_num,
         "chapter_id": chapter_id,
+        "metadata": json.dumps(metadata or {}, ensure_ascii=False),
     }
     if embedding is not None:
         params["embedding"] = vector_literal(embedding)
     row = await store.fetch_one(
         "INSERT INTO lore_chunks (workspace_id, book_id, chapter_id, chapter_num, content, "
-        "content_segmented, embedding, created_by) "
-        f"VALUES (:ws, :book, :chapter_id, :chapter_num, :content, :segmented, {entity}, :uid) "
+        "content_segmented, embedding, metadata, created_by) "
+        f"VALUES (:ws, :book, :chapter_id, :chapter_num, :content, :segmented, {entity}, CAST(:metadata AS jsonb), :uid) "
         "RETURNING id, content_segmented, chapter_num",
         params,
     )
@@ -68,11 +72,15 @@ async def index_document(
     chapter_num: int,
     max_chars: int = 500,
     overlap: int = 50,
+    metadata: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     chunks = chunk_text(text, max_chars=max_chars, overlap=overlap)
+    if not chunks:
+        return []
     vectors = await embedder.embed(chunks)
     result = []
-    for chunk, vector in zip(chunks, vectors):
+    for idx, (chunk, vector) in enumerate(zip(chunks, vectors)):
+        chunk_meta = {**(metadata or {}), "chunk_index": idx} if metadata else None
         result.append(
             await upsert_chunk(
                 store,
@@ -82,6 +90,7 @@ async def index_document(
                 content=chunk,
                 chapter_num=chapter_num,
                 embedding=vector,
+                metadata=chunk_meta,
             )
         )
     return result

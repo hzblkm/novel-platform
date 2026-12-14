@@ -128,7 +128,7 @@ class _LiteLLMStructuredClient:
             "model": self.model,
             "messages": messages,
             "temperature": 0.0,
-            "timeout": 120.0,
+            "timeout": 45.0,
             "response_format": {"type": "json_object"},
         }
         if self.api_key:
@@ -136,14 +136,14 @@ class _LiteLLMStructuredClient:
         if self.api_base:
             kwargs["api_base"] = self.api_base
         last_exc: Exception | None = None
-        for attempt in range(3):
+        for attempt in range(2):
             try:
                 response = await litellm.acompletion(**kwargs)
                 return response.choices[0].message.content or ""
             except Exception as exc:
                 last_exc = exc
-                if attempt < 2:
-                    await asyncio.sleep(1.5 * (attempt + 1))
+                if attempt < 1:
+                    await asyncio.sleep(1.5)
         assert last_exc is not None
         raise last_exc
 

@@ -9,16 +9,15 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-novel_db}
     ports:
       - "5432:5432"
-
     volumes:
       - pg_data:/var/lib/postgresql/data
       - ./contracts/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
-
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-novel} -d ${POSTGRES_DB:-novel_db}"]
       interval: 5s
       timeout: 5s
       retries: 5
+
   redis:
     image: redis:7-alpine
     container_name: novel_redis
@@ -26,15 +25,14 @@ services:
     command: redis-server --appendonly yes
     ports:
       - "6379:6379"
-
     volumes:
       - redis_data:/data
-
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 5
+
   minio:
     # minio/minio was removed from Docker Hub in 2026-09; pgsty/minio is a
     # maintained S3-compatible drop-in replacement.
@@ -48,15 +46,74 @@ services:
     ports:
       - "9000:9000"
       - "9001:9001"
-
     volumes:
       - minio_data:/data
-
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
       interval: 5s
       timeout: 3s
       retries: 5
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: novel-platform-backend:latest
+    container_name: novel_api
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-novel}:${POSTGRES_PASSWORD:-novel_dev_pass}@postgres:5432/${POSTGRES_DB:-novel_db}
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT: http://minio:9000
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: novel-platform-backend:latest
+    container_name: novel_worker
+    restart: unless-stopped
+    command: ["arq", "app.workers.WorkerSettings"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-novel}:${POSTGRES_PASSWORD:-novel_dev_pass}@postgres:5432/${POSTGRES_DB:-novel_db}
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT: http://minio:9000
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import os; assert any('arq' in open(f'/proc/{p}/cmdline').read() for p in os.listdir('/proc') if p.isdigit())\""]
+      interval: 20s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
 
 volumes:
   pg_data:

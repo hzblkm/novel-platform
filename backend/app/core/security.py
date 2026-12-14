@@ -6,6 +6,7 @@ through any API response.
 
 import base64
 import hashlib
+import os
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -26,7 +27,7 @@ def _derive_key() -> bytes:
 
 def encrypt_secret(plaintext: str) -> tuple[bytes, bytes]:
     """Return (ciphertext, nonce)."""
-    nonce = AESGCM.generate_nonce(12)
+    nonce = os.urandom(12)
     ciphertext = AESGCM(_derive_key()).encrypt(nonce, plaintext.encode("utf-8"), None)
     return ciphertext, nonce
 

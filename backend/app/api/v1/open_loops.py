@@ -18,7 +18,7 @@ async def update_open_loop(
     tenant: TenantDep,
     version: VersionDep,
 ) -> dict[str, Any]:
-    values = payload.model_dump(exclude_unset=True, exclude_none=True)
+    values = payload.model_dump(exclude_unset=True)
     if not values:
         raise NotFoundError("no fields to update")
     ok = await store.update_versioned(
