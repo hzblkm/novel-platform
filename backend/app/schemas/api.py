@@ -18,6 +18,81 @@ class WorkflowStatusResponse(BaseModel):
     version: int
 
 
+class HardConstraintRuleSchema(BaseModel):
+    id: str
+    category: str
+    title: str
+    rule: str
+    strictness: str = "hard"
+
+
+class WorldBibleSchema(BaseModel):
+    title: str
+    genre: str = ""
+    defaultStylePreset: str = "fierce_action"
+    targetWords: int = 1000000
+    synopsis: str = ""
+    hardConstraints: list[HardConstraintRuleSchema] = Field(default_factory=list)
+    updatedAt: str = ""
+
+
+class BookCreate(BaseModel):
+    title: str
+    genre: str = "玄幻 · 长篇连载"
+    description: str = ""
+    author: str = ""
+    target_words: int = 1000000
+    default_style_preset: str = "fierce_action"
+    hard_constraints: list[HardConstraintRuleSchema] = Field(default_factory=list)
+
+
+class BookSummary(BaseModel):
+    id: UUID
+    workspace_id: UUID
+    created_by: UUID
+    title: str
+    description: str
+    author: str
+    genre: str
+    target_words: int
+    status: str
+    version: int
+    world_bible: WorldBibleSchema
+    updated_at: str
+
+
+class WorldBibleUpdate(BaseModel):
+    title: str | None = None
+    genre: str | None = None
+    defaultStylePreset: str | None = None
+    targetWords: int | None = None
+    synopsis: str | None = None
+    hardConstraints: list[HardConstraintRuleSchema] | None = None
+
+
+class ChapterCreate(BaseModel):
+    num: int | None = None
+    title: str = ""
+    content: str = ""
+    status: str = "writing"
+    is_published: bool = False
+
+
+class ChapterSummary(BaseModel):
+    id: UUID
+    workspace_id: UUID
+    created_by: UUID
+    book_id: UUID
+    num: int
+    title: str
+    content: str
+    status: str
+    is_published: bool
+    word_count: int
+    version: int
+    updated_at: str
+
+
 class ChapterUpdate(BaseModel):
     title: str | None = None
     content: str | None = None
@@ -25,9 +100,35 @@ class ChapterUpdate(BaseModel):
     is_published: bool | None = None
 
 
+class SnapshotSummary(BaseModel):
+    id: UUID
+    workspace_id: UUID
+    created_by: UUID
+    book_id: UUID
+    chapter_num: int
+    facts: Any
+    is_dirty: bool
+    version: int
+    updated_at: str
+
+
 class SnapshotUpdate(BaseModel):
-    facts: list[dict[str, Any]] | None = None
+    facts: list[dict[str, Any]] | dict[str, Any] | None = None
     is_dirty: bool | None = None
+
+
+class OpenLoopSummary(BaseModel):
+    id: UUID
+    workspace_id: UUID
+    created_by: UUID
+    book_id: UUID
+    code: str
+    title: str
+    description: str
+    status: str
+    opened_chapter: int | None = None
+    closed_chapter: int | None = None
+    version: int
 
 
 class OpenLoopUpdate(BaseModel):
@@ -35,6 +136,38 @@ class OpenLoopUpdate(BaseModel):
     description: str | None = None
     status: str | None = None
     closed_chapter: int | None = None
+
+
+class LoreDocumentCreate(BaseModel):
+    filename: str
+    content: str
+
+
+class LoreDocumentSummary(BaseModel):
+    id: str
+    filename: str
+    format: str
+    size_bytes: int
+    chunk_count: int
+    status: str = "indexed"
+    preview: str
+    uploaded_at: str
+
+
+class ByokSettingsUpdate(BaseModel):
+    provider: str = "openai"
+    model: str = "openai/deepseek-v4.1-flash"
+    base_url: str = ""
+    api_key: str | None = None
+
+
+class ByokSettingsResponse(BaseModel):
+    provider: str
+    model: str
+    base_url: str
+    has_key: bool
+    masked_key: str | None = None
+    updated_at: str | None = None
 
 
 class ConfirmRequest(BaseModel):

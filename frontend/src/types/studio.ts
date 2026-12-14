@@ -49,6 +49,7 @@ export interface OpenLoop {
   status: 'open' | 'triggered' | 'resolved' | 'abandoned'
   closed_chapter?: number | null
   urgency: 'high' | 'medium' | 'low'
+  version?: number
 }
 
 export type ByokProviderId = 'deepseek' | 'openai' | 'anthropic'
@@ -117,6 +118,7 @@ export interface BookProject {
   id: string
   workspace_id: string
   created_by: string
+  version?: number
   worldBible: WorldBible
   volumes: VolumeNode[]
   activeChapterId: string

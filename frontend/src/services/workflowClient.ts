@@ -14,8 +14,27 @@ export type WorkflowStatusResponse = Schemas['WorkflowStatusResponse']
 export type ConfirmRequest = Schemas['ConfirmRequest']
 export type RetryRequest = Schemas['RetryRequest']
 export type ChapterUpdate = Schemas['ChapterUpdate']
+export type ChapterCreate = Schemas['ChapterCreate']
+export type ChapterSummary = Schemas['ChapterSummary']
+export type BookCreate = Schemas['BookCreate']
+export type BookSummary = Schemas['BookSummary']
+export type WorldBibleUpdate = Schemas['WorldBibleUpdate']
+export type SnapshotSummary = Schemas['SnapshotSummary']
 export type SnapshotUpdate = Schemas['SnapshotUpdate']
+export type OpenLoopSummary = Schemas['OpenLoopSummary']
 export type OpenLoopUpdate = Schemas['OpenLoopUpdate']
+export type LoreDocumentCreate = Schemas['LoreDocumentCreate']
+export type LoreDocumentSummary = Schemas['LoreDocumentSummary']
+export type ByokSettingsUpdate = Schemas['ByokSettingsUpdate']
+export type ByokSettingsResponse = Schemas['ByokSettingsResponse']
+
+export class ApiConflictError extends Error {
+  readonly status = 409
+  constructor(message: string) {
+    super(message)
+    this.name = 'ApiConflictError'
+  }
+}
 
 export interface WorkflowStreamHandle {
   confirmOutline: (editedOutline: string) => void
@@ -41,7 +60,7 @@ function getApiOrigin(): string {
   return raw.replace(/\/api\/v1\/?$/, '').replace(/\/+$/, '')
 }
 
-const DEFAULT_WORKSPACE_ID = '00000000-0000-4000-8000-000000000001'
+export const DEFAULT_WORKSPACE_ID = '00000000-0000-4000-8000-000000000001'
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -61,9 +80,126 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   })
   if (!res.ok) {
     const detail = await res.text().catch(() => '')
+    if (res.status === 409) {
+      throw new ApiConflictError(detail || '乐观锁版本冲突 (HTTP 409)')
+    }
     throw new Error(`HTTP ${res.status}${detail ? `: ${detail}` : ''}`)
   }
   return (await res.json()) as T
+}
+
+export async function listBooks(): Promise<BookSummary[]> {
+  return apiJson<BookSummary[]>(`${getApiOrigin()}/api/v1/books`)
+}
+
+export async function createBookApi(payload: BookCreate): Promise<BookSummary> {
+  return apiJson<BookSummary>(`${getApiOrigin()}/api/v1/books`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function updateWorldBibleApi(
+  bookId: string,
+  version: number,
+  payload: WorldBibleUpdate
+): Promise<BookSummary> {
+  return apiJson<BookSummary>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}/world-bible`,
+    {
+      method: 'PATCH',
+      headers: { 'If-Match': String(version) },
+      body: JSON.stringify(payload),
+    }
+  )
+}
+
+export async function listChaptersApi(bookId: string): Promise<ChapterSummary[]> {
+  return apiJson<ChapterSummary[]>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}/chapters`
+  )
+}
+
+export async function createChapterApi(
+  bookId: string,
+  payload: ChapterCreate
+): Promise<ChapterSummary> {
+  return apiJson<ChapterSummary>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}/chapters`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  )
+}
+
+export async function getChapterApi(
+  bookId: string,
+  chapterNum: number
+): Promise<ChapterSummary> {
+  return apiJson<ChapterSummary>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}/chapters/${chapterNum}`
+  )
+}
+
+export async function listSnapshotsApi(bookId: string): Promise<SnapshotSummary[]> {
+  return apiJson<SnapshotSummary[]>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}/snapshots`
+  )
+}
+
+export async function listOpenLoopsApi(bookId: string): Promise<OpenLoopSummary[]> {
+  return apiJson<OpenLoopSummary[]>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}/open-loops`
+  )
+}
+
+export async function listLoreDocumentsApi(bookId: string): Promise<LoreDocumentSummary[]> {
+  return apiJson<LoreDocumentSummary[]>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}/lore`
+  )
+}
+
+export async function uploadLoreDocumentApi(
+  bookId: string,
+  payload: LoreDocumentCreate
+): Promise<LoreDocumentSummary> {
+  return apiJson<LoreDocumentSummary>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}/lore`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  )
+}
+
+export async function deleteLoreDocumentApi(
+  bookId: string,
+  docId: string
+): Promise<Record<string, unknown>> {
+  return apiJson<Record<string, unknown>>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}/lore/${encodeURIComponent(docId)}`,
+    { method: 'DELETE' }
+  )
+}
+
+export async function getByokSettingsApi(): Promise<ByokSettingsResponse> {
+  return apiJson<ByokSettingsResponse>(`${getApiOrigin()}/api/v1/settings/byok`)
+}
+
+export async function saveByokSettingsApi(
+  payload: ByokSettingsUpdate
+): Promise<ByokSettingsResponse> {
+  return apiJson<ByokSettingsResponse>(`${getApiOrigin()}/api/v1/settings/byok`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function clearByokKeyApi(): Promise<ByokSettingsResponse> {
+  return apiJson<ByokSettingsResponse>(`${getApiOrigin()}/api/v1/settings/byok/key`, {
+    method: 'DELETE',
+  })
 }
 
 export async function getWorkflowStatus(
@@ -92,13 +228,22 @@ export async function retryWorkflow(
 export async function patchChapter(
   bookId: string,
   chapterNum: number,
-  payload: ChapterUpdate
-): Promise<Record<string, unknown>> {
+  payload: ChapterUpdate,
+  version: number
+): Promise<{
+  book_id: string
+  num: number
+  version: number
+  word_count?: number
+  downstream_marked_dirty?: boolean
+  downstream_dirty_count?: number
+}> {
   const origin = getApiOrigin()
-  return apiJson<Record<string, unknown>>(
-    `${origin}/api/v1/books/${bookId}/chapters/${chapterNum}`,
+  return apiJson(
+    `${origin}/api/v1/books/${encodeURIComponent(bookId)}/chapters/${chapterNum}`,
     {
       method: 'PATCH',
+      headers: { 'If-Match': String(version) },
       body: JSON.stringify(payload),
     }
   )
@@ -107,13 +252,15 @@ export async function patchChapter(
 export async function patchSnapshot(
   bookId: string,
   chapterNum: number,
-  payload: SnapshotUpdate
-): Promise<Record<string, unknown>> {
+  payload: SnapshotUpdate,
+  version: number
+): Promise<{ book_id: string; num: number; version: number }> {
   const origin = getApiOrigin()
-  return apiJson<Record<string, unknown>>(
-    `${origin}/api/v1/books/${bookId}/snapshots/${chapterNum}`,
+  return apiJson(
+    `${origin}/api/v1/books/${encodeURIComponent(bookId)}/snapshots/${chapterNum}`,
     {
       method: 'PATCH',
+      headers: { 'If-Match': String(version) },
       body: JSON.stringify(payload),
     }
   )
@@ -121,13 +268,15 @@ export async function patchSnapshot(
 
 export async function patchOpenLoop(
   loopId: string,
-  payload: OpenLoopUpdate
-): Promise<Record<string, unknown>> {
+  payload: OpenLoopUpdate,
+  version: number
+): Promise<{ loop_id: string; version: number }> {
   const origin = getApiOrigin()
-  return apiJson<Record<string, unknown>>(
-    `${origin}/api/v1/open-loops/${loopId}`,
+  return apiJson(
+    `${origin}/api/v1/open-loops/${encodeURIComponent(loopId)}`,
     {
       method: 'PATCH',
+      headers: { 'If-Match': String(version) },
       body: JSON.stringify(payload),
     }
   )
@@ -251,7 +400,7 @@ export function startChapterGenerationStream(params: {
 
     if (eventName === 'gate_warning') {
       if (parsed.warning && typeof parsed.warning === 'object') {
-        params.onEvent({ event: 'gate_warning', data: parsed } as SSEEventMessage)
+        params.onEvent({ event: 'gate_warning', data: parsed } as unknown as SSEEventMessage)
         return
       }
       const list: Array<Record<string, unknown>> = []
@@ -303,7 +452,7 @@ export function startChapterGenerationStream(params: {
 
     if (eventName === 'deslop_diff') {
       if (parsed.diff && !Array.isArray(parsed.diff)) {
-        params.onEvent({ event: 'deslop_diff', data: parsed } as SSEEventMessage)
+        params.onEvent({ event: 'deslop_diff', data: parsed } as unknown as SSEEventMessage)
         return
       }
       const diffs = Array.isArray(parsed.diff) ? (parsed.diff as Array<Record<string, unknown>>) : []
@@ -362,7 +511,7 @@ export function startChapterGenerationStream(params: {
       return
     }
 
-    params.onEvent({ event: eventName, data: parsed } as SSEEventMessage)
+    params.onEvent({ event: eventName, data: parsed } as unknown as SSEEventMessage)
   }
 
   const openStream = (workflowId: string, fromIndex: number) => {
@@ -582,7 +731,7 @@ export function resumeWorkflowStream(params: {
                 },
               })
             } else {
-              params.onEvent({ event: eventName, data: parsed } as SSEEventMessage)
+              params.onEvent({ event: eventName, data: parsed } as unknown as SSEEventMessage)
             }
           } catch (parseErr) {
             params.onEvent({

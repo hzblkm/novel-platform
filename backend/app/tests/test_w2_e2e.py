@@ -101,7 +101,11 @@ async def test_full_single_chapter_closure(client, headers, seeded_book, queue):
     chapter = await store.fetch_one(
         "SELECT status, content FROM chapters WHERE book_id = :book AND num = 1", {"book": BOOK_ID}
     )
-    assert chapter["status"] == "published" and "---CHANGES---" in chapter["content"]
+    assert (
+        chapter["status"] == "published"
+        and "第1章正文" in chapter["content"]
+        and "---CHANGES---" not in chapter["content"]
+    )
 
 
 @pytest.mark.asyncio

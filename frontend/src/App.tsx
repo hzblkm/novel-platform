@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { CheckCircle2, Info, AlertTriangle, X } from 'lucide-react'
 import { CenterEditorPane } from '@/components/editor/CenterEditorPane'
 import { StudioHeader } from '@/components/layout/StudioHeader'
@@ -51,6 +52,12 @@ function StudioToastBanner() {
 }
 
 export default function App() {
+  const hydrateWorkspace = useStudioStore((s) => s.hydrateWorkspace)
+
+  useEffect(() => {
+    void hydrateWorkspace()
+  }, [hydrateWorkspace])
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
       <StudioHeader />

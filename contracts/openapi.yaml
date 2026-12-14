@@ -4,6 +4,373 @@ info:
   description: Phase A backend core engine — multi-tenant, optimistic-locked, workflow-backed.
   version: 0.1.0
 paths:
+  /api/v1/books:
+    get:
+      tags:
+      - books
+      summary: List Books
+      operationId: list_books_api_v1_books_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/BookSummary'
+                type: array
+                title: Response List Books Api V1 Books Get
+    post:
+      tags:
+      - books
+      summary: Create Book
+      operationId: create_book_api_v1_books_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookSummary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/world-bible:
+    patch:
+      tags:
+      - books
+      summary: Update World Bible
+      operationId: update_world_bible_api_v1_books__book_id__world_bible_patch
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorldBibleUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookSummary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/chapters:
+    get:
+      tags:
+      - books
+      summary: List Chapters
+      operationId: list_chapters_api_v1_books__book_id__chapters_get
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ChapterSummary'
+                title: Response List Chapters Api V1 Books  Book Id  Chapters Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - books
+      summary: Create Chapter
+      operationId: create_chapter_api_v1_books__book_id__chapters_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChapterCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChapterSummary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/chapters/{num}:
+    get:
+      tags:
+      - books
+      summary: Get Chapter
+      operationId: get_chapter_api_v1_books__book_id__chapters__num__get
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: num
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Num
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChapterSummary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - chapters
+      summary: Update Chapter
+      operationId: update_chapter_api_v1_books__book_id__chapters__num__patch
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: num
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Num
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChapterUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Update Chapter Api V1 Books  Book Id  Chapters  Num  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/snapshots:
+    get:
+      tags:
+      - books
+      summary: List Snapshots
+      operationId: list_snapshots_api_v1_books__book_id__snapshots_get
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SnapshotSummary'
+                title: Response List Snapshots Api V1 Books  Book Id  Snapshots Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/open-loops:
+    get:
+      tags:
+      - books
+      summary: List Open Loops
+      operationId: list_open_loops_api_v1_books__book_id__open_loops_get
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OpenLoopSummary'
+                title: Response List Open Loops Api V1 Books  Book Id  Open Loops
+                  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/lore:
+    get:
+      tags:
+      - books
+      summary: List Lore Documents
+      operationId: list_lore_documents_api_v1_books__book_id__lore_get
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LoreDocumentSummary'
+                title: Response List Lore Documents Api V1 Books  Book Id  Lore Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - books
+      summary: Upload Lore Document
+      operationId: upload_lore_document_api_v1_books__book_id__lore_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoreDocumentCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoreDocumentSummary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/lore/{doc_id}:
+    delete:
+      tags:
+      - books
+      summary: Delete Lore Document
+      operationId: delete_lore_document_api_v1_books__book_id__lore__doc_id__delete
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: doc_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Doc Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Delete Lore Document Api V1 Books  Book Id  Lore  Doc
+                  Id  Delete
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/books/{book_id}/chapters/{num}/workflow/start:
     post:
       tags:
@@ -46,47 +413,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkflowStartResponse'
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-  /api/v1/books/{book_id}/chapters/{num}:
-    patch:
-      tags:
-      - chapters
-      summary: Update Chapter
-      operationId: update_chapter_api_v1_books__book_id__chapters__num__patch
-      parameters:
-      - name: book_id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-          title: Book Id
-      - name: num
-        in: path
-        required: true
-        schema:
-          type: integer
-          title: Num
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ChapterUpdate'
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-                title: Response Update Chapter Api V1 Books  Book Id  Chapters  Num  Patch
         '422':
           description: Validation Error
           content:
@@ -153,10 +479,18 @@ paths:
         required: false
         schema:
           type: number
-          maximum: 60
+          maximum: 300
           exclusiveMinimum: 0
           default: 5.0
           title: Max Wait
+      - name: from_index
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: From Index
       responses:
         '200':
           description: Successful Response
@@ -297,6 +631,81 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/settings/byok:
+    get:
+      tags:
+      - settings
+      summary: Get Byok Settings
+      operationId: get_byok_settings_api_v1_settings_byok_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ByokSettingsResponse'
+    put:
+      tags:
+      - settings
+      summary: Save Byok Settings
+      operationId: save_byok_settings_api_v1_settings_byok_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ByokSettingsUpdate'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ByokSettingsResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/settings/byok/key:
+    delete:
+      tags:
+      - settings
+      summary: Clear Byok Key
+      operationId: clear_byok_key_api_v1_settings_byok_key_delete
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ByokSettingsResponse'
+  /api/v1/evals/check:
+    post:
+      tags:
+      - evals
+      summary: Check Eval Case
+      operationId: check_eval_case_api_v1_evals_check_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvalCheckRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvalCheckResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /health:
     get:
       tags:
@@ -315,6 +724,229 @@ paths:
                 title: Response Health Health Get
 components:
   schemas:
+    BookCreate:
+      properties:
+        title:
+          type: string
+          title: Title
+        genre:
+          type: string
+          title: Genre
+          default: 玄幻 · 长篇连载
+        description:
+          type: string
+          title: Description
+          default: ''
+        author:
+          type: string
+          title: Author
+          default: ''
+        target_words:
+          type: integer
+          title: Target Words
+          default: 1000000
+        default_style_preset:
+          type: string
+          title: Default Style Preset
+          default: fierce_action
+        hard_constraints:
+          items:
+            $ref: '#/components/schemas/HardConstraintRuleSchema'
+          type: array
+          title: Hard Constraints
+      type: object
+      required:
+      - title
+      title: BookCreate
+    BookSummary:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        workspace_id:
+          type: string
+          format: uuid
+          title: Workspace Id
+        created_by:
+          type: string
+          format: uuid
+          title: Created By
+        title:
+          type: string
+          title: Title
+        description:
+          type: string
+          title: Description
+        author:
+          type: string
+          title: Author
+        genre:
+          type: string
+          title: Genre
+        target_words:
+          type: integer
+          title: Target Words
+        status:
+          type: string
+          title: Status
+        version:
+          type: integer
+          title: Version
+        world_bible:
+          $ref: '#/components/schemas/WorldBibleSchema'
+        updated_at:
+          type: string
+          title: Updated At
+      type: object
+      required:
+      - id
+      - workspace_id
+      - created_by
+      - title
+      - description
+      - author
+      - genre
+      - target_words
+      - status
+      - version
+      - world_bible
+      - updated_at
+      title: BookSummary
+    ByokSettingsResponse:
+      properties:
+        provider:
+          type: string
+          title: Provider
+        model:
+          type: string
+          title: Model
+        base_url:
+          type: string
+          title: Base Url
+        has_key:
+          type: boolean
+          title: Has Key
+        masked_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Masked Key
+        updated_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Updated At
+      type: object
+      required:
+      - provider
+      - model
+      - base_url
+      - has_key
+      title: ByokSettingsResponse
+    ByokSettingsUpdate:
+      properties:
+        provider:
+          type: string
+          title: Provider
+          default: openai
+        model:
+          type: string
+          title: Model
+          default: openai/deepseek-v4.1-flash
+        base_url:
+          type: string
+          title: Base Url
+          default: ''
+        api_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Api Key
+      type: object
+      title: ByokSettingsUpdate
+    ChapterCreate:
+      properties:
+        num:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Num
+        title:
+          type: string
+          title: Title
+          default: ''
+        content:
+          type: string
+          title: Content
+          default: ''
+        status:
+          type: string
+          title: Status
+          default: writing
+        is_published:
+          type: boolean
+          title: Is Published
+          default: false
+      type: object
+      title: ChapterCreate
+    ChapterSummary:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        workspace_id:
+          type: string
+          format: uuid
+          title: Workspace Id
+        created_by:
+          type: string
+          format: uuid
+          title: Created By
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        num:
+          type: integer
+          title: Num
+        title:
+          type: string
+          title: Title
+        content:
+          type: string
+          title: Content
+        status:
+          type: string
+          title: Status
+        is_published:
+          type: boolean
+          title: Is Published
+        word_count:
+          type: integer
+          title: Word Count
+        version:
+          type: integer
+          title: Version
+        updated_at:
+          type: string
+          title: Updated At
+      type: object
+      required:
+      - id
+      - workspace_id
+      - created_by
+      - book_id
+      - num
+      - title
+      - content
+      - status
+      - is_published
+      - word_count
+      - version
+      - updated_at
+      title: ChapterSummary
     ChapterUpdate:
       properties:
         title:
@@ -351,6 +983,59 @@ components:
           default: ''
       type: object
       title: ConfirmRequest
+    EvalCheckRequest:
+      properties:
+        case_id:
+          type: string
+          title: Case Id
+          default: ''
+        category:
+          type: string
+          title: Category
+          default: ''
+        planted_chapter:
+          type: integer
+          title: Planted Chapter
+          default: 0
+        test_chapter:
+          type: integer
+          title: Test Chapter
+          default: 0
+        world_state_snapshot:
+          additionalProperties: true
+          type: object
+          title: World State Snapshot
+        open_loops:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Open Loops
+        draft_excerpt:
+          type: string
+          title: Draft Excerpt
+          default: ''
+      type: object
+      title: EvalCheckRequest
+    EvalCheckResponse:
+      properties:
+        passed:
+          type: boolean
+          title: Passed
+        reason:
+          type: string
+          title: Reason
+        violations:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Violations
+      type: object
+      required:
+      - passed
+      - reason
+      title: EvalCheckResponse
     HTTPValidationError:
       properties:
         detail:
@@ -360,6 +1045,136 @@ components:
           title: Detail
       type: object
       title: HTTPValidationError
+    HardConstraintRuleSchema:
+      properties:
+        id:
+          type: string
+          title: Id
+        category:
+          type: string
+          title: Category
+        title:
+          type: string
+          title: Title
+        rule:
+          type: string
+          title: Rule
+        strictness:
+          type: string
+          title: Strictness
+          default: hard
+      type: object
+      required:
+      - id
+      - category
+      - title
+      - rule
+      title: HardConstraintRuleSchema
+    LoreDocumentCreate:
+      properties:
+        filename:
+          type: string
+          title: Filename
+        content:
+          type: string
+          title: Content
+      type: object
+      required:
+      - filename
+      - content
+      title: LoreDocumentCreate
+    LoreDocumentSummary:
+      properties:
+        id:
+          type: string
+          title: Id
+        filename:
+          type: string
+          title: Filename
+        format:
+          type: string
+          title: Format
+        size_bytes:
+          type: integer
+          title: Size Bytes
+        chunk_count:
+          type: integer
+          title: Chunk Count
+        status:
+          type: string
+          title: Status
+          default: indexed
+        preview:
+          type: string
+          title: Preview
+        uploaded_at:
+          type: string
+          title: Uploaded At
+      type: object
+      required:
+      - id
+      - filename
+      - format
+      - size_bytes
+      - chunk_count
+      - preview
+      - uploaded_at
+      title: LoreDocumentSummary
+    OpenLoopSummary:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        workspace_id:
+          type: string
+          format: uuid
+          title: Workspace Id
+        created_by:
+          type: string
+          format: uuid
+          title: Created By
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        code:
+          type: string
+          title: Code
+        title:
+          type: string
+          title: Title
+        description:
+          type: string
+          title: Description
+        status:
+          type: string
+          title: Status
+        opened_chapter:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Opened Chapter
+        closed_chapter:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Closed Chapter
+        version:
+          type: integer
+          title: Version
+      type: object
+      required:
+      - id
+      - workspace_id
+      - created_by
+      - book_id
+      - code
+      - title
+      - description
+      - status
+      - version
+      title: OpenLoopSummary
     OpenLoopUpdate:
       properties:
         title:
@@ -393,6 +1208,50 @@ components:
           title: From Step
       type: object
       title: RetryRequest
+    SnapshotSummary:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        workspace_id:
+          type: string
+          format: uuid
+          title: Workspace Id
+        created_by:
+          type: string
+          format: uuid
+          title: Created By
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        chapter_num:
+          type: integer
+          title: Chapter Num
+        facts:
+          title: Facts
+        is_dirty:
+          type: boolean
+          title: Is Dirty
+        version:
+          type: integer
+          title: Version
+        updated_at:
+          type: string
+          title: Updated At
+      type: object
+      required:
+      - id
+      - workspace_id
+      - created_by
+      - book_id
+      - chapter_num
+      - facts
+      - is_dirty
+      - version
+      - updated_at
+      title: SnapshotSummary
     SnapshotUpdate:
       properties:
         facts:
@@ -401,6 +1260,8 @@ components:
               additionalProperties: true
               type: object
             type: array
+          - additionalProperties: true
+            type: object
           - type: 'null'
           title: Facts
         is_dirty:
@@ -481,3 +1342,73 @@ components:
       - current_step
       - version
       title: WorkflowStatusResponse
+    WorldBibleSchema:
+      properties:
+        title:
+          type: string
+          title: Title
+        genre:
+          type: string
+          title: Genre
+          default: ''
+        defaultStylePreset:
+          type: string
+          title: Defaultstylepreset
+          default: fierce_action
+        targetWords:
+          type: integer
+          title: Targetwords
+          default: 1000000
+        synopsis:
+          type: string
+          title: Synopsis
+          default: ''
+        hardConstraints:
+          items:
+            $ref: '#/components/schemas/HardConstraintRuleSchema'
+          type: array
+          title: Hardconstraints
+        updatedAt:
+          type: string
+          title: Updatedat
+          default: ''
+      type: object
+      required:
+      - title
+      title: WorldBibleSchema
+    WorldBibleUpdate:
+      properties:
+        title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Title
+        genre:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Genre
+        defaultStylePreset:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Defaultstylepreset
+        targetWords:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Targetwords
+        synopsis:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Synopsis
+        hardConstraints:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/HardConstraintRuleSchema'
+            type: array
+          - type: 'null'
+          title: Hardconstraints
+      type: object
+      title: WorldBibleUpdate

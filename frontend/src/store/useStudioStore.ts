@@ -5,15 +5,41 @@ import {
   WORKSPACE_META,
 } from '@/mocks/mockData'
 import {
+  ApiConflictError,
+  clearByokKeyApi,
+  createBookApi,
+  createChapterApi,
+  DEFAULT_WORKSPACE_ID,
+  deleteLoreDocumentApi,
+  getByokSettingsApi,
+  getChapterApi,
   IS_MOCK_MODE,
   isValidWorkflowId,
+  listBooks,
+  listChaptersApi,
+  listLoreDocumentsApi,
+  listOpenLoopsApi,
+  listSnapshotsApi,
   patchChapter,
   patchOpenLoop,
   patchSnapshot,
   resumeWorkflowStream,
+  saveByokSettingsApi,
   startChapterGenerationStream,
+  updateWorldBibleApi,
+  uploadLoreDocumentApi,
   type WorkflowStreamHandle,
 } from '@/services/workflowClient'
+import {
+  DEFAULT_15_DIMENSIONS,
+  mapBookSummaryToProject,
+  mapByokSettings,
+  mapChaptersToVolumes,
+  mapLoreDocuments,
+  mapOpenLoops,
+  mapSnapshotSummary,
+  mapWorldBible,
+} from '@/services/studioMappers'
 import type {
   BookProject,
   ByokConfig,
@@ -45,6 +71,9 @@ export interface EditorImperativeBridge {
 let activeStreamHandle: WorkflowStreamHandle | null = null
 let editorBridge: EditorImperativeBridge | null = null
 let toastTimer: number | null = null
+let autosaveTimer: number | null = null
+const ACTIVE_BOOK_STORAGE_KEY = 'novel_platform_active_book_id'
+const ACTIVE_CHAPTER_STORAGE_KEY = 'novel_platform_active_chapter_num'
 
 export function registerEditorBridge(bridge: EditorImperativeBridge | null) {
   editorBridge = bridge
@@ -136,6 +165,9 @@ interface StudioState {
   actionToast: StudioToast | null
 
   // Actions
+  hydrateWorkspace: () => Promise<void>
+  refreshActiveBook: (bookId?: string, preferredChapterNum?: number) => Promise<void>
+  createNextChapter: () => Promise<void>
   showToast: (message: string, tone?: StudioToast['tone']) => void
   dismissToast: () => void
   selectChapter: (chapterId: string) => void
@@ -236,6 +268,37 @@ function syncCurrentBookIntoShelf(state: StudioState): BookProject[] {
 
 const initialPrimaryBook = INITIAL_BOOKS[0]
 
+const LIVE_EMPTY_WORLD_BIBLE: WorldBible = {
+  title: '加载中…',
+  genre: '长篇连载',
+  defaultStylePreset: 'fierce_action',
+  targetWords: 1000000,
+  synopsis: '',
+  hardConstraints: [],
+  updatedAt: '',
+}
+
+const LIVE_EMPTY_SNAPSHOT: FactSnapshot = {
+  id: 'snap_loading',
+  workspace_id: DEFAULT_WORKSPACE_ID,
+  created_by: DEFAULT_WORKSPACE_ID,
+  version: 1,
+  chapter_id: '',
+  chapter_number: 1,
+  is_dirty: false,
+  updated_at: '正在从数据库同步…',
+  dimensions: DEFAULT_15_DIMENSIONS.map((d) => ({ ...d })),
+}
+
+const LIVE_EMPTY_BYOK: ByokConfig = {
+  provider: 'openai',
+  model: 'openai/deepseek-v4.1-flash',
+  baseUrl: '',
+  maskedKey: null,
+  hasKey: false,
+  updatedAt: null,
+}
+
 export const useStudioStore = create<StudioState>((set, get) => {
   const handleWorkflowEvent = (msg: SSEEventMessage) => {
     switch (msg.event) {
@@ -304,6 +367,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
           })),
         }))
         activeStreamHandle = null
+        if (!IS_MOCK_MODE) {
+          const st = get()
+          const curCh = findChapter(st.volumes, st.activeChapterId)
+          void st.refreshActiveBook(st.activeBookId, curCh?.number)
+        }
         break
       }
       case 'error': {
@@ -340,22 +408,24 @@ export const useStudioStore = create<StudioState>((set, get) => {
   }
 
   return {
-    books: INITIAL_BOOKS,
-    activeBookId: initialPrimaryBook.id,
-    worldBible: initialPrimaryBook.worldBible,
-    loreDocuments: initialPrimaryBook.loreDocuments,
+    books: IS_MOCK_MODE ? INITIAL_BOOKS : [],
+    activeBookId: IS_MOCK_MODE ? initialPrimaryBook.id : '',
+    worldBible: IS_MOCK_MODE ? initialPrimaryBook.worldBible : LIVE_EMPTY_WORLD_BIBLE,
+    loreDocuments: IS_MOCK_MODE ? initialPrimaryBook.loreDocuments : [],
     isBookSwitcherOpen: false,
     isWorldBibleOpen: false,
 
-    volumes: initialPrimaryBook.volumes,
-    activeChapterId: initialPrimaryBook.activeChapterId,
-    factSnapshot: initialPrimaryBook.factSnapshot,
-    openLoops: initialPrimaryBook.openLoops,
-    stylePreset: initialPrimaryBook.worldBible.defaultStylePreset,
-    instruction: '承接第41章毒箭左肩伤势，在石洞深处回收第12章无舌青铜铃伏笔并引出黑风峡内鬼线索',
+    volumes: IS_MOCK_MODE ? initialPrimaryBook.volumes : [],
+    activeChapterId: IS_MOCK_MODE ? initialPrimaryBook.activeChapterId : '',
+    factSnapshot: IS_MOCK_MODE ? initialPrimaryBook.factSnapshot : LIVE_EMPTY_SNAPSHOT,
+    openLoops: IS_MOCK_MODE ? initialPrimaryBook.openLoops : [],
+    stylePreset: IS_MOCK_MODE ? initialPrimaryBook.worldBible.defaultStylePreset : 'fierce_action',
+    instruction: IS_MOCK_MODE
+      ? '承接第41章毒箭左肩伤势，在石洞深处回收第12章无舌青铜铃伏笔并引出黑风峡内鬼线索'
+      : '',
     targetWordCount: 3000,
 
-    byokConfig: INITIAL_BYOK_CONFIG,
+    byokConfig: IS_MOCK_MODE ? INITIAL_BYOK_CONFIG : LIVE_EMPTY_BYOK,
     isByokModalOpen: false,
 
     optimisticLockConflict: null,
@@ -379,6 +449,166 @@ export const useStudioStore = create<StudioState>((set, get) => {
     liveWordCount: 0,
     cursorParagraphIndex: 0,
     actionToast: null,
+
+    hydrateWorkspace: async () => {
+      if (IS_MOCK_MODE) return
+      try {
+        const [bookRows, byokRes] = await Promise.all([
+          listBooks(),
+          getByokSettingsApi().catch(() => null),
+        ])
+        const projects = bookRows.map(mapBookSummaryToProject)
+        if (byokRes) {
+          set({ byokConfig: mapByokSettings(byokRes) })
+        }
+        if (projects.length === 0) {
+          set({
+            books: [],
+            activeBookId: '',
+            worldBible: { ...LIVE_EMPTY_WORLD_BIBLE, title: '尚未创建作品' },
+            volumes: [],
+            activeChapterId: '',
+            openLoops: [],
+            loreDocuments: [],
+          })
+          return
+        }
+        const savedBookId = window.localStorage.getItem(ACTIVE_BOOK_STORAGE_KEY)
+        const targetBook = projects.find((b) => b.id === savedBookId) ?? projects[0]
+        const savedChNumRaw = window.localStorage.getItem(ACTIVE_CHAPTER_STORAGE_KEY)
+        const savedChNum = savedChNumRaw ? Number(savedChNumRaw) : undefined
+
+        set({
+          books: projects,
+          activeBookId: targetBook.id,
+          worldBible: targetBook.worldBible,
+          stylePreset: targetBook.worldBible.defaultStylePreset,
+        })
+        await get().refreshActiveBook(targetBook.id, Number.isFinite(savedChNum) ? savedChNum : undefined)
+      } catch (err) {
+        get().showToast(
+          `加载工作区数据失败：${err instanceof Error ? err.message : '未知错误'}`,
+          'warning'
+        )
+      }
+    },
+
+    refreshActiveBook: async (bookIdOverride?: string, preferredChapterNum?: number) => {
+      if (IS_MOCK_MODE) return
+      const state = get()
+      const bookId = bookIdOverride || state.activeBookId
+      if (!bookId) return
+      try {
+        const [chapters, snapshots, loops, loreDocs] = await Promise.all([
+          listChaptersApi(bookId),
+          listSnapshotsApi(bookId),
+          listOpenLoopsApi(bookId),
+          listLoreDocumentsApi(bookId),
+        ])
+        const volumes = mapChaptersToVolumes(chapters, snapshots)
+        const allChapters = volumes[0]?.chapters ?? []
+        const chosenChapter =
+          (preferredChapterNum != null
+            ? allChapters.find((c) => c.number === preferredChapterNum)
+            : undefined) ??
+          allChapters.find((c) => c.id === get().activeChapterId) ??
+          allChapters[allChapters.length - 1]
+
+        const bookMeta = get().books.find((b) => b.id === bookId)
+        const wsId = bookMeta?.workspace_id || DEFAULT_WORKSPACE_ID
+        const createdBy = bookMeta?.created_by || DEFAULT_WORKSPACE_ID
+        const matchingSnapshot =
+          snapshots.find((s) => s.chapter_num === chosenChapter?.number) ?? snapshots[0]
+        const mappedSnapshot = mapSnapshotSummary(
+          matchingSnapshot,
+          bookId,
+          wsId,
+          createdBy,
+          chosenChapter?.number ?? 1
+        )
+        const mappedLoops = mapOpenLoops(loops)
+        const mappedLore = mapLoreDocuments(loreDocs)
+
+        set((s) => ({
+          activeBookId: bookId,
+          volumes,
+          activeChapterId: chosenChapter?.id ?? '',
+          factSnapshot: mappedSnapshot,
+          openLoops: mappedLoops,
+          loreDocuments: mappedLore,
+          liveWordCount: chosenChapter?.word_count ?? 0,
+          books: s.books.map((b) =>
+            b.id === bookId
+              ? {
+                  ...b,
+                  volumes,
+                  activeChapterId: chosenChapter?.id ?? '',
+                  factSnapshot: mappedSnapshot,
+                  openLoops: mappedLoops,
+                  loreDocuments: mappedLore,
+                }
+              : b
+          ),
+        }))
+        if (chosenChapter) {
+          window.localStorage.setItem(ACTIVE_BOOK_STORAGE_KEY, bookId)
+          window.localStorage.setItem(ACTIVE_CHAPTER_STORAGE_KEY, String(chosenChapter.number))
+          editorBridge?.loadChapterContent(chosenChapter.content)
+        }
+      } catch (err) {
+        get().showToast(
+          `同步作品数据失败：${err instanceof Error ? err.message : '未知错误'}`,
+          'warning'
+        )
+      }
+    },
+
+    createNextChapter: async () => {
+      const state = get()
+      const allChapters = state.volumes.flatMap((v) => v.chapters)
+      const nextNum =
+        allChapters.length > 0 ? Math.max(...allChapters.map((c) => c.number)) + 1 : 1
+      if (IS_MOCK_MODE) {
+        const newCh: ChapterItem = {
+          id: `ch_mock_${nextNum}`,
+          workspace_id: WORKSPACE_META.workspace_id,
+          created_by: WORKSPACE_META.created_by,
+          version: 1,
+          volume_id: state.volumes[0]?.id ?? 'vol_main',
+          number: nextNum,
+          title: `第${nextNum}章`,
+          status: 'writing',
+          word_count: 0,
+          content: '',
+        }
+        set((s) => ({
+          volumes: s.volumes.map((v, idx) =>
+            idx === 0 ? { ...v, chapters: [...v.chapters, newCh] } : v
+          ),
+          activeChapterId: newCh.id,
+          liveWordCount: 0,
+        }))
+        editorBridge?.loadChapterContent('')
+        return
+      }
+      if (!state.activeBookId) return
+      try {
+        const created = await createChapterApi(state.activeBookId, {
+          num: nextNum,
+          title: `第${nextNum}章`,
+          content: '',
+          status: 'writing',
+          is_published: false,
+        })
+        await get().refreshActiveBook(state.activeBookId, created.num)
+        get().showToast(`已新建第 ${created.num} 章`, 'success')
+      } catch (err) {
+        get().showToast(
+          `新建章节失败：${err instanceof Error ? err.message : '未知错误'}`,
+          'warning'
+        )
+      }
+    },
 
     showToast: (message, tone = 'info') => {
       if (toastTimer !== null) {
@@ -405,12 +635,33 @@ export const useStudioStore = create<StudioState>((set, get) => {
       if (state.activeChapterId === chapterId) return
       const chapter = findChapter(state.volumes, chapterId)
       if (!chapter) return
+      if (!IS_MOCK_MODE) {
+        window.localStorage.setItem(ACTIVE_CHAPTER_STORAGE_KEY, String(chapter.number))
+      }
       set({
         activeChapterId: chapterId,
         activeIssueId: null,
         liveWordCount: chapter.word_count,
       })
       editorBridge?.loadChapterContent(chapter.content)
+      if (!IS_MOCK_MODE && state.activeBookId) {
+        void listSnapshotsApi(state.activeBookId)
+          .then((snapshots) => {
+            const hit = snapshots.find((s) => s.chapter_num === chapter.number) ?? snapshots[0]
+            if (!hit) return
+            const bookMeta = get().books.find((b) => b.id === state.activeBookId)
+            set({
+              factSnapshot: mapSnapshotSummary(
+                hit,
+                state.activeBookId,
+                bookMeta?.workspace_id || DEFAULT_WORKSPACE_ID,
+                bookMeta?.created_by || DEFAULT_WORKSPACE_ID,
+                chapter.number
+              ),
+            })
+          })
+          .catch(() => {})
+      }
     },
 
     setStylePreset: (preset) => set({ stylePreset: preset }),
@@ -426,7 +677,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
           : { liveWordCount: wordCount, cursorParagraphIndex: paragraphIndex }
       ),
 
-    updateChapterContent: (chapterId, content, wordCount) =>
+    updateChapterContent: (chapterId, content, wordCount) => {
       set((state) => ({
         volumes: state.volumes.map((vol) => ({
           ...vol,
@@ -434,7 +685,64 @@ export const useStudioStore = create<StudioState>((set, get) => {
             ch.id === chapterId ? { ...ch, content, word_count: wordCount } : ch
           ),
         })),
-      })),
+      }))
+      if (IS_MOCK_MODE) return
+      if (autosaveTimer !== null) {
+        window.clearTimeout(autosaveTimer)
+      }
+      autosaveTimer = window.setTimeout(() => {
+        autosaveTimer = null
+        const st = get()
+        if (st.isStreamingDraft || !st.activeBookId) return
+        const ch = findChapter(st.volumes, chapterId)
+        if (!ch) return
+        void patchChapter(
+          st.activeBookId,
+          ch.number,
+          { content },
+          ch.version
+        )
+          .then((res) => {
+            set((s) => ({
+              volumes: s.volumes.map((vol) => ({
+                ...vol,
+                chapters: vol.chapters.map((item) =>
+                  item.id === chapterId ? { ...item, version: res.version } : item
+                ),
+              })),
+            }))
+            if (res.downstream_marked_dirty) {
+              void get().refreshActiveBook(st.activeBookId, ch.number)
+              get().showToast(
+                `第 ${ch.number} 章已保存（v${res.version}），已异步重算 lore_chunks 并将后续快照置为 is_dirty=true`,
+                'warning'
+              )
+            }
+          })
+          .catch(async (err) => {
+            if (err instanceof ApiConflictError) {
+              try {
+                const latest = await getChapterApi(st.activeBookId, ch.number)
+                set({
+                  optimisticLockConflict: {
+                    chapterId: ch.id,
+                    chapterNumber: ch.number,
+                    chapterTitle: ch.title,
+                    localVersion: ch.version,
+                    serverVersion: latest.version,
+                    serverUpdatedBy: '远端并发写入',
+                    serverUpdatedAt: latest.updated_at.slice(0, 19).replace('T', ' '),
+                    localContent: content,
+                    serverContent: latest.content,
+                  },
+                })
+              } catch {
+                get().showToast('保存冲突（HTTP 409），请刷新后重试', 'warning')
+              }
+            }
+          })
+      }, 900)
+    },
 
     openBookSwitcher: () => set({ isBookSwitcherOpen: true }),
     closeBookSwitcher: () => set({ isBookSwitcherOpen: false }),
@@ -454,6 +762,33 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const syncedBooks = syncCurrentBookIntoShelf(state)
       const target = syncedBooks.find((b) => b.id === bookId)
       if (!target) return
+
+      if (!IS_MOCK_MODE) {
+        window.localStorage.setItem(ACTIVE_BOOK_STORAGE_KEY, target.id)
+        window.localStorage.removeItem(ACTIVE_CHAPTER_STORAGE_KEY)
+        set({
+          books: syncedBooks,
+          activeBookId: target.id,
+          worldBible: target.worldBible,
+          stylePreset: target.worldBible.defaultStylePreset,
+          isBookSwitcherOpen: false,
+          workflowStep: 'idle',
+          workflowLabel: '就绪 · 等待生成本章',
+          workflowProgress: 0,
+          isStreamingDraft: false,
+          lastError: null,
+          workflowCheckpoint: null,
+          outlineText: '',
+          outlineWaitMessage: '',
+          isOutlineConfirmed: false,
+          gateWarnings: [],
+          deslopDiffs: [],
+          activeIssueId: null,
+        })
+        void get().refreshActiveBook(target.id)
+        get().showToast(`已切换至作品《${target.worldBible.title}》`, 'info')
+        return
+      }
 
       const targetChapter =
         findChapter(target.volumes, target.activeChapterId) ??
@@ -501,6 +836,50 @@ export const useStudioStore = create<StudioState>((set, get) => {
       if (activeStreamHandle) {
         activeStreamHandle.cancel()
         activeStreamHandle = null
+      }
+      if (!IS_MOCK_MODE) {
+        void createBookApi({
+          title: title.trim() || '未命名新书',
+          genre: genre.trim() || '玄幻 · 长篇连载',
+          description: synopsis.trim() || '新创建的长篇连载作品。',
+          author: '',
+          target_words: Math.max(50000, targetWords || 1000000),
+          default_style_preset: defaultStylePreset,
+          hard_constraints: hardConstraints,
+        })
+          .then(async (created) => {
+            const proj = mapBookSummaryToProject(created)
+            window.localStorage.setItem(ACTIVE_BOOK_STORAGE_KEY, proj.id)
+            window.localStorage.setItem(ACTIVE_CHAPTER_STORAGE_KEY, '1')
+            set((s) => ({
+              books: [proj, ...s.books],
+              activeBookId: proj.id,
+              worldBible: proj.worldBible,
+              stylePreset: defaultStylePreset,
+              isBookSwitcherOpen: false,
+              workflowStep: 'idle',
+              workflowLabel: '就绪 · 等待生成本章',
+              workflowProgress: 0,
+              isStreamingDraft: false,
+              lastError: null,
+              workflowCheckpoint: null,
+              outlineText: '',
+              outlineWaitMessage: '',
+              isOutlineConfirmed: false,
+              gateWarnings: [],
+              deslopDiffs: [],
+              activeIssueId: null,
+            }))
+            await get().refreshActiveBook(proj.id, 1)
+            get().showToast(`已创建新作品《${proj.worldBible.title}》并落库 PostgreSQL`, 'success')
+          })
+          .catch((err) => {
+            get().showToast(
+              `创建作品失败：${err instanceof Error ? err.message : '未知错误'}`,
+              'warning'
+            )
+          })
+        return
       }
       const syncedBooks = syncCurrentBookIntoShelf(state)
       const newBookId = makeUuid()
@@ -611,6 +990,40 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     saveWorldBible: (nextBible) => {
+      const state = get()
+      if (!IS_MOCK_MODE && state.activeBookId) {
+        const currentBook = state.books.find((b) => b.id === state.activeBookId)
+        const version = currentBook?.version ?? 1
+        void updateWorldBibleApi(state.activeBookId, version, {
+          title: nextBible.title,
+          genre: nextBible.genre,
+          defaultStylePreset: nextBible.defaultStylePreset,
+          targetWords: nextBible.targetWords,
+          synopsis: nextBible.synopsis,
+          hardConstraints: nextBible.hardConstraints,
+        })
+          .then((updated) => {
+            const mappedBible = mapWorldBible(updated)
+            set((s) => ({
+              worldBible: mappedBible,
+              stylePreset: mappedBible.defaultStylePreset,
+              isWorldBibleOpen: false,
+              books: s.books.map((b) =>
+                b.id === updated.id
+                  ? { ...b, version: updated.version, worldBible: mappedBible }
+                  : b
+              ),
+            }))
+            get().showToast(`已保存《${mappedBible.title}》世界观圣经（v${updated.version}）`, 'success')
+          })
+          .catch((err) => {
+            get().showToast(
+              `保存世界观失败：${err instanceof Error ? err.message : '未知错误'}`,
+              'warning'
+            )
+          })
+        return
+      }
       const updatedBible: WorldBible = {
         ...nextBible,
         updatedAt: '刚刚保存',
@@ -651,10 +1064,61 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
     importLoreDocument: ({ filename, content }) => {
       const ext = filename.toLowerCase().endsWith('.txt') ? 'txt' : 'md'
-      const docId = `lore_${Date.now().toString(36)}`
+      const tempId = `lore_${Date.now().toString(36)}`
       const sizeBytes = new Blob([content]).size
-      const estimatedChunks = Math.max(2, Math.ceil(content.replace(/\s+/g, '').length / 180))
       const preview = content.trim().slice(0, 110).replace(/\s+/g, ' ') + (content.trim().length > 110 ? '…' : '')
+
+      if (!IS_MOCK_MODE) {
+        const bookId = get().activeBookId
+        if (!bookId) return
+        const pendingDoc: LoreDocument = {
+          id: tempId,
+          filename,
+          format: ext,
+          sizeBytes,
+          chunkCount: 0,
+          status: 'embedding',
+          preview,
+          uploadedAt: '向量化入库中…',
+        }
+        set((s) => ({ loreDocuments: [pendingDoc, ...s.loreDocuments] }))
+        void uploadLoreDocumentApi(bookId, { filename, content })
+          .then((saved) => {
+            set((s) => ({
+              loreDocuments: s.loreDocuments.map((d) =>
+                d.id === tempId
+                  ? {
+                      id: saved.id,
+                      filename: saved.filename,
+                      format: saved.format === 'txt' ? 'txt' : 'md',
+                      sizeBytes: saved.size_bytes,
+                      chunkCount: saved.chunk_count,
+                      status: 'indexed',
+                      preview: saved.preview,
+                      uploadedAt: saved.uploaded_at.slice(0, 16).replace('T', ' '),
+                    }
+                  : d
+              ),
+            }))
+            get().showToast(
+              `《${saved.filename}》已真实切块为 ${saved.chunk_count} 条 lore_chunks（jieba + BGE-M3 1024d 已入库）`,
+              'success'
+            )
+          })
+          .catch((err) => {
+            set((s) => ({
+              loreDocuments: s.loreDocuments.filter((d) => d.id !== tempId),
+            }))
+            get().showToast(
+              `导入设定资料失败：${err instanceof Error ? err.message : '未知错误'}`,
+              'warning'
+            )
+          })
+        return
+      }
+
+      const docId = tempId
+      const estimatedChunks = Math.max(2, Math.ceil(content.replace(/\s+/g, '').length / 180))
 
       const newDoc: LoreDocument = {
         id: docId,
@@ -707,7 +1171,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     deleteLoreDocument: (docId) => {
-      const target = get().loreDocuments.find((d) => d.id === docId)
+      const state = get()
+      const target = state.loreDocuments.find((d) => d.id === docId)
+      if (!IS_MOCK_MODE && state.activeBookId) {
+        void deleteLoreDocumentApi(state.activeBookId, docId).catch(() => {})
+      }
       set((s) => ({
         loreDocuments: s.loreDocuments.filter((d) => d.id !== docId),
       }))
@@ -789,6 +1257,30 @@ export const useStudioStore = create<StudioState>((set, get) => {
     closeByokModal: () => set({ isByokModalOpen: false }),
 
     saveByokConfig: ({ provider, model, baseUrl, rawApiKey }) => {
+      if (!IS_MOCK_MODE) {
+        void saveByokSettingsApi({
+          provider,
+          model,
+          base_url: baseUrl,
+          api_key: rawApiKey || null,
+        })
+          .then((res) => {
+            set({ byokConfig: mapByokSettings(res) })
+            get().showToast(
+              rawApiKey
+                ? `已通过 AES-256-GCM 加密保存 ${res.model}（掩码 ${res.masked_key}）`
+                : `已保存模型配置 ${res.model}`,
+              'success'
+            )
+          })
+          .catch((err) => {
+            get().showToast(
+              `保存 BYOK 配置失败：${err instanceof Error ? err.message : '未知错误'}`,
+              'warning'
+            )
+          })
+        return
+      }
       const prev = get().byokConfig
       const nextMasked = rawApiKey ? maskApiKey(rawApiKey) : prev.maskedKey
       const hasKey = Boolean(nextMasked)
@@ -811,6 +1303,15 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     clearByokKey: () => {
+      if (!IS_MOCK_MODE) {
+        void clearByokKeyApi()
+          .then((res) => {
+            set({ byokConfig: mapByokSettings(res) })
+            get().showToast('已清除工作区加密 BYOK 密钥', 'warning')
+          })
+          .catch(() => {})
+        return
+      }
       set((s) => ({
         byokConfig: {
           ...s.byokConfig,
@@ -826,6 +1327,48 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const state = get()
       const target = findChapter(state.volumes, chapterId)
       if (!target) return
+      if (!IS_MOCK_MODE && state.activeBookId) {
+        const revised = target.content.endsWith(' ')
+          ? target.content.trimEnd()
+          : `${target.content} `
+        void patchChapter(
+          state.activeBookId,
+          target.number,
+          { content: revised, is_published: true },
+          target.version
+        )
+          .then(async (res) => {
+            await get().refreshActiveBook(state.activeBookId, target.number)
+            get().showToast(
+              `第 ${target.number} 章已改写（v${res.version}），后端已触发 lore_chunks 重算并将 ${res.downstream_dirty_count ?? 0} 个后续快照标脏`,
+              'warning'
+            )
+          })
+          .catch(async (err) => {
+            if (err instanceof ApiConflictError) {
+              const latest = await getChapterApi(state.activeBookId, target.number)
+              set({
+                optimisticLockConflict: {
+                  chapterId: target.id,
+                  chapterNumber: target.number,
+                  chapterTitle: target.title,
+                  localVersion: target.version,
+                  serverVersion: latest.version,
+                  serverUpdatedBy: '远端并发写入',
+                  serverUpdatedAt: latest.updated_at.slice(0, 19).replace('T', ' '),
+                  localContent: revised,
+                  serverContent: latest.content,
+                },
+              })
+            } else {
+              get().showToast(
+                `历史章节改写失败：${err instanceof Error ? err.message : '未知错误'}`,
+                'warning'
+              )
+            }
+          })
+        return
+      }
       set({
         volumes: state.volumes.map((vol) => ({
           ...vol,
@@ -849,17 +1392,48 @@ export const useStudioStore = create<StudioState>((set, get) => {
     reconcileFactSnapshot: () => {
       const state = get()
       const current = state.factSnapshot
-      const nextVersion = current.version + 1
-      if (!IS_MOCK_MODE) {
-        void patchSnapshot(state.activeBookId, current.chapter_number, {
-          facts: current.dimensions.map((d) => ({
-            key: d.key,
-            label: d.label,
-            value: d.value,
-          })),
-          is_dirty: false,
-        }).catch(() => {})
+      if (!IS_MOCK_MODE && state.activeBookId) {
+        void patchSnapshot(
+          state.activeBookId,
+          current.chapter_number,
+          {
+            facts: current.dimensions.map((d) => ({
+              key: d.key,
+              label: d.label,
+              value: d.value,
+              group: d.group,
+            })),
+            is_dirty: false,
+          },
+          current.version
+        )
+          .then((res) => {
+            set((s) => ({
+              factSnapshot: {
+                ...s.factSnapshot,
+                is_dirty: false,
+                dirty_reason: undefined,
+                version: res.version,
+                updated_at: '刚刚校对同步',
+              },
+              volumes: s.volumes.map((vol) => ({
+                ...vol,
+                chapters: vol.chapters.map((ch) =>
+                  ch.number === current.chapter_number ? { ...ch, is_dirty: false } : ch
+                ),
+              })),
+            }))
+            get().showToast(`已清除脏标记并同步快照（v${res.version}）`, 'success')
+          })
+          .catch((err) => {
+            get().showToast(
+              `同步快照失败：${err instanceof Error ? err.message : '请刷新重试'}`,
+              'warning'
+            )
+          })
+        return
       }
+      const nextVersion = current.version + 1
       set((s) => ({
         factSnapshot: {
           ...s.factSnapshot,
@@ -884,19 +1458,43 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const nextDimensions = current.dimensions.map((d) =>
         d.key === dimKey ? { ...d, value: trimmed } : d
       )
-      const nextVersion = current.version + 1
 
-      if (!IS_MOCK_MODE) {
-        void patchSnapshot(state.activeBookId, current.chapter_number, {
-          facts: nextDimensions.map((d) => ({
-            key: d.key,
-            label: d.label,
-            value: d.value,
-          })),
-          is_dirty: current.is_dirty,
-        }).catch(() => {})
+      if (!IS_MOCK_MODE && state.activeBookId) {
+        void patchSnapshot(
+          state.activeBookId,
+          current.chapter_number,
+          {
+            facts: nextDimensions.map((d) => ({
+              key: d.key,
+              label: d.label,
+              value: d.value,
+              group: d.group,
+            })),
+            is_dirty: current.is_dirty,
+          },
+          current.version
+        )
+          .then((res) => {
+            set({
+              factSnapshot: {
+                ...current,
+                dimensions: nextDimensions,
+                version: res.version,
+                updated_at: '刚刚手动微调',
+              },
+            })
+            get().showToast(`已持久化保存状态维度（v${res.version}）`, 'success')
+          })
+          .catch((err) => {
+            get().showToast(
+              `保存状态维度失败（${err instanceof Error ? err.message : '版本冲突'}）`,
+              'warning'
+            )
+          })
+        return
       }
 
+      const nextVersion = current.version + 1
       set({
         factSnapshot: {
           ...current,
@@ -926,11 +1524,40 @@ export const useStudioStore = create<StudioState>((set, get) => {
         patch.target_hint !== undefined ? patch.target_hint.trim() : target.target_hint
 
       if (!IS_MOCK_MODE) {
-        void patchOpenLoop(target.uuid, {
-          description: nextSummary,
-          status: nextStatus === 'triggered' ? 'open' : nextStatus,
-          closed_chapter: closedChapter,
-        }).catch(() => {})
+        void patchOpenLoop(
+          target.uuid,
+          {
+            title: nextHint,
+            description: nextSummary,
+            status: nextStatus === 'triggered' ? 'open' : nextStatus,
+            closed_chapter: closedChapter,
+          },
+          target.version ?? 1
+        )
+          .then((res) => {
+            set((s) => ({
+              openLoops: s.openLoops.map((loop) =>
+                loop.id === loopId
+                  ? {
+                      ...loop,
+                      summary: nextSummary,
+                      target_hint: nextHint,
+                      status: nextStatus,
+                      closed_chapter: closedChapter,
+                      version: res.version,
+                    }
+                  : loop
+              ),
+            }))
+            get().showToast(`${loopId} 已持久化更新（v${res.version}）`, 'success')
+          })
+          .catch((err) => {
+            get().showToast(
+              `更新伏笔失败：${err instanceof Error ? err.message : '版本冲突'}`,
+              'warning'
+            )
+          })
+        return
       }
 
       set({
@@ -1019,14 +1646,39 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const state = get()
       const conflict = state.optimisticLockConflict
       if (!conflict) return
-      const nextVersion = conflict.serverVersion + 1
 
-      if (!IS_MOCK_MODE) {
-        void patchChapter(state.activeBookId, conflict.chapterNumber, {
-          content: conflict.localContent,
-        }).catch(() => {})
+      if (!IS_MOCK_MODE && state.activeBookId) {
+        void patchChapter(
+          state.activeBookId,
+          conflict.chapterNumber,
+          { content: conflict.localContent },
+          conflict.serverVersion
+        )
+          .then((res) => {
+            set((s) => ({
+              optimisticLockConflict: null,
+              volumes: s.volumes.map((vol) => ({
+                ...vol,
+                chapters: vol.chapters.map((ch) =>
+                  ch.id === conflict.chapterId ? { ...ch, version: res.version } : ch
+                ),
+              })),
+            }))
+            get().showToast(
+              `已强制覆盖保存本地草稿，乐观锁推进至 v${res.version}`,
+              'warning'
+            )
+          })
+          .catch((err) => {
+            get().showToast(
+              `强制覆盖失败：${err instanceof Error ? err.message : '请刷新重试'}`,
+              'warning'
+            )
+          })
+        return
       }
 
+      const nextVersion = conflict.serverVersion + 1
       set((s) => ({
         optimisticLockConflict: null,
         volumes: s.volumes.map((vol) => ({
