@@ -1,12 +1,14 @@
 import os
 import uuid
+from pathlib import Path
 
-os.environ.setdefault(
-    "DATABASE_URL",
-    "postgresql+asyncpg://novel:novel_dev_pass@localhost:5432/novel_db",
+# Tests MUST NOT truncate the developer's local database. Use a dedicated DB.
+os.environ["DATABASE_URL"] = (
+    "postgresql+asyncpg://novel:novel_dev_pass@localhost:5432/novel_test"
 )
 os.environ.setdefault("LLM_MOCK_MODE", "true")
 
+import asyncpg  # noqa: E402
 import httpx  # noqa: E402
 import pytest  # noqa: E402
 
@@ -30,6 +32,32 @@ TABLES = [
     "user_api_keys",
     "workspaces",
 ]
+
+
+@pytest.fixture(scope="session", autouse=True)
+async def prepare_test_database():
+    admin = await asyncpg.connect(
+        "postgresql://novel:novel_dev_pass@localhost:5432/postgres"
+    )
+    try:
+        exists = await admin.fetchval("SELECT 1 FROM pg_database WHERE datname = 'novel_test'")
+        if not exists:
+            await admin.execute("CREATE DATABASE novel_test")
+    finally:
+        await admin.close()
+
+    schema = (Path(__file__).resolve().parents[3] / "contracts" / "schema.sql").read_text(
+        encoding="utf-8"
+    )
+    conn = await asyncpg.connect(
+        "postgresql://novel:novel_dev_pass@localhost:5432/novel_test"
+    )
+    try:
+        await conn.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        await conn.execute(schema)
+    finally:
+        await conn.close()
+    yield
 
 
 @pytest.fixture(autouse=True)

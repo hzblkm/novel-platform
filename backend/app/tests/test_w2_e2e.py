@@ -120,15 +120,16 @@ async def test_restart_recovery_from_step_artifacts(client, headers, seeded_book
         headers={**headers, "If-Match": str(before["version"])},
     )
     assert retried.status_code == 200, retried.text
-    assert retried.json()["current_step"] == "init"
+    assert retried.json()["current_step"] == "chapter_draft"
     assert retried.json()["step_artifacts"]["retry_count"] == 1
     assert retried.json()["step_artifacts"]["outline"]
 
     await queue.drain()
     after = await _workflow(client, workflow_id, headers)
-    assert after["status"] == "waiting_confirm"
+    assert after["status"] == "completed"
     assert after["step_artifacts"]["retry_count"] == 1
     assert after["step_artifacts"]["outline"]
+    assert after["step_artifacts"]["committed_dimensions"] == 15
 
 
 @pytest.mark.asyncio

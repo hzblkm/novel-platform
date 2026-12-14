@@ -148,13 +148,25 @@ async def retry(
     row = await load_workflow(store, workflow_id, workspace_id)
     artifacts = dict(row["step_artifacts"])
     artifacts["retry_count"] = int(artifacts.get("retry_count", 0)) + 1
+
+    # Resume from the persisted checkpoint instead of regenerating everything.
+    preferred = row["current_step"]
+    if preferred in DAG_STEPS and preferred not in {"init", "completed", "wait_confirm"}:
+        step = preferred
+    elif artifacts.get("draft"):
+        step = "ledger_commit"
+    elif artifacts.get("outline"):
+        step = "chapter_draft"
+    else:
+        step = "init"
+
     return await persist_progress(
         store,
         workflow_id,
         workspace_id,
         expected_version,
         status="running",
-        current_step="init",
+        current_step=step,
         artifacts=artifacts,
         error=None,
     )

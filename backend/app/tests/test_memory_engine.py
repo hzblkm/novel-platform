@@ -221,6 +221,31 @@ def test_layer1_gates_and_layer2_sidecar():
     assert set(name for name, _ in events) <= set(SSE_EVENTS)
 
 
+def test_llm_style_changes_normalization():
+    """Real LLM emitted `type` + free-form labels; ledger must not drop the commit."""
+    raw = [
+        {"type": "foreshadowing", "key": "LOOP-001", "change": "部分回收：无舌青铜铃机制揭示"},
+        {"type": "item", "key": "无舌青铜铃", "change": "主角贴身携带"},
+        {"type": "character_state", "key": "主角", "change": "左肩毒解，决意回峡"},
+        {"type": "plot_node", "key": "内鬼三线索", "change": "毒箭配方与袖纹浮出"},
+        {"type": "timeline", "key": "第42章当夜", "change": "三更将至"},
+        {"type": "location_state", "key": "黑风峡腹地石洞", "change": "发现地宫残殿"},
+        {"type": "未登记类型", "key": "X", "change": "兜底为剧情节点"},
+    ]
+    changes = parse_changes("正文……\n---CHANGES---\n" + json.dumps(raw, ensure_ascii=False))
+    assert len(changes) == len(raw)
+    kinds = {change.kind for change in changes}
+    assert "foreshadow_action" in kinds
+    assert "item_transfer" in kinds
+    assert "character_state_change" in kinds
+
+    snapshot = apply_changes(FactSnapshot(), changes, chapter_num=42)
+    assert snapshot.foreshadowing["LOOP-001"].status == "open"
+    assert snapshot.foreshadowing["LOOP-001"].note
+    assert snapshot.item_states["无舌青铜铃"].holder == "主角"
+    assert snapshot.character_states["主角"].psychological
+
+
 def pytest_asyncio_run(coro):
     import asyncio
 

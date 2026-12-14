@@ -23,7 +23,7 @@ def _sse(event: str, data: dict[str, Any]) -> str:
 async def _stream(
     store, workflow_id: str, workspace_id: str, max_wait: float, from_index: int = 0
 ) -> AsyncIterator[str]:
-    seen_version: int | None = None
+    seen_stage: tuple[str, str] | None = None
     emitted_events = max(0, from_index)
     deadline = asyncio.get_running_loop().time() + max_wait
     while asyncio.get_running_loop().time() < deadline:
@@ -36,24 +36,55 @@ async def _stream(
             "current_step": workflow["current_step"],
             "version": version,
         }
-        if version != seen_version:
-            seen_version = version
+        stage = (str(workflow["status"]), str(workflow["current_step"]))
+        if stage != seen_stage:
+            seen_stage = stage
             yield _sse("step_change", payload)
 
         stream_events = artifacts.get("stream_events", [])
+        sent_error_event = False
         while emitted_events < len(stream_events):
             event, data = stream_events[emitted_events]
             emitted_events += 1
+            if str(event) == "error":
+                sent_error_event = True
             yield _sse(str(event), {"workflow_id": payload["workflow_id"], "event_index": emitted_events, **dict(data)})
 
         if workflow["status"] == "waiting_confirm":
-            yield _sse("wait_confirm", {**payload, "event_index": emitted_events})
+            yield _sse(
+                "wait_confirm",
+                {
+                    **payload,
+                    "outline_full": str(artifacts.get("outline") or ""),
+                    "event_index": emitted_events,
+                },
+            )
             return
         if workflow["status"] == "completed":
-            yield _sse("completed", {**payload, "event_index": emitted_events})
+            draft_clean = str(artifacts.get("draft") or "").split("---CHANGES---", 1)[0].strip()
+            total_chars = int(artifacts.get("total_chars") or len(draft_clean))
+            yield _sse(
+                "completed",
+                {
+                    **payload,
+                    "total_chars": total_chars,
+                    "word_count": total_chars,
+                    "event_index": emitted_events,
+                },
+            )
             return
         if workflow["status"] in {"failed", "cancelled"}:
-            yield _sse("error", {**payload, "error": workflow["error"]})
+            if not sent_error_event:
+                err_text = str(workflow["error"] or "workflow execution failed")
+                yield _sse(
+                    "error",
+                    {
+                        **payload,
+                        "code": "WORKFLOW_FAILED",
+                        "message": err_text,
+                        "error": err_text,
+                    },
+                )
             return
         await asyncio.sleep(0.1)
 

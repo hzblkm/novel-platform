@@ -42,4 +42,4 @@ class WorkerSettings:
     functions = [run_workflow, recompute_lore_chunks]
     redis_settings = redis_settings()
     max_jobs = 10
-    job_timeout = 300
+    job_timeout = 600

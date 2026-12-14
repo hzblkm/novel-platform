@@ -3,6 +3,7 @@
 import json
 import re
 from dataclasses import dataclass
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -26,10 +27,191 @@ from app.modules.ledger.models import (
     PlotNode,
     SecretState,
     TimelineEvent,
+    CHANGE_KINDS,
 )
 
 _CHANGES_MARKER = "---CHANGES---"
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
+
+# Real LLM output often uses `type` and free-form labels instead of the strict
+# 12 `kind` values. Normalise those aliases before Pydantic validation.
+_KIND_ALIASES = {
+    "foreshadowing": "foreshadow_action",
+    "foreshadow": "foreshadow_action",
+    "伏笔": "foreshadow_action",
+    "item": "item_transfer",
+    "物品": "item_transfer",
+    "inventory": "item_transfer",
+    "character_state": "character_state_change",
+    "character": "character_state_change",
+    "角色状态": "character_state_change",
+    "plot": "plot_node",
+    "剧情节点": "plot_node",
+    "timeline": "time_advance",
+    "时间": "time_advance",
+    "location_state": "location_state_change",
+    "location": "location_state_change",
+    "地点状态": "location_state_change",
+    "faction": "faction_state_change",
+    "势力状态": "faction_state_change",
+    "conflict": "conflict_progress",
+    "冲突进度": "conflict_progress",
+    "secret": "secret_reveal",
+    "秘密": "secret_reveal",
+    "oath": "oath_constraint_change",
+    "誓约": "oath_constraint_change",
+    "deadline": "deadline_constraint_change",
+    "截止": "deadline_constraint_change",
+}
+
+_VALID_ACTIONS = {"setup", "progress", "payoff", "abandon"}
+_VALID_OATH_ACTIONS = {"create", "break", "fulfill", "update"}
+_VALID_DEADLINE_ACTIONS = {"create", "update", "trigger", "expire"}
+
+
+def _action_from_text(value: Any) -> str:
+    text = str(value or "")
+    if any(word in text for word in ("废弃", "作废", "abandon")):
+        return "abandon"
+    if "部分" in text:
+        return "progress"
+    if any(word in text for word in ("回收", "完成", "payoff", "resolve")):
+        return "payoff"
+    if any(word in text for word in ("埋设", "埋下", "setup", "新伏笔")):
+        return "setup"
+    return "progress"
+
+
+def _as_str(value: Any, default: str = "") -> str:
+    return str(value) if value is not None else default
+
+
+def _normalise_change(item: Any, index: int) -> dict[str, Any]:
+    if not isinstance(item, dict):
+        raise ChangeParseError(f"CHANGES[{index}] is not an object")
+    raw_kind = item.get("kind") or item.get("type") or ""
+    kind = _KIND_ALIASES.get(str(raw_kind).strip().lower(), str(raw_kind).strip().lower())
+    if kind not in CHANGE_KINDS:
+        kind = "plot_node"
+    key = _as_str(item.get("key") or item.get("id"))
+    text = _as_str(item.get("change") or item.get("summary") or item.get("status"))
+
+    if kind == "foreshadow_action":
+        action = _as_str(item.get("action"))
+        action = action if action in _VALID_ACTIONS else _action_from_text(text)
+        return {
+            "kind": kind,
+            "foreshadow_id": key or f"F{index + 1}",
+            "action": action,
+            "tier": _as_str(item.get("tier")),
+            "note": text,
+        }
+    if kind == "item_transfer":
+        return {
+            "kind": kind,
+            "item_id": key or f"ITEM{index + 1}",
+            "holder": _as_str(item.get("holder"), "主角"),
+            "status": _as_str(item.get("status"), "active"),
+        }
+    if kind == "character_state_change":
+        return {
+            "kind": kind,
+            "character_id": key or f"C{index + 1}",
+            "realm": item.get("realm"),
+            "psychological": text or None,
+            "key_event": item.get("key_event"),
+            "relations": item.get("relations") or {},
+        }
+    if kind == "conflict_progress":
+        return {
+            "kind": kind,
+            "conflict_id": key or f"K{index + 1}",
+            "status": _as_str(item.get("status"), "in_progress"),
+            "progress_event": text,
+        }
+    if kind == "plot_node":
+        return {
+            "kind": kind,
+            "node_id": key or f"N{index + 1}",
+            "keywords": item.get("keywords") or [],
+            "summary": text,
+            "characters": item.get("characters") or [],
+            "storyline": _as_str(item.get("storyline")),
+        }
+    if kind == "location_state_change":
+        return {
+            "kind": kind,
+            "location_id": key or f"L{index + 1}",
+            "status": _as_str(item.get("status"), "changed"),
+            "trigger_event": text,
+        }
+    if kind == "faction_state_change":
+        return {
+            "kind": kind,
+            "faction_id": key or f"FAC{index + 1}",
+            "status": _as_str(item.get("status"), "changed"),
+            "trigger_event": text,
+        }
+    if kind == "time_advance":
+        try:
+            chapter_num = int(item.get("chapter_num", 1))
+        except (TypeError, ValueError):
+            chapter_num = 1
+        return {
+            "kind": kind,
+            "chapter_num": chapter_num,
+            "period": _as_str(item.get("period")),
+            "elapsed": _as_str(item.get("elapsed")),
+            "event": text,
+        }
+    if kind == "character_move":
+        return {
+            "kind": kind,
+            "character_id": key or f"C{index + 1}",
+            "origin": _as_str(item.get("origin")),
+            "destination": _as_str(item.get("destination"), text),
+        }
+    if kind == "secret_reveal":
+        return {
+            "kind": kind,
+            "secret_id": key or f"S{index + 1}",
+            "known_by": item.get("known_by") or [],
+            "method": text,
+        }
+    if kind == "oath_constraint_change":
+        action = _as_str(item.get("action"))
+        action = action if action in _VALID_OATH_ACTIONS else "update"
+        return {
+            "kind": kind,
+            "oath_id": key or f"O{index + 1}",
+            "action": action,
+            "conditions": text,
+            "consequence": _as_str(item.get("consequence")),
+            "parties": item.get("parties") or [],
+        }
+    # deadline_constraint_change
+    action = _as_str(item.get("action"))
+    action = action if action in _VALID_DEADLINE_ACTIONS else "update"
+    return {
+        "kind": kind,
+        "deadline_id": key or f"D{index + 1}",
+        "action": action,
+        "trigger": text,
+        "due_at": _as_str(item.get("due_at")),
+    }
+
+
+def normalise_changes(raw: Any) -> dict[str, Any]:
+    """Convert LLM-style CHANGES into the strict contract shape."""
+    if isinstance(raw, dict):
+        items = raw.get("changes", [])
+    elif isinstance(raw, list):
+        items = raw
+    else:
+        raise ChangeParseError("CHANGES payload must be an object or array")
+    if not isinstance(items, list):
+        raise ChangeParseError("CHANGES.changes must be an array")
+    return {"changes": [_normalise_change(item, i) for i, item in enumerate(items)]}
 
 
 class ChangeParseError(ApiError):
@@ -51,6 +233,12 @@ def parse_changes(text: str) -> list[Change]:
         raw = {"changes": raw}
     try:
         document = ChangesDocument.model_validate(raw)
+        return document.changes
+    except ValidationError:
+        # Accept LLM-style aliases (`type`, free-form labels) and normalise them.
+        pass
+    try:
+        document = ChangesDocument.model_validate(normalise_changes(raw))
     except ValidationError as exc:
         raise ChangeParseError(f"CHANGES schema validation failed: {exc.errors()}") from exc
     return document.changes

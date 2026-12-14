@@ -6,6 +6,7 @@ import {
 } from '@/mocks/mockData'
 import {
   IS_MOCK_MODE,
+  isValidWorkflowId,
   patchChapter,
   patchOpenLoop,
   patchSnapshot,
@@ -306,21 +307,32 @@ export const useStudioStore = create<StudioState>((set, get) => {
         break
       }
       case 'error': {
-        set((s) => ({
-          workflowStep: 'error',
-          isStreamingDraft: false,
-          lastError: `[${msg.data.code}] ${msg.data.message}`,
-          workflowCheckpoint: {
-            workflowId: msg.data.workflow_id,
-            failedStep: s.isOutlineConfirmed ? 'drafting' : 'outline_generation',
-            errorCode: msg.data.code,
-            errorMessage: msg.data.message,
-            savedArtifacts: s.isOutlineConfirmed
-              ? ['context_snapshot', 'outline_confirmed']
-              : ['context_snapshot'],
-            canRetry: true,
-          },
-        }))
+        set((s) => {
+          const noRetry =
+            msg.data.code === 'NETWORK_ERROR' || msg.data.code === 'RETRY_ERROR'
+          const candidate = isValidWorkflowId(msg.data.workflow_id)
+            ? msg.data.workflow_id
+            : !noRetry && isValidWorkflowId(s.workflowId)
+              ? s.workflowId
+              : null
+          return {
+            workflowStep: 'error',
+            isStreamingDraft: false,
+            lastError: `[${msg.data.code}] ${msg.data.message}`,
+            workflowCheckpoint: candidate
+              ? {
+                  workflowId: candidate,
+                  failedStep: s.isOutlineConfirmed ? 'drafting' : 'outline_generation',
+                  errorCode: msg.data.code,
+                  errorMessage: msg.data.message,
+                  savedArtifacts: s.isOutlineConfirmed
+                    ? ['context_snapshot', 'outline_confirmed']
+                    : ['context_snapshot'],
+                  canRetry: true,
+                }
+              : null,
+          }
+        })
         activeStreamHandle = null
         break
       }

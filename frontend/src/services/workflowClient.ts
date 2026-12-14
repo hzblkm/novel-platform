@@ -43,6 +43,13 @@ function getApiOrigin(): string {
 
 const DEFAULT_WORKSPACE_ID = '00000000-0000-4000-8000-000000000001'
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export function isValidWorkflowId(value: unknown): value is string {
+  return typeof value === 'string' && UUID_PATTERN.test(value)
+}
+
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
@@ -164,15 +171,25 @@ export function startChapterGenerationStream(params: {
 
   const mapStep = (rawStep?: string): { step: string; label: string; progress: number } => {
     const s = (rawStep || '').toLowerCase()
-    if (s.includes('rag') || s === 'init') return { step: 'retrieving', label: '检索上下文记忆与伏笔…', progress: 15 }
-    if (s.includes('outline')) return { step: 'outline', label: '正在生成本章细纲…', progress: 35 }
-    if (s.includes('confirm')) return { step: 'wait_confirm', label: '细纲已生成，等待人工确认', progress: 45 }
-    if (s.includes('draft')) return { step: 'drafting', label: '正在流式撰写正文…', progress: 70 }
-    if (s.includes('gate') || s.includes('sidecar') || s.includes('ledger')) {
-      return { step: 'reviewing', label: '旁路门禁与去 AI 味审校中…', progress: 90 }
+    if (s.includes('rag') || s === 'init') {
+      return { step: 'context_retrieval', label: '检索上下文记忆与伏笔…', progress: 15 }
     }
-    if (s.includes('final') || s === 'completed') return { step: 'completed', label: '本章生成并落库完成', progress: 100 }
-    return { step: 'retrieving', label: `执行步骤：${rawStep || 'init'}`, progress: 20 }
+    if (s.includes('outline')) {
+      return { step: 'outline_generation', label: '正在流式生成本章细纲…', progress: 35 }
+    }
+    if (s.includes('confirm')) {
+      return { step: 'wait_confirm', label: '细纲已生成，等待人工确认', progress: 45 }
+    }
+    if (s.includes('draft')) {
+      return { step: 'drafting', label: '正在流式撰写正文…', progress: 70 }
+    }
+    if (s.includes('gate') || s.includes('sidecar') || s.includes('ledger')) {
+      return { step: 'sidecar_review', label: '旁路门禁与去 AI 味审校中…', progress: 90 }
+    }
+    if (s.includes('final') || s === 'completed') {
+      return { step: 'completed', label: '本章生成并落库完成', progress: 100 }
+    }
+    return { step: 'context_retrieval', label: `执行步骤：${rawStep || 'init'}`, progress: 20 }
   }
 
   const dispatchNormalized = (eventName: SSEEventName, parsed: Record<string, unknown>, wfId: string) => {
@@ -197,11 +214,35 @@ export function startChapterGenerationStream(params: {
       return
     }
 
+    if (eventName === 'outline_delta') {
+      params.onEvent({
+        event: 'outline_delta',
+        data: {
+          workflow_id: wfId,
+          delta: String(parsed.delta ?? ''),
+        },
+      } as SSEEventMessage)
+      return
+    }
+
+    if (eventName === 'draft_delta') {
+      params.onEvent({
+        event: 'draft_delta',
+        data: {
+          workflow_id: wfId,
+          delta: String(parsed.delta ?? ''),
+          paragraph_index: typeof parsed.paragraph_index === 'number' ? parsed.paragraph_index : 0,
+        },
+      } as SSEEventMessage)
+      return
+    }
+
     if (eventName === 'wait_confirm') {
       params.onEvent({
         event: 'wait_confirm',
         data: {
           workflow_id: wfId,
+          outline_full: String(parsed.outline_full ?? ''),
           message: String(parsed.message ?? '细纲已生成，请审阅或微调后点击确认开始正文撰写'),
         },
       } as SSEEventMessage)
@@ -209,7 +250,7 @@ export function startChapterGenerationStream(params: {
     }
 
     if (eventName === 'gate_warning') {
-      if (parsed.warning) {
+      if (parsed.warning && typeof parsed.warning === 'object') {
         params.onEvent({ event: 'gate_warning', data: parsed } as SSEEventMessage)
         return
       }
@@ -218,23 +259,39 @@ export function startChapterGenerationStream(params: {
         for (const v of parsed.violations as Array<Record<string, unknown>>) {
           list.push({
             id: `gw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            rule: String(v.rule ?? 'consistency_gate'),
-            severity: String(v.severity ?? 'warning'),
-            message: String(v.message ?? ''),
+            paragraph_index: typeof v.paragraph_index === 'number' ? v.paragraph_index : 0,
+            category: 'hard_constraint',
+            severity: v.severity === 'error' ? 'error' : 'warning',
+            title: String(v.rule ?? '一致性门禁告警'),
             excerpt: String(v.snippet ?? ''),
+            reason: String(v.message ?? '检测到与世界观/快照潜在冲突'),
             suggestion: '建议结合左侧 15 维快照核对并微调对应段落',
           })
         }
       }
       if (Array.isArray(parsed.warnings)) {
         for (const w of parsed.warnings as Array<unknown>) {
+          if (!w) continue
+          const item = typeof w === 'object' ? (w as Record<string, unknown>) : null
+          const text = item
+            ? String(item.message ?? item.reason ?? item.text ?? '')
+            : String(w).trim()
+          if (!text) continue
           list.push({
             id: `gw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            rule: 'semantic_gate',
-            severity: 'warning',
-            message: String(w),
-            excerpt: '',
-            suggestion: '旁路语义门禁提示，建议核对后一键修订',
+            paragraph_index:
+              typeof item?.paragraph_index === 'number' ? item.paragraph_index : 0,
+            category: parsed.source === 'local' ? 'hard_constraint' : 'semantic_consistency',
+            severity:
+              item?.severity === 'error' || parsed.passed === false ? 'error' : 'warning',
+            title: item
+              ? String(item.rule ?? item.title ?? (parsed.source === 'local' ? '确定性门禁提示' : '旁路语义门禁提示'))
+              : parsed.source === 'local'
+                ? '确定性门禁提示'
+                : '旁路语义门禁提示',
+            excerpt: String(item?.snippet ?? item?.excerpt ?? ''),
+            reason: text,
+            suggestion: '建议结合左侧 15 维快照核对并微调对应段落',
           })
         }
       }
@@ -251,8 +308,8 @@ export function startChapterGenerationStream(params: {
       }
       const diffs = Array.isArray(parsed.diff) ? (parsed.diff as Array<Record<string, unknown>>) : []
       for (const item of diffs) {
-        const before = String(item.before ?? item.snippet ?? '')
-        const after = String(item.after ?? '')
+        const before = String(item.before ?? item.original_text ?? item.snippet ?? '')
+        const after = String(item.after ?? item.suggested_text ?? '')
         if (!before) continue
         params.onEvent({
           event: 'deslop_diff',
@@ -260,11 +317,11 @@ export function startChapterGenerationStream(params: {
             workflow_id: wfId,
             diff: {
               id: `ds-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              signal: String(item.rule ?? 'deslop_ai'),
-              original: before,
-              suggested: after || before,
+              paragraph_index: typeof item.paragraph_index === 'number' ? item.paragraph_index : 0,
+              slop_type: '高频套话',
+              original_text: before,
+              suggested_text: after || before,
               reason: String(item.reason ?? item.message ?? '去 AI 味改写建议'),
-              applied: false,
             },
           },
         } as SSEEventMessage)
@@ -273,12 +330,33 @@ export function startChapterGenerationStream(params: {
     }
 
     if (eventName === 'completed') {
+      const totalChars =
+        typeof parsed.total_chars === 'number'
+          ? parsed.total_chars
+          : typeof parsed.word_count === 'number'
+          ? parsed.word_count
+          : 0
       params.onEvent({
         event: 'completed',
         data: {
           workflow_id: wfId,
-          word_count: typeof parsed.word_count === 'number' ? parsed.word_count : 0,
-          message: String(parsed.message ?? '本章已完成生成并落库 15 维快照'),
+          total_chars: totalChars,
+          warnings_count: typeof parsed.warnings_count === 'number' ? parsed.warnings_count : 0,
+          deslop_count: typeof parsed.deslop_count === 'number' ? parsed.deslop_count : 0,
+          version: typeof parsed.version === 'number' ? parsed.version : latestVersion,
+        },
+      } as SSEEventMessage)
+      return
+    }
+
+    if (eventName === 'error') {
+      const rawMessage = parsed.message ?? parsed.error ?? '工作流执行失败，请重试'
+      params.onEvent({
+        event: 'error',
+        data: {
+          workflow_id: wfId,
+          code: String(parsed.code ?? 'WORKFLOW_ERROR'),
+          message: String(rawMessage),
         },
       } as SSEEventMessage)
       return
@@ -291,14 +369,19 @@ export function startChapterGenerationStream(params: {
     eventSource?.close()
     const streamUrl = `${origin}/api/v1/workflows/${encodeURIComponent(
       workflowId
-    )}/stream?max_wait=180&from_index=${fromIndex}&workspace_id=${DEFAULT_WORKSPACE_ID}`
+    )}/stream?max_wait=240&from_index=${fromIndex}&workspace_id=${DEFAULT_WORKSPACE_ID}`
     const es = new EventSource(streamUrl)
     eventSource = es
 
     SSE_CONTRACT_EVENTS.forEach((eventName) => {
       es.addEventListener(eventName, (ev) => {
+        const rawData = (ev as MessageEvent).data
+        // Browser native EventSource connection errors fire an 'error' event with undefined data
+        if (typeof rawData !== 'string' || !rawData.trim()) {
+          return
+        }
         try {
-          const parsed = JSON.parse((ev as MessageEvent).data) as Record<string, unknown>
+          const parsed = JSON.parse(rawData) as Record<string, unknown>
           dispatchNormalized(eventName, parsed, workflowId)
         } catch (parseErr) {
           params.onEvent({
@@ -322,14 +405,38 @@ export function startChapterGenerationStream(params: {
     es.onerror = () => {
       if (abortController.signal.aborted || es.readyState === EventSource.CLOSED) return
       es.close()
-      params.onEvent({
-        event: 'error',
-        data: {
-          workflow_id: workflowId,
-          code: 'SSE_CONNECTION_ERROR',
-          message: 'SSE 连接中断，可通过工作流状态接口恢复或重试',
-        },
-      })
+      // Check if workflow is still running (e.g. long LLM draft hit stream max_wait) and seamlessly reconnect
+      void getWorkflowStatus(workflowId)
+        .then((status) => {
+          if (abortController.signal.aborted) return
+          if (status.status === 'running' || status.status === 'pending') {
+            openStream(workflowId, lastEventIndex)
+            return
+          }
+          if (status.status === 'waiting_confirm' || status.status === 'completed') {
+            openStream(workflowId, lastEventIndex)
+            return
+          }
+          params.onEvent({
+            event: 'error',
+            data: {
+              workflow_id: workflowId,
+              code: 'WORKFLOW_FAILED',
+              message: status.error || '工作流执行失败，可点击断点续传重试',
+            },
+          })
+        })
+        .catch(() => {
+          if (abortController.signal.aborted) return
+          params.onEvent({
+            event: 'error',
+            data: {
+              workflow_id: workflowId,
+              code: 'SSE_CONNECTION_ERROR',
+              message: 'SSE 连接中断，可通过工作流状态接口恢复或重试',
+            },
+          })
+        })
     }
   }
 
@@ -363,7 +470,7 @@ export function startChapterGenerationStream(params: {
       params.onEvent({
         event: 'error',
         data: {
-          workflow_id: activeWorkflowId ?? 'unknown',
+          workflow_id: activeWorkflowId ?? '',
           code: 'NETWORK_ERROR',
           message: err instanceof Error ? err.message : '无法连接后端工作流接口',
         },
@@ -433,6 +540,18 @@ export function resumeWorkflowStream(params: {
     }
   }
 
+  if (!isValidWorkflowId(params.workflowId)) {
+    params.onEvent({
+      event: 'error',
+      data: {
+        workflow_id: params.workflowId,
+        code: 'RETRY_ERROR',
+        message: '没有可续传的真实工作流（未成功创建 workflow_id），请重新点击「生成本章」。',
+      },
+    })
+    return { confirmOutline: () => {}, cancel: () => {} }
+  }
+
   const origin = getApiOrigin()
   const abortController = new AbortController()
   let eventSource: EventSource | null = null
@@ -442,14 +561,29 @@ export function resumeWorkflowStream(params: {
       if (abortController.signal.aborted) return
       const streamUrl = `${origin}/api/v1/workflows/${encodeURIComponent(
         params.workflowId
-      )}/stream?max_wait=120&workspace_id=${DEFAULT_WORKSPACE_ID}`
+      )}/stream?max_wait=240&workspace_id=${DEFAULT_WORKSPACE_ID}`
       eventSource = new EventSource(streamUrl)
 
       SSE_CONTRACT_EVENTS.forEach((eventName) => {
         eventSource?.addEventListener(eventName, (ev) => {
+          const rawData = (ev as MessageEvent).data
+          if (typeof rawData !== 'string' || !rawData.trim()) {
+            return
+          }
           try {
-            const parsed = JSON.parse((ev as MessageEvent).data)
-            params.onEvent({ event: eventName, data: parsed } as SSEEventMessage)
+            const parsed = JSON.parse(rawData) as Record<string, unknown>
+            if (eventName === 'error') {
+              params.onEvent({
+                event: 'error',
+                data: {
+                  workflow_id: params.workflowId,
+                  code: String(parsed.code ?? 'WORKFLOW_ERROR'),
+                  message: String(parsed.message ?? parsed.error ?? '工作流执行失败'),
+                },
+              })
+            } else {
+              params.onEvent({ event: eventName, data: parsed } as SSEEventMessage)
+            }
           } catch (parseErr) {
             params.onEvent({
               event: 'error',
