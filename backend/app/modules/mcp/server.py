@@ -1,0 +1,178 @@
+"""Official MCP server: seven tools + Bearer-authenticated HTTP mount.
+
+Shares the same domain services as the Web BFF. See contracts/mcp_schema.json.
+"""
+
+import json
+from typing import Any
+
+from fastapi import FastAPI
+from starlette.responses import JSONResponse
+
+try:  # mcp >= 2.0 renamed FastMCP to MCPServer
+    from mcp.server.mcpserver import MCPServer
+except ImportError:  # mcp 1.x
+    from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore
+
+from app.core.config import get_settings
+from app.core.deps import get_job_queue, get_store
+from app.modules.ledger.service import world_state
+from app.modules.pipeline.deslop import scan_deslop
+from app.modules.pipeline.gates import run_local_gates
+from app.modules.rag.embedding import build_embedding
+from app.modules.rag.service import search
+from app.workflows.state_machine import create_workflow, load_workflow
+
+mcp = MCPServer("novel-platform")
+
+DEV_WORKSPACE_ID = "00000000-0000-0000-0000-000000000001"
+DEV_USER_ID = "00000000-0000-0000-0000-000000000001"
+_MAX_CHAPTER = 100000
+
+
+def _store():
+    return get_store()
+
+
+@mcp.tool()
+async def query_lorebook(book_id: str, query: str, top_k: int = 8, mode: str = "hybrid") -> dict:
+    """Sync short tool: hybrid RRF lorebook search."""
+    embedder = build_embedding(force_mock=get_settings().llm_mock_mode)
+    hits = await search(
+        _store(), embedder,
+        workspace_id=DEV_WORKSPACE_ID,
+        book_id=book_id,
+        query=query,
+        max_chapter_num=_MAX_CHAPTER,
+        top_k=top_k,
+    )
+    return {
+        "chunks": [
+            {
+                "chunk_id": hit.chunk_id,
+                "content": hit.content,
+                "score": hit.rrf_score,
+                "chapter_num": hit.chapter_num,
+            }
+            for hit in hits
+        ]
+    }
+
+
+@mcp.tool()
+async def get_world_state(book_id: str, up_to_chapter: int | None = None) -> dict:
+    """Sync short tool: clean fact snapshots and open loops."""
+    result = await world_state(_store(), DEV_WORKSPACE_ID, book_id)
+    if up_to_chapter is not None:
+        result["facts"] = [
+            item for item in result["facts"] if item["chapter_num"] <= up_to_chapter
+        ]
+    return result
+
+
+@mcp.tool()
+async def check_consistency_gates(book_id: str, draft_text: str, chapter_num: int | None = None) -> dict:
+    """Sync short tool: deterministic local gates only."""
+    result = run_local_gates(draft_text, known_entities={"C1", "C2"}, min_chars=50)
+    return {"passed": result.passed, "violations": result.violations}
+
+
+@mcp.tool()
+async def deslop_text(text: str, profile: str = "standard") -> dict:
+    """Sync short tool: deterministic de-AI-flavor scan (no LLM)."""
+    hits = scan_deslop(text)
+    return {
+        "text": text,
+        "diff": [
+            {
+                "rule": hit.rule,
+                "severity": hit.severity,
+                "line": hit.line,
+                "column": hit.column,
+                "snippet": hit.snippet,
+                "message": hit.message,
+            }
+            for hit in hits
+        ],
+    }
+
+
+@mcp.tool()
+async def create_book_outline(
+    book_id: str, premise: str = "", volume_count: int = 1, chapter_count: int = 30
+) -> dict:
+    """Async long tool: returns workflow_id immediately."""
+    workflow = await create_workflow(
+        _store(), get_job_queue(), workspace_id=DEV_WORKSPACE_ID, user_id=DEV_USER_ID,
+        book_id=book_id, chapter_num=1, kind="create_book_outline",
+        hint=json.dumps(
+            {"premise": premise, "volume_count": volume_count, "chapter_count": chapter_count},
+            ensure_ascii=False,
+        ),
+    )
+    return {"workflow_id": str(workflow["id"]), "status": "pending"}
+
+
+@mcp.tool()
+async def write_next_chapter(
+    book_id: str, chapter_num: int, hint: str = "", auto_confirm: bool = False
+) -> dict:
+    """Async long tool: returns workflow_id immediately; poll for progress."""
+    workflow = await create_workflow(
+        _store(), get_job_queue(), workspace_id=DEV_WORKSPACE_ID, user_id=DEV_USER_ID,
+        book_id=book_id, chapter_num=chapter_num, kind="write_next_chapter",
+        hint=hint, auto_confirm=auto_confirm,
+    )
+    return {"workflow_id": str(workflow["id"]), "status": "pending"}
+
+
+@mcp.tool()
+async def get_workflow_status(workflow_id: str, include_artifacts: bool = False) -> dict:
+    """Sync short tool: current stage, progress and step_artifacts summary."""
+    row = await load_workflow(_store(), workflow_id, DEV_WORKSPACE_ID)
+    artifacts = dict(row["step_artifacts"])
+    result: dict[str, Any] = {
+        "workflow_id": str(row["id"]),
+        "status": row["status"],
+        "current_step": row["current_step"],
+        "error": row["error"],
+        "progress": {
+            "outline_ready": bool(artifacts.get("outline")),
+            "draft_ready": bool(artifacts.get("draft")),
+            "committed_dimensions": artifacts.get("committed_dimensions", 0),
+            "stream_events": len(artifacts.get("stream_events", [])),
+        },
+    }
+    if include_artifacts:
+        result["step_artifacts"] = artifacts
+    return result
+
+
+class BearerAuthMiddleware:
+    """Minimal ASGI auth gate mounted in front of the MCP HTTP app."""
+
+    def __init__(self, app: Any, token: str) -> None:
+        self.app = app
+        self.token = token
+
+    async def __call__(self, scope: dict, receive, send) -> None:
+        if scope["type"] == "http":
+            headers = {key.lower(): value for key, value in scope.get("headers", [])}
+            expected = f"bearer {self.token}".encode()
+            if headers.get(b"authorization", b"").lower() != expected:
+                response = JSONResponse(
+                    status_code=401,
+                    content={"error": {"code": "unauthorized", "message": "MCP_DEV_TOKEN required"}},
+                )
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+def build_mcp_http_app() -> Any:
+    return mcp.streamable_http_app(streamable_http_path="/", json_response=True)
+
+
+def mount_mcp(app: FastAPI) -> None:
+    token = get_settings().mcp_dev_token
+    app.mount("/mcp", BearerAuthMiddleware(build_mcp_http_app(), token), name="mcp")

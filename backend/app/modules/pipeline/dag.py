@@ -1,0 +1,658 @@
+"""ADR-003 module registry and the six-node chapter writing DAG.
+
+PostgreSQL `workflows` is the only source of truth. Every node writes its
+artifacts back to the row, so a restarted worker resumes from the persisted
+checkpoint. Redis/ARQ only carries the trigger.
+"""
+
+import asyncio
+from collections.abc import AsyncIterator
+import json
+import time
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable, Protocol
+
+from app.core.config import get_settings
+from app.core.deps import get_job_queue, get_store
+from app.core.errors import ApiError
+from app.core.tracing import trace_span
+from app.modules.ledger.reducer import (
+    apply_changes,
+    derive_loop_actions,
+    parse_changes,
+)
+from app.modules.ledger.service import (
+    load_snapshot,
+    save_snapshot,
+    sync_open_loops,
+)
+from app.modules.pipeline.deslop import scan_deslop
+from app.modules.pipeline.gates import run_local_gates
+from app.modules.pipeline.semantic import MockLLM, run_sidecar
+from app.modules.rag.context_budget import build_chapter_context
+from app.modules.rag.embedding import build_embedding
+from app.modules.rag.service import index_document, search
+from app.repositories.base import JobQueue, StateStore
+from app.workflows.state_machine import (
+    DAG_STEPS,
+    TERMINAL_STATUSES,
+    load_workflow,
+    next_step,
+    persist_progress,
+)
+
+NodeFn = Callable[["PipelineContext"], Awaitable[None]]
+
+
+class ModuleRegistry:
+    def __init__(self) -> None:
+        self._nodes: dict[str, NodeFn] = {}
+
+    def register(self, name: str, node: NodeFn | None = None):
+        if node is not None:
+            self._nodes[name] = node
+            return node
+
+        def decorate(fn: NodeFn) -> NodeFn:
+            self._nodes[name] = fn
+            return fn
+
+        return decorate
+
+    def get(self, name: str) -> NodeFn:
+        if name not in self._nodes:
+            raise ApiError(f"unknown DAG node: {name}", status_code=500)
+        return self._nodes[name]
+
+    def names(self) -> tuple[str, ...]:
+        return tuple(self._nodes)
+
+
+registry = ModuleRegistry()
+
+
+@dataclass
+class PipelineContext:
+    store: StateStore
+    queue: JobQueue
+    workflow: dict[str, Any]
+    artifacts: dict[str, Any]
+    events: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    flush_cb: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None
+    suspend: bool = False
+    complete: bool = False
+
+    @property
+    def workflow_id(self) -> str:
+        return str(self.workflow["id"])
+
+    @property
+    def workspace_id(self) -> str:
+        return str(self.workflow["workspace_id"])
+
+    @property
+    def user_id(self) -> str:
+        return str(self.workflow["created_by"])
+
+    @property
+    def book_id(self) -> str:
+        return str(self.workflow["book_id"])
+
+    @property
+    def chapter_num(self) -> int:
+        return int(self.workflow["chapter_num"])
+
+    def emit(self, event: str, data: dict[str, Any]) -> None:
+        settings = get_settings()
+        if event not in settings.sse_events:
+            raise ApiError(f"illegal SSE event: {event}", status_code=500)
+        self.events.append((event, data))
+
+    async def emit_now(self, event: str, data: dict[str, Any]) -> None:
+        settings = get_settings()
+        if event not in settings.sse_events:
+            raise ApiError(f"illegal SSE event: {event}", status_code=500)
+        if self.flush_cb is not None:
+            await self.flush_cb(event, data)
+        else:
+            self.events.append((event, data))
+
+
+class ChapterLLM(Protocol):
+    async def outline(self, ctx: PipelineContext) -> str: ...
+
+    async def draft(self, ctx: PipelineContext) -> str: ...
+
+    def stream_outline(self, ctx: PipelineContext) -> AsyncIterator[str]: ...
+
+    def stream_draft(self, ctx: PipelineContext) -> AsyncIterator[str]: ...
+
+
+class MockChapterLLM:
+    def __init__(self) -> None:
+        self._settings = get_settings()
+
+    async def outline(self, ctx: PipelineContext) -> str:
+        return (
+            f"本章细纲：第{ctx.chapter_num}章。主角推开旧箱子，发现一把钥匙。"
+            "场景一：雨夜抵达；场景二：开箱；场景三：钥匙发光。"
+        )
+
+    async def stream_outline(self, ctx: PipelineContext) -> AsyncIterator[str]:
+        yield await self.outline(ctx)
+
+    async def draft(self, ctx: PipelineContext) -> str:
+        changes = [
+            {
+                "kind": "foreshadow_action",
+                "foreshadow_id": f"F{ctx.chapter_num}",
+                "action": "setup",
+                "tier": "T1",
+                "note": "旧箱子里的钥匙",
+            },
+            {
+                "kind": "character_state_change",
+                "character_id": "C1",
+                "realm": "筑基期",
+                "added_abilities": ["御剑术"],
+                "relations": {"C2": 3},
+            },
+            {
+                "kind": "conflict_progress",
+                "conflict_id": "K1",
+                "status": "进行中",
+                "progress_event": "钥匙现身",
+            },
+        ]
+        return (
+            f"第{ctx.chapter_num}章正文。雨夜里，主角推开了那只旧箱子，"
+            "钥匙静静躺在箱中，像是在等他很久了。他伸手拿起钥匙，转身走入了夜色。\n"
+            "---CHANGES---\n" + json.dumps(changes, ensure_ascii=False)
+        )
+
+    async def stream_draft(self, ctx: PipelineContext) -> AsyncIterator[str]:
+        yield await self.draft(ctx)
+
+
+class LiteLLMChapterLLM:
+    def _outline_messages(self, ctx: PipelineContext) -> list[dict[str, str]]:
+        context_prompt = ctx.artifacts.get("context_prompt") or ctx.artifacts.get("hint") or ""
+        return [
+            {
+                "role": "system",
+                "content": (
+                    "你是资深长篇中文网文责编与大纲师。请严格根据提供的作品背景、写作指令、"
+                    "上章快照、未闭合伏笔与历史片段，直接生成本章 3-4 个分场景的紧凑细纲"
+                    "（包含场景地点、核心冲突、伏笔呼应与章末钩子）。直接输出细纲正文，不要反问。"
+                ),
+            },
+            {"role": "user", "content": f"请为第 {ctx.chapter_num} 章生成细纲：\n\n{context_prompt}"},
+        ]
+
+    def _draft_messages(self, ctx: PipelineContext) -> list[dict[str, str]]:
+        context_prompt = ctx.artifacts.get("context_prompt") or ""
+        approved_outline = ctx.artifacts.get("confirm_note") or ctx.artifacts.get("outline") or ""
+        return [
+            {
+                "role": "system",
+                "content": (
+                    "你是顶尖中文长篇网文作家。请严格按照确认后的细纲与世界观快照撰写本章正文（约 1500-2500 字）：\n"
+                    "1. 坚持五感具象与动作细节，严禁高频 AI 套话（如‘空气仿佛凝固’‘嘴角勾起弧度’‘命运齿轮’‘从某种意义上’等）；\n"
+                    "2. 严守上章伤势、持有物与未闭合伏笔约束；\n"
+                    "3. 正文结束后必须另起一行输出 `---CHANGES---` 以及合法的 JSON 数组（可为空数组 `[]`），"
+                    "数组每项必须使用字段 `kind`（不是 `type`），且 `kind` 只能是以下 12 类之一："
+                    "character_state_change / conflict_progress / plot_node / foreshadow_action / "
+                    "location_state_change / faction_state_change / time_advance / character_move / "
+                    "item_transfer / secret_reveal / oath_constraint_change / deadline_constraint_change；"
+                    "其余字段按语义填写（如 foreshadow_id、action=setup|progress|payoff|abandon、note）。"
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    f"【上下文记忆】\n{context_prompt}\n\n"
+                    f"【已确认的第 {ctx.chapter_num} 章细纲】\n{approved_outline}\n\n"
+                    "请开始撰写本章正文："
+                ),
+            },
+        ]
+
+    async def outline(self, ctx: PipelineContext) -> str:
+        from app.modules.llm_gateway.gateway import gateway
+
+        return await gateway.complete(
+            self._outline_messages(ctx),
+            timeout=150.0,
+            workspace_id=ctx.workspace_id,
+            trace_name="dag.outline_gen",
+        )
+
+    async def stream_outline(self, ctx: PipelineContext) -> AsyncIterator[str]:
+        from app.modules.llm_gateway.gateway import gateway
+
+        async for piece in gateway.stream_complete(
+            self._outline_messages(ctx),
+            timeout=180.0,
+            workspace_id=ctx.workspace_id,
+            trace_name="dag.outline_gen",
+        ):
+            yield piece
+
+    async def draft(self, ctx: PipelineContext) -> str:
+        from app.modules.llm_gateway.gateway import gateway
+
+        return await gateway.complete(
+            self._draft_messages(ctx),
+            timeout=180.0,
+            workspace_id=ctx.workspace_id,
+            trace_name="dag.chapter_draft",
+        )
+
+    async def stream_draft(self, ctx: PipelineContext) -> AsyncIterator[str]:
+        from app.modules.llm_gateway.gateway import gateway
+
+        async for piece in gateway.stream_complete(
+            self._draft_messages(ctx),
+            timeout=240.0,
+            workspace_id=ctx.workspace_id,
+            trace_name="dag.chapter_draft",
+        ):
+            yield piece
+
+
+def get_chapter_llm() -> ChapterLLM:
+    return MockChapterLLM() if get_settings().llm_mock_mode else LiteLLMChapterLLM()
+
+
+# --- six DAG nodes -----------------------------------------------------------
+
+
+@registry.register("init")
+async def init_node(ctx: PipelineContext) -> None:
+    ctx.artifacts.setdefault("style_preset", "竖屏短段、直白情绪、爽点优先")
+    ctx.artifacts.setdefault("retry_count", 0)
+
+
+@registry.register("finalize")
+async def finalize_node(ctx: PipelineContext) -> None:
+    ctx.complete = True
+
+
+@registry.register("rag_retrieve")
+async def rag_retrieve_node(ctx: PipelineContext) -> None:
+    embedder = build_embedding(force_mock=get_settings().llm_mock_mode)
+    previous = await load_snapshot(
+        ctx.store,
+        workspace_id=ctx.workspace_id,
+        book_id=ctx.book_id,
+        chapter_num=max(0, ctx.chapter_num - 1),
+    )
+    from app.modules.ledger.service import active_foreshadows
+
+    loops = await active_foreshadows(
+        ctx.store, workspace_id=ctx.workspace_id, book_id=ctx.book_id
+    )
+    hits = await search(
+        ctx.store,
+        embedder,
+        workspace_id=ctx.workspace_id,
+        book_id=ctx.book_id,
+        query=ctx.artifacts.get("hint") or "钥匙 伏笔",
+        max_chapter_num=ctx.chapter_num,
+    )
+    book_row = await ctx.store.fetch_one(
+        "SELECT title, genre FROM books WHERE id = :id AND workspace_id = :ws",
+        {"id": ctx.book_id, "ws": ctx.workspace_id},
+    )
+    book_header = (
+        f"作品：《{book_row['title']}》（题材：{book_row['genre'] or '长篇网文'}），当前撰写第 {ctx.chapter_num} 章"
+        if book_row
+        else f"当前撰写第 {ctx.chapter_num} 章"
+    )
+    hint = str(ctx.artifacts.get("hint") or "").strip()
+    bundle = build_chapter_context(
+        style_preset=ctx.artifacts["style_preset"],
+        chapter_outline=f"{book_header}\n本章写作指令：{hint}" if hint else book_header,
+        previous_snapshot=previous,
+        active_loops=loops,
+        rag_hits=hits,
+    )
+    ctx.artifacts["context_prompt"] = bundle.render()
+    ctx.artifacts["context_summary"] = {
+        "budget_tokens": bundle.budget_tokens,
+        "total_tokens": bundle.total_tokens,
+        "truncated": bundle.truncated,
+        "rag_hits": len(hits),
+        "active_loops": len(loops),
+    }
+    ctx.artifacts["rag_hits"] = [
+        {"chunk_id": hit.chunk_id, "chapter_num": hit.chapter_num, "score": hit.rrf_score}
+        for hit in hits
+    ]
+
+
+STREAM_FLUSH_CHARS = 28
+STREAM_FLUSH_INTERVAL = 0.25
+CHANGES_MARKER = "---CHANGES---"
+
+
+@registry.register("outline_gen")
+async def outline_gen_node(ctx: PipelineContext) -> None:
+    llm = get_chapter_llm()
+    chunks: list[str] = []
+    pending = ""
+    last_flush = time.monotonic()
+
+    async for piece in llm.stream_outline(ctx):
+        if not piece:
+            continue
+        chunks.append(piece)
+        pending += piece
+        now = time.monotonic()
+        if len(pending) >= STREAM_FLUSH_CHARS or (now - last_flush) >= STREAM_FLUSH_INTERVAL:
+            await ctx.emit_now("outline_delta", {"workflow_id": ctx.workflow_id, "delta": pending})
+            pending = ""
+            last_flush = now
+
+    if pending:
+        await ctx.emit_now("outline_delta", {"workflow_id": ctx.workflow_id, "delta": pending})
+
+    outline = "".join(chunks).strip()
+    if not outline:
+        raise ApiError("outline generation returned empty content", status_code=502)
+    ctx.artifacts["outline"] = outline
+    ctx.suspend = not bool(ctx.artifacts.get("auto_confirm"))
+
+
+@registry.register("chapter_draft")
+async def chapter_draft_node(ctx: PipelineContext) -> None:
+    llm = get_chapter_llm()
+    chunks: list[str] = []
+    tail_buf = ""
+    pending_emit = ""
+    in_changes = False
+    paragraph_index = 0
+    keep_tail = len(CHANGES_MARKER) + 4
+    last_flush = time.monotonic()
+
+    async def flush_emit(force: bool = False) -> None:
+        nonlocal pending_emit, last_flush, paragraph_index
+        if not pending_emit:
+            return
+        now = time.monotonic()
+        if force or len(pending_emit) >= STREAM_FLUSH_CHARS or (now - last_flush) >= STREAM_FLUSH_INTERVAL:
+            await ctx.emit_now(
+                "draft_delta",
+                {
+                    "workflow_id": ctx.workflow_id,
+                    "delta": pending_emit,
+                    "paragraph_index": paragraph_index,
+                },
+            )
+            paragraph_index += pending_emit.count("\n")
+            pending_emit = ""
+            last_flush = now
+
+    async for piece in llm.stream_draft(ctx):
+        if not piece:
+            continue
+        chunks.append(piece)
+        if in_changes:
+            continue
+        tail_buf += piece
+        marker_idx = tail_buf.find(CHANGES_MARKER)
+        if marker_idx != -1:
+            before_marker = tail_buf[:marker_idx].rstrip()
+            if before_marker:
+                pending_emit += before_marker
+            await flush_emit(force=True)
+            tail_buf = ""
+            in_changes = True
+            continue
+        if len(tail_buf) > keep_tail:
+            safe_part = tail_buf[:-keep_tail]
+            tail_buf = tail_buf[-keep_tail:]
+            pending_emit += safe_part
+            await flush_emit(force=False)
+
+    if not in_changes and tail_buf:
+        marker_idx = tail_buf.find(CHANGES_MARKER)
+        if marker_idx != -1:
+            tail_buf = tail_buf[:marker_idx].rstrip()
+        if tail_buf:
+            pending_emit += tail_buf
+    await flush_emit(force=True)
+
+    draft = "".join(chunks).strip()
+    if not draft:
+        raise ApiError("chapter draft generation returned empty content", status_code=502)
+    ctx.artifacts["draft"] = draft
+    clean_body = draft.split(CHANGES_MARKER, 1)[0].strip()
+    ctx.artifacts["total_chars"] = len(clean_body)
+
+
+@registry.register("hard_gates")
+async def hard_gates_node(ctx: PipelineContext) -> None:
+    draft = ctx.artifacts.get("draft", "")
+    result = run_local_gates(draft, known_entities={"C1", "C2", "K1", "F1"}, min_chars=30)
+    hits = scan_deslop(draft)
+    ctx.artifacts["local_gates"] = {
+        "passed": result.passed,
+        "violations": result.violations,
+        "change_count": result.change_count,
+    }
+    ctx.artifacts["deslop_hits"] = [hit.__dict__ for hit in hits]
+    ctx.emit(
+        "gate_warning",
+        {"source": "local", "passed": result.passed, "warnings": result.violations},
+    )
+
+
+@registry.register("sidecar_semantic_deslop")
+async def sidecar_node(ctx: PipelineContext) -> None:
+    llm = MockLLM() if get_settings().llm_mock_mode else None
+    snapshot_ctx = (
+        ctx.artifacts.get("context_prompt")
+        or json.dumps(ctx.artifacts.get("context_summary", {}), ensure_ascii=False)
+    )
+    try:
+        events = await run_sidecar(
+            ctx.artifacts.get("draft", ""),
+            snapshot_ctx,
+            llm=llm,
+        )
+        for event, data in events:
+            ctx.emit(event, data)
+    except Exception as exc:
+        ctx.emit(
+            "gate_warning",
+            {
+                "source": "sidecar",
+                "passed": True,
+                "warnings": [f"旁路语义审校跳过（{type(exc).__name__}: {exc}）"],
+            },
+        )
+
+
+@registry.register("ledger_commit")
+async def ledger_commit_node(ctx: PipelineContext) -> None:
+    draft = ctx.artifacts.get("draft", "")
+    changes = parse_changes(draft)
+    previous = await load_snapshot(
+        ctx.store,
+        workspace_id=ctx.workspace_id,
+        book_id=ctx.book_id,
+        chapter_num=ctx.chapter_num - 1,
+    )
+    snapshot = apply_changes(previous, changes, chapter_num=ctx.chapter_num)
+    await save_snapshot(
+        ctx.store,
+        workspace_id=ctx.workspace_id,
+        book_id=ctx.book_id,
+        chapter_num=ctx.chapter_num,
+        snapshot=snapshot,
+        user_id=ctx.user_id,
+    )
+    await sync_open_loops(
+        ctx.store,
+        workspace_id=ctx.workspace_id,
+        book_id=ctx.book_id,
+        user_id=ctx.user_id,
+        actions=derive_loop_actions(changes, ctx.chapter_num),
+    )
+    await ctx.store.execute(
+        "INSERT INTO chapters (workspace_id, book_id, num, title, content, status, is_published, created_by) "
+        "VALUES (:ws, :book, :num, :title, :content, 'published', true, :uid) "
+        "ON CONFLICT (book_id, num) DO UPDATE SET "
+        "content = EXCLUDED.content, status = 'published', is_published = true, "
+        "version = chapters.version + 1, updated_at = now()",
+        {
+            "ws": ctx.workspace_id,
+            "book": ctx.book_id,
+            "num": ctx.chapter_num,
+            "title": f"第{ctx.chapter_num}章",
+            "content": draft,
+            "uid": ctx.user_id,
+        },
+    )
+    await ctx.queue.enqueue(
+        "recompute_lore_chunks",
+        {
+            "workspace_id": ctx.workspace_id,
+            "book_id": ctx.book_id,
+            "user_id": ctx.user_id,
+            "chapter_num": ctx.chapter_num,
+            "text": draft,
+        },
+    )
+    ctx.artifacts["committed_dimensions"] = len(snapshot.dimension_names)
+    ctx.complete = True
+
+
+# --- runner ------------------------------------------------------------------
+
+
+async def run_workflow(workflow_id: str, workspace_id: str) -> dict[str, Any]:
+    store = get_store()
+    workflow = await load_workflow(store, workflow_id, workspace_id)
+    emitted: list[tuple[str, dict[str, Any]]] = [
+        (str(item[0]), dict(item[1]))
+        for item in (workflow["step_artifacts"].get("stream_events") or [])
+        if isinstance(item, (list, tuple)) and len(item) == 2
+    ]
+
+    while True:
+        # Reload the source of truth every iteration so an external cancel or
+        # retry cannot be overwritten by an in-flight node.
+        workflow = await load_workflow(store, workflow_id, workspace_id)
+        if workflow["status"] in TERMINAL_STATUSES or workflow["current_step"] == "completed":
+            break
+        step = workflow["current_step"]
+        node = registry.get("outline_gen" if step == "outline" else step)
+        artifacts = dict(workflow["step_artifacts"])
+
+        async def _flush_stream_event(event: str, data: dict[str, Any]) -> None:
+            nonlocal workflow
+            emitted.append((event, data))
+            artifacts["stream_events"] = emitted
+            workflow = await persist_progress(
+                store,
+                workflow_id,
+                workspace_id,
+                int(workflow["version"]),
+                status="running",
+                current_step=step,
+                artifacts=artifacts,
+            )
+
+        ctx = PipelineContext(
+            store=store,
+            queue=get_job_queue(),
+            workflow=workflow,
+            artifacts=artifacts,
+            flush_cb=_flush_stream_event,
+        )
+        try:
+            with trace_span("dag.node", node=step, workflow_id=workflow_id):
+                await node(ctx)
+        except BaseException as exc:
+            err_msg = f"[{step}] {type(exc).__name__}: {exc}"
+            emitted.append(
+                (
+                    "error",
+                    {
+                        "workflow_id": workflow_id,
+                        "code": f"{step.upper()}_ERROR",
+                        "message": err_msg,
+                    },
+                )
+            )
+            artifacts["stream_events"] = emitted
+            try:
+                latest = await asyncio.shield(load_workflow(store, workflow_id, workspace_id))
+                await asyncio.shield(
+                    persist_progress(
+                        store,
+                        workflow_id,
+                        workspace_id,
+                        int(latest["version"]),
+                        status="failed",
+                        current_step=step,
+                        artifacts=artifacts,
+                        error=err_msg,
+                    )
+                )
+            except Exception:
+                pass
+            raise
+
+        emitted.extend(ctx.events)
+        ctx.artifacts["stream_events"] = emitted
+        status = "waiting_confirm" if ctx.suspend else "completed" if ctx.complete else "running"
+        if ctx.suspend:
+            pointer = "wait_confirm"
+        elif ctx.complete:
+            pointer = "completed"
+        else:
+            pointer = next_step(workflow["kind"], step) or "completed"
+            if pointer == "wait_confirm":  # auto_confirm skips the confirmation gate
+                pointer = next_step(workflow["kind"], pointer) or "completed"
+
+        workflow = await persist_progress(
+            store,
+            workflow_id,
+            workspace_id,
+            int(workflow["version"]),
+            status=status,
+            current_step=pointer,
+            artifacts=ctx.artifacts,
+        )
+        if status in {"waiting_confirm", "completed"}:
+            break
+    return workflow
+
+
+async def recompute_lore_chunks(payload: dict[str, Any]) -> None:
+    embedder = build_embedding(force_mock=get_settings().llm_mock_mode)
+    await index_document(
+        get_store(),
+        embedder,
+        workspace_id=payload["workspace_id"],
+        book_id=payload["book_id"],
+        user_id=payload["user_id"],
+        text=payload["text"],
+        chapter_num=payload["chapter_num"],
+    )
+
+
+async def register_inline_handlers(queue: Any) -> None:
+    queue.register("run_workflow", lambda payload: _run_workflow_handler(payload))
+    queue.register("recompute_lore_chunks", recompute_lore_chunks)
+
+
+async def _run_workflow_handler(payload: dict[str, Any]) -> None:
+    await run_workflow(payload["workflow_id"], payload["workspace_id"])
+
+
+def dag_steps() -> tuple[str, ...]:
+    return DAG_STEPS

@@ -1,0 +1,326 @@
+import { useEffect, useState } from 'react'
+import {
+  AlertTriangle,
+  Check,
+  CheckCheck,
+  Crosshair,
+  ShieldAlert,
+  Wand2,
+  X,
+} from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { useStudioStore } from '@/store/useStudioStore'
+import { cn } from '@/lib/utils'
+
+const CATEGORY_LABELS: Record<string, string> = {
+  hard_constraint: '硬约束',
+  open_loops: '远距离伏笔',
+  state_continuity: '状态连续性',
+  semantic_consistency: '语义一致性',
+}
+
+export function SidecarReviewPanel() {
+  const gateWarnings = useStudioStore((s) => s.gateWarnings)
+  const deslopDiffs = useStudioStore((s) => s.deslopDiffs)
+  const activeIssueId = useStudioStore((s) => s.activeIssueId)
+  const isStreamingDraft = useStudioStore((s) => s.isStreamingDraft)
+  const adoptDeslopDiff = useStudioStore((s) => s.adoptDeslopDiff)
+  const dismissDeslopDiff = useStudioStore((s) => s.dismissDeslopDiff)
+  const dismissGateWarning = useStudioStore((s) => s.dismissGateWarning)
+  const focusIssueInEditor = useStudioStore((s) => s.focusIssueInEditor)
+
+  const [filter, setFilter] = useState<'all' | 'gate' | 'deslop'>('all')
+
+  const pendingWarnings = gateWarnings.filter((w) => w.status === 'pending')
+  const pendingDiffs = deslopDiffs.filter((d) => d.status === 'pending')
+
+  // 当用户在编辑器中点击某个高亮片段时，自动把右侧对应卡片滚动进视野
+  useEffect(() => {
+    if (!activeIssueId) return
+    const el = document.getElementById(`sidecar-card-${activeIssueId}`)
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [activeIssueId])
+
+  const showWarnings = filter === 'all' || filter === 'gate'
+  const showDeslop = filter === 'all' || filter === 'deslop'
+  const totalCount = gateWarnings.length + deslopDiffs.length
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      {/* 旁路审校过滤栏 */}
+      <div className="flex shrink-0 items-center justify-between gap-2 pb-2">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setFilter('all')}
+            className={cn(
+              'rounded-md px-2 py-1 text-[11px] font-medium transition-colors',
+              filter === 'all'
+                ? 'bg-stone-900 text-stone-50'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+            )}
+          >
+            全部 ({pendingWarnings.length + pendingDiffs.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilter('gate')}
+            className={cn(
+              'rounded-md px-2 py-1 text-[11px] font-medium transition-colors',
+              filter === 'gate'
+                ? 'bg-amber-600 text-white'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+            )}
+          >
+            门禁预警 ({pendingWarnings.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilter('deslop')}
+            className={cn(
+              'rounded-md px-2 py-1 text-[11px] font-medium transition-colors',
+              filter === 'deslop'
+                ? 'bg-teal-700 text-white'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+            )}
+          >
+            去 AI 味 ({pendingDiffs.length})
+          </button>
+        </div>
+      </div>
+
+      {/* 卡片流 */}
+      <div className="flex-1 space-y-2.5 overflow-y-auto pb-4 pr-0.5">
+        {totalCount === 0 && (
+          <div className="rounded-lg border border-dashed border-border bg-background/60 px-3.5 py-6 text-center">
+            <ShieldAlert className="mx-auto h-5 w-5 text-stone-400" />
+            <p className="mt-2 text-xs font-medium text-stone-700">
+              {isStreamingDraft
+                ? '旁路审校正在后台并发运行…'
+                : '尚无旁路门禁或去 AI 味建议'}
+            </p>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+              确认细纲开始流式写作后，
+              <code className="mx-0.5 rounded bg-muted px-1 font-mono text-[10px]">
+                gate_warning
+              </code>
+              与
+              <code className="mx-0.5 rounded bg-muted px-1 font-mono text-[10px]">
+                deslop_diff
+              </code>
+              会按段落并发推送，不阻塞正文输出。
+            </p>
+          </div>
+        )}
+
+        {/* gate_warning 卡片 */}
+        {showWarnings &&
+          gateWarnings.map((warning) => {
+            const isActive = activeIssueId === warning.id
+            const isDismissed = warning.status === 'dismissed'
+            return (
+              <div
+                key={warning.id}
+                id={`sidecar-card-${warning.id}`}
+                onClick={() =>
+                  !isDismissed &&
+                  focusIssueInEditor(warning.paragraph_index, warning.id)
+                }
+                className={cn(
+                  'rounded-lg border p-3 transition-all',
+                  isDismissed
+                    ? 'border-border/60 bg-muted/40 opacity-60'
+                    : isActive
+                      ? 'cursor-pointer border-amber-500 bg-amber-50/70 shadow-sm ring-1 ring-amber-400/50'
+                      : 'cursor-pointer border-amber-300/80 bg-card hover:border-amber-400'
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge
+                      variant={warning.severity === 'error' ? 'danger' : 'amber'}
+                      className="text-[10px]"
+                    >
+                      <AlertTriangle className="h-3 w-3" />
+                      gate_warning
+                    </Badge>
+                    <Badge variant="muted" className="text-[10px]">
+                      {CATEGORY_LABELS[warning.category] ?? warning.category}
+                    </Badge>
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      第 {warning.paragraph_index + 1} 段
+                    </span>
+                  </div>
+                </div>
+
+                <h4 className="mt-2 text-xs font-semibold text-stone-900">
+                  {warning.title}
+                </h4>
+
+                <div className="mt-1.5 rounded border-l-2 border-amber-500 bg-amber-50/80 px-2 py-1 font-serif text-[11.5px] text-stone-800">
+                  “{warning.excerpt}”
+                </div>
+
+                <p className="mt-1.5 text-[11px] leading-relaxed text-stone-600">
+                  {warning.reason}
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-amber-900">
+                  修正建议：{warning.suggestion}
+                </p>
+
+                <div className="mt-2.5 flex items-center justify-end gap-1.5">
+                  {isDismissed ? (
+                    <span className="text-[11px] text-muted-foreground">已忽略</span>
+                  ) : (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          focusIssueInEditor(warning.paragraph_index, warning.id)
+                        }}
+                      >
+                        <Crosshair className="h-3 w-3" />
+                        定位段落
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          dismissGateWarning(warning.id)
+                        }}
+                      >
+                        <X className="h-3 w-3" />
+                        忽略
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+
+        {/* deslop_diff 卡片 */}
+        {showDeslop &&
+          deslopDiffs.map((diff) => {
+            const isActive = activeIssueId === diff.id
+            const isAdopted = diff.status === 'adopted'
+            const isDismissed = diff.status === 'dismissed'
+            const isPending = diff.status === 'pending'
+
+            return (
+              <div
+                key={diff.id}
+                id={`sidecar-card-${diff.id}`}
+                onClick={() =>
+                  isPending && focusIssueInEditor(diff.paragraph_index, diff.id)
+                }
+                className={cn(
+                  'rounded-lg border p-3 transition-all',
+                  isAdopted
+                    ? 'border-teal-200 bg-teal-50/40'
+                    : isDismissed
+                      ? 'border-border/60 bg-muted/40 opacity-60'
+                      : isActive
+                        ? 'cursor-pointer border-teal-600 bg-teal-50/40 shadow-sm ring-1 ring-teal-500/40'
+                        : 'cursor-pointer border-border bg-card hover:border-teal-400'
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="teal" className="text-[10px]">
+                      <Wand2 className="h-3 w-3" />
+                      deslop_diff
+                    </Badge>
+                    <Badge variant="amber" className="text-[10px]">
+                      {diff.slop_type}
+                    </Badge>
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      第 {diff.paragraph_index + 1} 段
+                    </span>
+                  </div>
+                  {isAdopted && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700">
+                      <CheckCheck className="h-3.5 w-3.5" />
+                      已采纳
+                    </span>
+                  )}
+                </div>
+
+                {/* 原文 -> 建议替换 Diff 视图 */}
+                <div className="mt-2 space-y-1.5 font-serif text-[11.5px] leading-relaxed">
+                  <div className="rounded bg-red-50/80 px-2 py-1.5 text-red-900/90 line-through decoration-red-400">
+                    {diff.original_text}
+                  </div>
+                  <div className="rounded bg-teal-50/90 px-2 py-1.5 text-teal-950">
+                    {diff.suggested_text}
+                  </div>
+                </div>
+
+                <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                  {diff.reason}
+                </p>
+
+                {isPending && (
+                  <div className="mt-2.5 flex items-center justify-between gap-1.5">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        dismissDeslopDiff(diff.id)
+                      }}
+                    >
+                      <X className="h-3 w-3" />
+                      忽略
+                    </Button>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          focusIssueInEditor(diff.paragraph_index, diff.id)
+                        }}
+                      >
+                        <Crosshair className="h-3 w-3" />
+                        定位
+                      </Button>
+                      <Button
+                        id={`btn-adopt-${diff.id}`}
+                        type="button"
+                        variant="teal"
+                        size="sm"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          adoptDeslopDiff(diff.id)
+                        }}
+                      >
+                        <Check className="h-3 w-3" />
+                        一键采纳替换
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {isDismissed && (
+                  <div className="mt-2 text-right text-[11px] text-muted-foreground">
+                    已忽略该建议
+                  </div>
+                )}
+              </div>
+            )
+          })}
+      </div>
+    </div>
+  )
+}
