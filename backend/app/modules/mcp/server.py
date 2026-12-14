@@ -3,6 +3,7 @@
 Shares the same domain services as the Web BFF. See contracts/mcp_schema.json.
 """
 
+from contextlib import asynccontextmanager
 import json
 from typing import Any
 
@@ -34,13 +35,24 @@ def _store():
     return get_store()
 
 
+async def _resolve_book_tenant(book_id: str) -> tuple[str, str]:
+    row = await _store().fetch_one(
+        "SELECT workspace_id, created_by FROM books WHERE id = :id LIMIT 1",
+        {"id": book_id},
+    )
+    if row is not None:
+        return str(row["workspace_id"]), str(row["created_by"])
+    return DEV_WORKSPACE_ID, DEV_USER_ID
+
+
 @mcp.tool()
 async def query_lorebook(book_id: str, query: str, top_k: int = 8, mode: str = "hybrid") -> dict:
     """Sync short tool: hybrid RRF lorebook search."""
+    workspace_id, _ = await _resolve_book_tenant(book_id)
     embedder = build_embedding(force_mock=get_settings().llm_mock_mode)
     hits = await search(
         _store(), embedder,
-        workspace_id=DEV_WORKSPACE_ID,
+        workspace_id=workspace_id,
         book_id=book_id,
         query=query,
         max_chapter_num=_MAX_CHAPTER,
@@ -62,7 +74,8 @@ async def query_lorebook(book_id: str, query: str, top_k: int = 8, mode: str = "
 @mcp.tool()
 async def get_world_state(book_id: str, up_to_chapter: int | None = None) -> dict:
     """Sync short tool: clean fact snapshots and open loops."""
-    result = await world_state(_store(), DEV_WORKSPACE_ID, book_id)
+    workspace_id, _ = await _resolve_book_tenant(book_id)
+    result = await world_state(_store(), workspace_id, book_id)
     if up_to_chapter is not None:
         result["facts"] = [
             item for item in result["facts"] if item["chapter_num"] <= up_to_chapter
@@ -102,8 +115,9 @@ async def create_book_outline(
     book_id: str, premise: str = "", volume_count: int = 1, chapter_count: int = 30
 ) -> dict:
     """Async long tool: returns workflow_id immediately."""
+    workspace_id, user_id = await _resolve_book_tenant(book_id)
     workflow = await create_workflow(
-        _store(), get_job_queue(), workspace_id=DEV_WORKSPACE_ID, user_id=DEV_USER_ID,
+        _store(), get_job_queue(), workspace_id=workspace_id, user_id=user_id,
         book_id=book_id, chapter_num=1, kind="create_book_outline",
         hint=json.dumps(
             {"premise": premise, "volume_count": volume_count, "chapter_count": chapter_count},
@@ -118,8 +132,9 @@ async def write_next_chapter(
     book_id: str, chapter_num: int, hint: str = "", auto_confirm: bool = False
 ) -> dict:
     """Async long tool: returns workflow_id immediately; poll for progress."""
+    workspace_id, user_id = await _resolve_book_tenant(book_id)
     workflow = await create_workflow(
-        _store(), get_job_queue(), workspace_id=DEV_WORKSPACE_ID, user_id=DEV_USER_ID,
+        _store(), get_job_queue(), workspace_id=workspace_id, user_id=user_id,
         book_id=book_id, chapter_num=chapter_num, kind="write_next_chapter",
         hint=hint, auto_confirm=auto_confirm,
     )
@@ -129,7 +144,12 @@ async def write_next_chapter(
 @mcp.tool()
 async def get_workflow_status(workflow_id: str, include_artifacts: bool = False) -> dict:
     """Sync short tool: current stage, progress and step_artifacts summary."""
-    row = await load_workflow(_store(), workflow_id, DEV_WORKSPACE_ID)
+    ws_row = await _store().fetch_one(
+        "SELECT workspace_id FROM workflows WHERE id = :id LIMIT 1",
+        {"id": workflow_id},
+    )
+    workspace_id = str(ws_row["workspace_id"]) if ws_row is not None else DEV_WORKSPACE_ID
+    row = await load_workflow(_store(), workflow_id, workspace_id)
     artifacts = dict(row["step_artifacts"])
     result: dict[str, Any] = {
         "workflow_id": str(row["id"]),
@@ -169,8 +189,25 @@ class BearerAuthMiddleware:
         await self.app(scope, receive, send)
 
 
+_mcp_http_app: Any | None = None
+
+
 def build_mcp_http_app() -> Any:
-    return mcp.streamable_http_app(streamable_http_path="/", json_response=True)
+    global _mcp_http_app
+    if _mcp_http_app is None:
+        _mcp_http_app = mcp.streamable_http_app(streamable_http_path="/", json_response=True)
+    return _mcp_http_app
+
+
+@asynccontextmanager
+async def mcp_lifespan(_app: FastAPI):
+    build_mcp_http_app()
+    session_manager = getattr(mcp, "session_manager", None)
+    if session_manager is not None:
+        async with session_manager.run():
+            yield
+    else:
+        yield
 
 
 def mount_mcp(app: FastAPI) -> None:

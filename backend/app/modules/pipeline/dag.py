@@ -456,10 +456,13 @@ async def sidecar_node(ctx: PipelineContext) -> None:
         or json.dumps(ctx.artifacts.get("context_summary", {}), ensure_ascii=False)
     )
     try:
-        events = await run_sidecar(
-            ctx.artifacts.get("draft", ""),
-            snapshot_ctx,
-            llm=llm,
+        events = await asyncio.wait_for(
+            run_sidecar(
+                ctx.artifacts.get("draft", ""),
+                snapshot_ctx,
+                llm=llm,
+            ),
+            timeout=60.0,
         )
         for event, data in events:
             ctx.emit(event, data)

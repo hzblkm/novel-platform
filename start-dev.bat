@@ -22,9 +22,9 @@ if errorlevel 1 (
     )
 )
 
-docker compose up -d
+docker compose up -d postgres redis minio
 if errorlevel 1 (
-    echo [ERROR] docker compose up -d failed.
+    echo [ERROR] docker compose up -d postgres redis minio failed.
     pause
     exit /b 1
 )

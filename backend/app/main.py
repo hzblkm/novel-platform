@@ -5,12 +5,13 @@ from app.api.v1.router import router as v1_router
 from app.core.errors import ApiError, api_error_handler
 from app.middleware.optimistic_lock import OptimisticLockMiddleware
 from app.middleware.tenant import TenantMiddleware
-from app.modules.mcp.server import mount_mcp
+from app.modules.mcp.server import mcp_lifespan, mount_mcp
 
 app = FastAPI(
     title="Novel Platform API",
     version="0.1.0",
     description="Phase A backend core engine — multi-tenant, optimistic-locked, workflow-backed.",
+    lifespan=mcp_lifespan,
 )
 
 app.add_middleware(OptimisticLockMiddleware)
