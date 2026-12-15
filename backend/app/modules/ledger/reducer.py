@@ -79,6 +79,30 @@ _VALID_ACTIONS = {"setup", "progress", "payoff", "abandon"}
 _VALID_OATH_ACTIONS = {"create", "break", "fulfill", "update"}
 _VALID_DEADLINE_ACTIONS = {"create", "update", "trigger", "expire"}
 
+# Status enum words that must never leak into free-text progression fields.
+# LLMs sometimes emit {"kind":"conflict_progress","status":"in_progress"} with
+# no narrative; storing that literal would clobber the previous chapter's text.
+_STATUS_WORDS = frozenset(
+    {
+        "in_progress",
+        "open",
+        "resolved",
+        "active",
+        "pending",
+        "closed",
+        "completed",
+        "changed",
+        "hidden",
+        "revealed",
+        "abandoned",
+        "done",
+        "failed",
+        "ongoing",
+        "progress",
+        "progressed",
+    }
+)
+
 
 def _action_from_text(value: Any) -> str:
     text = str(value or "")
@@ -198,11 +222,21 @@ def _normalise_change(item: Any, index: int) -> dict[str, Any]:
             "relations": item.get("relations") or {},
         }
     if kind == "conflict_progress":
+        # ``status`` is a state enum, never a progression narrative.  Prefer
+        # explicit narrative keys and drop bare enum words so a status-only
+        # CHANGES item cannot overwrite the previous chapter's progress_event.
+        progress = _as_str(
+            _pick(item, "progress_event", "change", "summary", "after", "note", "event", default="")
+        )
+        if not progress and text and text.strip().lower() not in _STATUS_WORDS:
+            progress = text
+        if progress.strip().lower() in _STATUS_WORDS:
+            progress = ""
         return {
             "kind": kind,
             "conflict_id": key or f"K{index + 1}",
             "status": _as_str(item.get("status"), "in_progress"),
-            "progress_event": text,
+            "progress_event": progress,
         }
     if kind == "plot_node":
         return {
@@ -411,8 +445,14 @@ def apply_changes(
                 state["relations"][other_id] = state["relations"].get(other_id, 0) + delta
 
         elif kind == "conflict_progress":
+            existing = data["conflict_progress"].get(change.conflict_id) or {}
+            progress = (change.progress_event or "").strip()
+            if not progress or progress.lower() in _STATUS_WORDS:
+                # Preserve the previous chapter's narrative instead of
+                # clobbering it with a bare status literal.
+                progress = existing.get("progress_event", "")
             data["conflict_progress"][change.conflict_id] = Conflict(
-                status=change.status, progress_event=change.progress_event
+                status=change.status, progress_event=progress
             ).model_dump()
 
         elif kind == "plot_node":
@@ -450,20 +490,22 @@ def apply_changes(
             data["location_states"][change.location_id] = PlaceState(
                 status=change.status, trigger_event=change.trigger_event
             ).model_dump()
-            data["location_features"].setdefault(
-                change.location_id, PlaceFeatures().model_dump()
-            )
 
         elif kind == "location_feature":
+            description = (change.description or "").strip()
+            environment = [item for item in change.environment if item.strip()]
+            if not description and not environment:
+                # Never materialise an empty shell or touch existing values.
+                continue
             features = data["location_features"].setdefault(
                 change.location_id, PlaceFeatures().model_dump()
             )
-            if change.description:
-                features["description"] = change.description
-            if change.environment:
+            if description:
+                features["description"] = description
+            if environment:
                 # Merge instead of overwrite so multiple mentions accumulate.
                 features["environment"] = sorted(
-                    set(features.get("environment", [])) | set(change.environment)
+                    set(features.get("environment", [])) | set(environment)
                 )
 
         elif kind == "faction_state_change":
