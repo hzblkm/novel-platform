@@ -52,6 +52,55 @@ LIMIT :top_k
 """
 
 
+_FULLTEXT_SQL = """
+SELECT id, content, chapter_num,
+       ROW_NUMBER() OVER (
+           ORDER BY ts_rank(tsv, plainto_tsquery('simple', :query)) DESC, id
+       ) AS kw_rank
+FROM lore_chunks
+WHERE workspace_id = :ws AND book_id = :book
+  AND chapter_num < :max_chapter
+  AND tsv @@ plainto_tsquery('simple', :query)
+ORDER BY ts_rank(tsv, plainto_tsquery('simple', :query)) DESC, id
+LIMIT :top_k
+"""
+
+
+async def fulltext_search(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    book_id: str,
+    query_text: str,
+    max_chapter_num: int,
+    top_k: int = 8,
+) -> list[HybridHit]:
+    """Keyword-only fallback over jieba-segmented tsvector (GIN) when embedding fails."""
+    if max_chapter_num is None:
+        raise ValueError("max_chapter_num is mandatory: never retrieve future chapters")
+    rows = await store.fetch_all(
+        _FULLTEXT_SQL,
+        {
+            "ws": workspace_id,
+            "book": book_id,
+            "query": query_text,
+            "max_chapter": max_chapter_num,
+            "top_k": top_k,
+        },
+    )
+    return [
+        HybridHit(
+            chunk_id=str(row["id"]),
+            content=row["content"],
+            chapter_num=row["chapter_num"],
+            rrf_score=1.0 / (RRF_K + int(row["kw_rank"])),
+            fulltext_rank=int(row["kw_rank"]),
+            vector_rank=None,
+        )
+        for row in rows
+    ]
+
+
 async def hybrid_search(
     store: StateStore,
     *,

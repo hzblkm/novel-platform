@@ -202,12 +202,19 @@ class LiteLLMChapterLLM:
                     "2. 严守上章伤势、持有物与未闭合伏笔约束；\n"
                     "3. 正文结束后必须另起一行直接输出 `---CHANGES---`（不要用反引号或 ``` 代码块包裹标记），"
                     "紧接着输出合法 JSON 数组（若本章无状态变更则输出 `[]`）。\n"
-                    "   - 每项必须使用字段 `kind`（不是 `type`），且只能取以下 12 类之一："
+                    "   - 每项必须使用字段 `kind`（不是 `type`），且只能取以下 13 类之一："
                     "character_state_change / conflict_progress / plot_node / foreshadow_action / "
-                    "location_state_change / faction_state_change / time_advance / character_move / "
+                    "location_state_change / location_feature / faction_state_change / time_advance / character_move / "
                     "item_transfer / secret_reveal / oath_constraint_change / deadline_constraint_change；\n"
-                    "   - 仅输出本章**实际发生变化**的维度，且必须填写具体语义值（如 character_state_change 填 realm/psychological/key_event，"
-                    "character_move 填具体 destination，time_advance 填具体 period/event，foreshadow_action 填具体 note 与 action=setup|progress|payoff|abandon）；\n"
+                    "   - 仅输出本章**实际发生变化**的维度，且必须填写具体语义值：\n"
+                    "     * character_state_change 填 character_id 与 realm/psychological/key_event（可用 before/after 表示状态迁移）；\n"
+                    "     * location_feature 填 location_id + description + environment（数组），用于地点特征维度；\n"
+                    "     * character_move 填具体 origin/current/destination；\n"
+                    "     * time_advance 填 chapter_num/period/elapsed/event；\n"
+                    "     * foreshadow_action 填具体 foreshadow_id/note 与 action=setup|progress|payoff|abandon；\n"
+                    "     * secret_reveal 填 secret_id/method/content，item_transfer 填 item_id/holder；\n"
+                    "   - 字段别名会被容错解析（target/character→character_id，location→location_id，item→item_id，"
+                    "conflict→conflict_id，after/note→语义文本），但建议优先使用上面的标准字段名；\n"
                     "   - 严禁输出空占位对象，严禁对已 resolved/abandoned 的旧伏笔重复输出 setup 或 progress。"
                 ),
             },
@@ -333,6 +340,29 @@ async def rag_retrieve_node(ctx: PipelineContext) -> None:
         {"chunk_id": hit.chunk_id, "chapter_num": hit.chapter_num, "score": hit.rrf_score}
         for hit in hits
     ]
+    # Compact reviewer context (sidecar): only hard constraints + active loops
+    # from the previous snapshot.  The full context_prompt stays out of the
+    # semantic review call to keep it within its latency budget.
+    sidecar_bits: list[str] = []
+    if previous.world_hard_constraints:
+        sidecar_bits.append(
+            "硬约束：" + "；".join(c.rule for c in previous.world_hard_constraints[:10])
+        )
+    active = [
+        f"{code}:{entry.note or ''}"
+        for code, entry in previous.foreshadowing.items()
+        if entry.status in {"open", "progressed"}
+    ]
+    if active:
+        sidecar_bits.append("活跃伏笔：" + "；".join(active[:12]))
+    if previous.character_states:
+        sidecar_bits.append(
+            "角色状态：" + "；".join(
+                f"{cid}:{(s.key_event or s.psychological or '')[:40]}"
+                for cid, s in list(previous.character_states.items())[:8]
+            )
+        )
+    ctx.artifacts["sidecar_snapshot_hint"] = "\n".join(sidecar_bits)
 
 
 STREAM_FLUSH_CHARS = 28
@@ -481,25 +511,67 @@ async def hard_gates_node(ctx: PipelineContext) -> None:
     )
 
 
+def _build_sidecar_snapshot(ctx: PipelineContext) -> str:
+    """Compact reviewer context: hard constraints + active loops + chapter meta.
+
+    Previously the whole ~10k-char context_prompt (including the writing
+    instruction and full RAG chunks) was fed to the reviewer, which blew the
+    reasoning budget.  The reviewer only needs the current hard constraints,
+    active foreshadows and the chapter draft (passed separately).
+    """
+    parts: list[str] = []
+    summary = ctx.artifacts.get("context_summary") or {}
+    if summary:
+        parts.append("活跃伏笔数：" + str(summary.get("active_loops", 0)))
+    for line in (
+        f"作品：{ctx.workflow.get('book_id')}",
+        f"当前章节：第 {ctx.chapter_num} 章",
+    ):
+        parts.append(line)
+    # Pull only the world hard constraints / foreshadow summary when present in
+    # the previous snapshot summary artifact, never the full context_prompt.
+    snap_hint = ctx.artifacts.get("sidecar_snapshot_hint")
+    if snap_hint:
+        parts.append(str(snap_hint)[:1500])
+    return "\n".join(parts)
+
+
 @registry.register("sidecar_semantic_deslop")
 async def sidecar_node(ctx: PipelineContext) -> None:
-    llm = MockLLM() if get_settings().llm_mock_mode else None
-    snapshot_ctx = (
-        ctx.artifacts.get("context_prompt")
-        or json.dumps(ctx.artifacts.get("context_summary", {}), ensure_ascii=False)
-    )
+    import logging
+
+    logger = logging.getLogger(__name__)
+    settings = get_settings()
+    llm = MockLLM() if settings.llm_mock_mode else None
+    snapshot_ctx = _build_sidecar_snapshot(ctx)
+    started = time.monotonic()
+    # Outer timeout must exceed the single-call client timeout + one bounded
+    # retry; otherwise wait_for always wins and the review is skipped.
+    outer_timeout = settings.sidecar_timeout_seconds * (settings.sidecar_max_retries + 1) + 10.0
     try:
         events = await asyncio.wait_for(
-            run_sidecar(
-                ctx.artifacts.get("draft", ""),
-                snapshot_ctx,
-                llm=llm,
-            ),
-            timeout=120.0,
+            run_sidecar(ctx.artifacts.get("draft", ""), snapshot_ctx, llm=llm),
+            timeout=outer_timeout,
         )
+        elapsed_ms = (time.monotonic() - started) * 1000
+        logger.info("sidecar node finished in %.0fms (outer_timeout=%.0fms)", elapsed_ms, outer_timeout * 1000)
+        ctx.artifacts["sidecar_elapsed_ms"] = round(elapsed_ms)
+        ctx.artifacts["sidecar_status"] = "ok"
+        verdict_warnings: list[str] = []
         for event, data in events:
             ctx.emit(event, data)
+            if event == "gate_warning":
+                verdict_warnings.extend(data.get("warnings", []))
+        ctx.artifacts["sidecar_warnings"] = verdict_warnings
+        # A successful structured review always emits a positive gate event so
+        # callers can distinguish "reviewed & passed" from "skipped".
+        if not any(e == "gate_warning" for e, _ in events):
+            ctx.emit("gate_warning", {"source": "sidecar", "passed": True, "warnings": []})
     except Exception as exc:
+        elapsed_ms = (time.monotonic() - started) * 1000
+        logger.warning("sidecar skipped after %.0fms: %s: %s", elapsed_ms, type(exc).__name__, exc)
+        ctx.artifacts["sidecar_elapsed_ms"] = round(elapsed_ms)
+        ctx.artifacts["sidecar_status"] = "skipped"
         ctx.emit(
             "gate_warning",
             {

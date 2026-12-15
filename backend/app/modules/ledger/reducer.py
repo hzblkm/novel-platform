@@ -5,6 +5,12 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+# LLMs often append a human label to an entity code, e.g.
+# "接应腔室（L16·新）" vs "接应腔室（L16）".  Normalise these to the canonical
+# code so location_state_change and location_feature merge into one entry.
+_CODE_IN_LABEL = re.compile(r"\b([A-Z]{1,3}\d{1,4})\b")
+_ENTITY_PREFIXES = ("C", "F", "L", "N", "K", "S", "D", "ITEM", "FAC", "O")
+
 from pydantic import ValidationError
 
 from app.core.errors import ApiError
@@ -53,6 +59,10 @@ _KIND_ALIASES = {
     "location_state": "location_state_change",
     "location": "location_state_change",
     "地点状态": "location_state_change",
+    "location_feature": "location_feature",
+    "地点特征": "location_feature",
+    "place_feature": "location_feature",
+    "地点": "location_feature",
     "faction": "faction_state_change",
     "势力状态": "faction_state_change",
     "conflict": "conflict_progress",
@@ -87,6 +97,47 @@ def _as_str(value: Any, default: str = "") -> str:
     return str(value) if value is not None else default
 
 
+def _pick(item: dict[str, Any], *names: str, default: Any = None) -> Any:
+    """Return the first present, non-empty value among ``names``.
+
+    Real LLM CHANGES use many surface spellings for the same contract field
+    (e.g. ``target``/``character`` for ``character_id``, ``after``/``note`` for
+    ``psychological``).  Centralising alias resolution keeps the reducer
+    strict on output while tolerant on input.
+    """
+    for name in names:
+        value = item.get(name)
+        if value is None or value == "" or value == [] or value == {}:
+            continue
+        return value
+    return default
+
+
+def _as_str_list(value: Any) -> list[str]:
+    """Coerce a string / list / None into a clean list of non-empty strings."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value.strip()] if value.strip() else []
+    if isinstance(value, (list, tuple)):
+        return [str(x).strip() for x in value if str(x).strip()]
+    return [str(value)]
+
+
+def _canonical_id(value: str, fallback: str) -> str:
+    """Collapse '接应腔室（L16·新）' → 'L16' while preserving plain labels.
+
+    Only extracts a code that is already embedded in the label; a bare
+    descriptive name (no embedded code) is kept verbatim so no identity is lost.
+    """
+    if not value:
+        return fallback
+    match = _CODE_IN_LABEL.search(value)
+    if match and match.group(1).startswith(_ENTITY_PREFIXES):
+        return match.group(1)
+    return value
+
+
 def _normalise_change(item: Any, index: int) -> dict[str, Any]:
     if not isinstance(item, dict):
         raise ChangeParseError(f"CHANGES[{index}] is not an object")
@@ -94,11 +145,19 @@ def _normalise_change(item: Any, index: int) -> dict[str, Any]:
     kind = _KIND_ALIASES.get(str(raw_kind).strip().lower(), str(raw_kind).strip().lower())
     if kind not in CHANGE_KINDS:
         kind = "plot_node"
-    key = _as_str(item.get("key") or item.get("id"))
-    text = _as_str(item.get("change") or item.get("summary") or item.get("status"))
+    # Identity aliases: LLMs use target/character/location/item/conflict/content
+    # instead of the strict *_id contract fields.
+    key = _as_str(_pick(item, "key", "id", "character_id", "target", "character",
+                        "location_id", "location", "item_id", "item", "conflict_id",
+                        "conflict", "secret_id", "foreshadow_id", "node_id", "oath_id",
+                        "deadline_id", default=""))
+    # Free-form payload aliases. ``after`` and ``content`` carry real semantics
+    # for character_state_change / secret_reveal respectively.
+    text = _as_str(_pick(item, "change", "summary", "status", "after", "content", "note",
+                         "event", default=""))
 
     if kind == "foreshadow_action":
-        action = _as_str(item.get("action"))
+        action = _as_str(_pick(item, "action", default=""))
         action = action if action in _VALID_ACTIONS else _action_from_text(text)
         return {
             "kind": kind,
@@ -108,19 +167,34 @@ def _normalise_change(item: Any, index: int) -> dict[str, Any]:
             "note": text,
         }
     if kind == "item_transfer":
+        # "from"/"to" are descriptive in LLM output; fold them into holder so
+        # item_states still records a concrete holder instead of a placeholder.
+        holder = _as_str(_pick(item, "holder", "to", default=""))
         return {
             "kind": kind,
             "item_id": key or f"ITEM{index + 1}",
-            "holder": _as_str(item.get("holder"), "主角"),
+            "holder": holder or "主角",
             "status": _as_str(item.get("status"), "active"),
         }
     if kind == "character_state_change":
+        before = _as_str(_pick(item, "before", default=""))
+        after = _as_str(_pick(item, "after", default=""))
+        note = _as_str(_pick(item, "note", "change", "summary", default=""))
+        # key_event: before → after arrow, so the transition itself is preserved.
+        key_event = _as_str(item.get("key_event"))
+        if not key_event and (before or after):
+            key_event = f"{before} → {after}".strip(" →") if before and after else (after or before)
+        psychological = _as_str(item.get("psychological"))
+        if not psychological:
+            psychological = note or after
         return {
             "kind": kind,
             "character_id": key or f"C{index + 1}",
             "realm": item.get("realm"),
-            "psychological": text or None,
-            "key_event": item.get("key_event"),
+            "added_abilities": _as_str_list(_pick(item, "added_abilities", "abilities", default=[])),
+            "lost_abilities": _as_str_list(item.get("lost_abilities")),
+            "psychological": psychological or None,
+            "key_event": key_event or None,
             "relations": item.get("relations") or {},
         }
     if kind == "conflict_progress":
@@ -134,17 +208,27 @@ def _normalise_change(item: Any, index: int) -> dict[str, Any]:
         return {
             "kind": kind,
             "node_id": key or f"N{index + 1}",
-            "keywords": item.get("keywords") or [],
+            "keywords": _as_str_list(item.get("keywords")),
             "summary": text,
-            "characters": item.get("characters") or [],
+            "characters": _as_str_list(item.get("characters")),
             "storyline": _as_str(item.get("storyline")),
         }
     if kind == "location_state_change":
         return {
             "kind": kind,
-            "location_id": key or f"L{index + 1}",
+            "location_id": _canonical_id(key, f"L{index + 1}"),
             "status": _as_str(item.get("status"), "changed"),
             "trigger_event": text,
+        }
+    if kind == "location_feature":
+        environment = _pick(item, "environment", default=[])
+        if isinstance(environment, str):
+            environment = [environment]
+        return {
+            "kind": kind,
+            "location_id": _canonical_id(key, f"L{index + 1}"),
+            "description": _as_str(_pick(item, "description", "detail", default="")),
+            "environment": _as_str_list(environment),
         }
     if kind == "faction_state_change":
         return {
@@ -155,32 +239,36 @@ def _normalise_change(item: Any, index: int) -> dict[str, Any]:
         }
     if kind == "time_advance":
         try:
-            chapter_num = int(item.get("chapter_num", 1))
+            chapter_num = int(item.get("chapter_num", item.get("chapter", 1)))
         except (TypeError, ValueError):
             chapter_num = 1
+        # from/to → elapsed/period when the strict fields are absent.
+        period = _as_str(_pick(item, "period", "to", default=""))
+        elapsed = _as_str(_pick(item, "elapsed", "from", default=""))
         return {
             "kind": kind,
             "chapter_num": chapter_num,
-            "period": _as_str(item.get("period")),
-            "elapsed": _as_str(item.get("elapsed")),
+            "period": period,
+            "elapsed": elapsed,
             "event": text,
         }
     if kind == "character_move":
+        destination = _as_str(_pick(item, "destination", "current", default=""))
         return {
             "kind": kind,
             "character_id": key or f"C{index + 1}",
-            "origin": _as_str(item.get("origin")),
-            "destination": _as_str(item.get("destination"), text),
+            "origin": _as_str(_pick(item, "origin", default="")),
+            "destination": destination or text,
         }
     if kind == "secret_reveal":
         return {
             "kind": kind,
             "secret_id": key or f"S{index + 1}",
-            "known_by": item.get("known_by") or [],
+            "known_by": _as_str_list(_pick(item, "known_by", default=[])),
             "method": text,
         }
     if kind == "oath_constraint_change":
-        action = _as_str(item.get("action"))
+        action = _as_str(_pick(item, "action", default=""))
         action = action if action in _VALID_OATH_ACTIONS else "update"
         return {
             "kind": kind,
@@ -188,10 +276,10 @@ def _normalise_change(item: Any, index: int) -> dict[str, Any]:
             "action": action,
             "conditions": text,
             "consequence": _as_str(item.get("consequence")),
-            "parties": item.get("parties") or [],
+            "parties": _as_str_list(item.get("parties")),
         }
     # deadline_constraint_change
-    action = _as_str(item.get("action"))
+    action = _as_str(_pick(item, "action", default=""))
     action = action if action in _VALID_DEADLINE_ACTIONS else "update"
     return {
         "kind": kind,
@@ -365,6 +453,18 @@ def apply_changes(
             data["location_features"].setdefault(
                 change.location_id, PlaceFeatures().model_dump()
             )
+
+        elif kind == "location_feature":
+            features = data["location_features"].setdefault(
+                change.location_id, PlaceFeatures().model_dump()
+            )
+            if change.description:
+                features["description"] = change.description
+            if change.environment:
+                # Merge instead of overwrite so multiple mentions accumulate.
+                features["environment"] = sorted(
+                    set(features.get("environment", [])) | set(change.environment)
+                )
 
         elif kind == "faction_state_change":
             data["faction_states"][change.faction_id] = FactionState(

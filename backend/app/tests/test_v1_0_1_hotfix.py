@@ -126,3 +126,87 @@ async def test_mcp_confirm_workflow_resumes_waiting_chapter(seeded_book, queue):
     done = await mcp_server.get_workflow_status(wf_id)
     assert done["status"] == "completed"
     assert done["progress"]["committed_dimensions"] == 15
+
+
+@pytest.mark.asyncio
+async def test_embedding_429_retry_and_fulltext_fallback(seeded_book):
+    from app.modules.rag.embedding import EMBEDDING_DIM, MockEmbedding, OpenAICompatibleEmbedding
+    from app.modules.rag.service import index_document, search
+
+    # 1. OpenAICompatibleEmbedding retries on 429 and succeeds on 3rd call
+    class _FlakyRateLimitEmbedding(OpenAICompatibleEmbedding):
+        def __init__(self) -> None:
+            super().__init__(retry_delays=(0.01, 0.01, 0.01))
+            self.calls = 0
+
+        async def _call_provider(self, texts: list[str]) -> list[list[float]]:
+            self.calls += 1
+            if self.calls < 3:
+                raise RuntimeError("Error code: 429 - RPM limit exceeded")
+            return [[0.1] * EMBEDDING_DIM for _ in texts]
+
+    flaky = _FlakyRateLimitEmbedding()
+    vecs = await flaky.embed(["无舌青铜铃"])
+    assert flaky.calls == 3 and len(vecs) == 1 and len(vecs[0]) == EMBEDDING_DIM
+
+    # 2. When embedding keeps failing with 429, search() degrades to PostgreSQL jieba+tsvector
+    store = get_store()
+    await index_document(
+        store,
+        MockEmbedding(),
+        workspace_id=WORKSPACE_ID,
+        book_id=BOOK_ID,
+        user_id=USER_ID,
+        text="黑风峡暗河尽头的祭台上嵌着一只无舌青铜铃。",
+        chapter_num=1,
+    )
+
+    class _Always429Embedding:
+        async def embed(self, texts: list[str]) -> list[list[float]]:
+            raise RuntimeError("Error code: 429 - RPM limit exceeded")
+
+    hits = await search(
+        store,
+        _Always429Embedding(),
+        workspace_id=WORKSPACE_ID,
+        book_id=BOOK_ID,
+        query="无舌青铜铃 黑风峡",
+        max_chapter_num=5,
+        top_k=5,
+    )
+    assert len(hits) >= 1
+    assert hits[0].vector_rank is None
+    assert hits[0].fulltext_rank == 1
+    assert "无舌青铜铃" in hits[0].content
+
+
+@pytest.mark.asyncio
+async def test_enqueue_failure_marks_workflow_failed(seeded_book):
+    from app.workflows.state_machine import create_workflow
+
+    class _BrokenQueue:
+        async def enqueue(self, name: str, payload: dict) -> str:
+            raise ConnectionError("redis connection refused")
+
+    store = get_store()
+    with pytest.raises(ConnectionError):
+        await create_workflow(
+            store,
+            _BrokenQueue(),
+            workspace_id=WORKSPACE_ID,
+            user_id=USER_ID,
+            book_id=BOOK_ID,
+            chapter_num=44,
+            kind="write_next_chapter",
+            hint="入队失败兜底测试",
+        )
+
+    row = await store.fetch_one(
+        "SELECT status, current_step, error FROM workflows WHERE book_id = :b AND chapter_num = 44 ORDER BY created_at DESC LIMIT 1",
+        {"b": BOOK_ID},
+    )
+    assert row is not None
+    assert row["status"] == "failed"
+    assert row["current_step"] == "init"
+    assert "redis connection refused" in (row["error"] or "")
+

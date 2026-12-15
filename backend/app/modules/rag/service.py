@@ -4,14 +4,17 @@ content_segmented is written by the application layer with jieba; tsv is a
 STORED generated column in PostgreSQL; embedding is fixed to BGE-M3 1024 dims.
 """
 
+import logging
 from typing import Any
 
 import jieba
 
 from app.modules.rag.chunking import chunk_text
-from app.modules.rag.embedding import EmbeddingPort
-from app.modules.rag.hybrid import HybridHit, hybrid_search
+from app.modules.rag.embedding import EmbeddingPort, is_rate_limit_error
+from app.modules.rag.hybrid import HybridHit, fulltext_search, hybrid_search
 from app.repositories.base import StateStore
+
+logger = logging.getLogger("novel.rag.service")
 
 
 def segment(text: str) -> str:
@@ -107,7 +110,22 @@ async def search(
     top_k: int = 8,
 ) -> list[HybridHit]:
     segmented_query = segment(query)
-    vector = (await embedder.embed([segmented_query]))[0]
+    try:
+        vector = (await embedder.embed([segmented_query]))[0]
+    except Exception as exc:
+        logger.warning(
+            "Embedding failed during RAG search (rate_limit=%s: %s); falling back to PostgreSQL full-text search",
+            is_rate_limit_error(exc),
+            exc,
+        )
+        return await fulltext_search(
+            store,
+            workspace_id=workspace_id,
+            book_id=book_id,
+            query_text=segmented_query,
+            max_chapter_num=max_chapter_num,
+            top_k=top_k,
+        )
     return await hybrid_search(
         store,
         workspace_id=workspace_id,

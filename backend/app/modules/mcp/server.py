@@ -5,6 +5,7 @@ Shares the same domain services as the Web BFF. See contracts/mcp_schema.json.
 
 from contextlib import asynccontextmanager
 import json
+import re
 from typing import Any
 
 from fastapi import FastAPI
@@ -29,6 +30,58 @@ mcp = MCPServer("novel-platform")
 DEV_WORKSPACE_ID = "00000000-0000-0000-0000-000000000001"
 DEV_USER_ID = "00000000-0000-0000-0000-000000000001"
 _MAX_CHAPTER = 100000
+
+# MCP clients with content-safety screening can misclassify narrative fields
+# as embedded instructions.  We strip instruction-like prefixes and bound the
+# size of free-text values in the default response (full text stays available
+# via include_detail / the database).
+_INSTRUCTION_PREFIX = re.compile(
+    r"^\s*(?:\[?system\]?\s*[:：]?|你(?:是|必须|需要)|指令\s*[:：]|"
+    r"instruction[s]?\s*[:：]|严禁|务必|"
+    r"please\s+(?:ignore|follow)|ignore\s+(?:previous|all))",
+    re.IGNORECASE,
+)
+_MAX_TEXT_CHARS = 600
+_DETAIL_KEYS = {
+    "context_prompt",
+    "hint",
+    "confirm_note",
+    "edited_outline",
+    "outline",
+    "rag_hits",
+    "stream_events",
+}
+
+
+def _sanitize_text(value: str) -> str:
+    # Only strip when the whole value starts with an instruction-like phrase;
+    # narrative text that merely contains such words mid-sentence is preserved.
+    if _INSTRUCTION_PREFIX.match(value):
+        return ""
+    if len(value) > _MAX_TEXT_CHARS:
+        return value[:_MAX_TEXT_CHARS] + "…"
+    return value
+
+
+def _sanitize_for_mcp(value: Any, *, depth: int = 0) -> Any:
+    """Recursively remove instruction-like text and bound free-form strings."""
+    if depth > 12:
+        return value
+    if isinstance(value, str):
+        return _sanitize_text(value)
+    if isinstance(value, dict):
+        return {k: _sanitize_for_mcp(v, depth=depth + 1) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_for_mcp(v, depth=depth + 1) for v in value]
+    return value
+
+
+def _clean_body(draft: str) -> str:
+    """Return only the prose body, with the ---CHANGES--- block removed."""
+    body = draft.split("---CHANGES---", 1)[0].rstrip()
+    while body.endswith("```") or body.endswith("`"):
+        body = body[:-3].rstrip() if body.endswith("```") else body[:-1].rstrip()
+    return body
 
 
 def _store():
@@ -73,14 +126,19 @@ async def query_lorebook(book_id: str, query: str, top_k: int = 8, mode: str = "
 
 @mcp.tool()
 async def get_world_state(book_id: str, up_to_chapter: int | None = None) -> dict:
-    """Sync short tool: clean fact snapshots and open loops."""
+    """Sync short tool: clean fact snapshots and open loops.
+
+    Free-text fact values are sanitised (instruction-like prefixes stripped,
+    length bounded) so MCP clients with prompt-injection screening do not flag
+    the response.  Structured codes/status/chapter numbers are untouched.
+    """
     workspace_id, _ = await _resolve_book_tenant(book_id)
     result = await world_state(_store(), workspace_id, book_id)
     if up_to_chapter is not None:
         result["facts"] = [
             item for item in result["facts"] if item["chapter_num"] <= up_to_chapter
         ]
-    return result
+    return _sanitize_for_mcp(result)
 
 
 @mcp.tool()
@@ -171,10 +229,26 @@ async def confirm_workflow(workflow_id: str, edited_outline: str | None = None) 
         int(current["version"]),
         confirm_artifacts,
     )
-    await get_job_queue().enqueue(
-        "run_workflow",
-        {"workflow_id": workflow_id, "workspace_id": workspace_id},
-    )
+    try:
+        await get_job_queue().enqueue(
+            "run_workflow",
+            {"workflow_id": workflow_id, "workspace_id": workspace_id},
+        )
+    except Exception as exc:
+        from app.workflows.state_machine import persist_progress
+
+        err_msg = f"[enqueue] {type(exc).__name__}: {exc}"
+        await persist_progress(
+            _store(),
+            workflow_id,
+            workspace_id,
+            int(row["version"]),
+            status="failed",
+            current_step=str(row["current_step"]),
+            artifacts=dict(row["step_artifacts"]),
+            error=err_msg,
+        )
+        raise
     return {
         "workflow_id": str(row["id"]),
         "status": row["status"],
@@ -184,8 +258,20 @@ async def confirm_workflow(workflow_id: str, edited_outline: str | None = None) 
 
 
 @mcp.tool()
-async def get_workflow_status(workflow_id: str, include_artifacts: bool = False) -> dict:
-    """Sync short tool: current stage, progress and step_artifacts summary."""
+async def get_workflow_status(
+    workflow_id: str,
+    include_artifacts: bool = False,
+    include_detail: bool = False,
+) -> dict:
+    """Sync short tool: stage, progress and a safe artifact summary.
+
+    The default response is a strict allow-list: clean prose body (no
+    ---CHANGES---), aggregate progress, and gate/review summaries.  Generation
+    inputs (context_prompt / hint / confirm_note / edited_outline) and the raw
+    CHANGES block are only returned when ``include_detail=True`` is passed
+    explicitly, because they contain imperative "writing instruction" text that
+    MCP client content-safety layers flag as embedded system instructions.
+    """
     ws_row = await _store().fetch_one(
         "SELECT workspace_id FROM workflows WHERE id = :id LIMIT 1",
         {"id": workflow_id},
@@ -204,9 +290,38 @@ async def get_workflow_status(workflow_id: str, include_artifacts: bool = False)
             "committed_dimensions": artifacts.get("committed_dimensions", 0),
             "stream_events": len(artifacts.get("stream_events", [])),
         },
+        "characters": artifacts.get("total_chars", 0),
     }
+    # Safe summaries: gate verdict + sidecar review result are data, not instructions.
+    gates = artifacts.get("local_gates") or {}
+    result["gates"] = {
+        "passed": gates.get("passed"),
+        "violations": gates.get("violations", []),
+        "change_count": gates.get("change_count", 0),
+    }
+    result["sidecar"] = {
+        "status": artifacts.get("sidecar_status"),
+        "elapsed_ms": artifacts.get("sidecar_elapsed_ms"),
+        "warnings": artifacts.get("sidecar_warnings", []),
+    }
+    draft = str(artifacts.get("draft") or "")
+    if draft:
+        # Clean prose prose is safe to return verbatim; the flagged content was
+        # the generation INPUT prompt, not the novel body itself.
+        result["body"] = _clean_body(draft)
     if include_artifacts:
-        result["step_artifacts"] = artifacts
+        # Legacy flag: allow-listed summary fields only.  Exclude generation
+        # prompts AND the raw draft (which carries the ---CHANGES--- block).
+        result["step_artifacts"] = _sanitize_for_mcp(
+            {
+                k: v
+                for k, v in artifacts.items()
+                if k not in _DETAIL_KEYS and k != "draft"
+            }
+        )
+    if include_detail:
+        # Explicit opt-in: full artifacts are available for local debugging.
+        result["detail"] = artifacts
     return result
 
 

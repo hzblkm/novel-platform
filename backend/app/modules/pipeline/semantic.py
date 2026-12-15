@@ -7,13 +7,23 @@ It runs as a side-car via asyncio.create_task and only emits the two SSE events
 
 import asyncio
 import json
+import logging
 import re
+import time
 from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.config import get_settings
 from app.core.tracing import trace_span
+
+logger = logging.getLogger(__name__)
+
+# Bounded context for the sidecar. The full chapter context prompt (~10k chars)
+# previously fed into this call was the primary cause of the 120s TimeoutError:
+# the reasoning model spent most of its budget re-reading irrelevant lore.
+_MAX_SNAPSHOT_CHARS = 1200
+_MAX_DRAFT_CHARS = 4000
 
 SSE_EVENTS = ("gate_warning", "deslop_diff")
 
@@ -49,6 +59,11 @@ class MockLLM:
 
 
 def build_prompt(draft: str, snapshot_summary: str) -> list[dict[str, str]]:
+    # Keep only what the reviewer actually needs: hard constraints, active loops
+    # and the current chapter body. Truncation is on char boundaries and never
+    # touches the source artifacts used elsewhere.
+    short_snapshot = snapshot_summary.strip()[:_MAX_SNAPSHOT_CHARS]
+    short_draft = draft.strip()[:_MAX_DRAFT_CHARS]
     return [
         {
             "role": "system",
@@ -64,7 +79,7 @@ def build_prompt(draft: str, snapshot_summary: str) -> list[dict[str, str]]:
                 "通过则 warnings=[]；不通过给1-2条≤35字核心冲突；仅明显AI腔给1条 deslop_diff，否则 []。"
             ),
         },
-        {"role": "user", "content": f"快照与伏笔：\n{snapshot_summary}\n\n草稿：\n{draft}"},
+        {"role": "user", "content": f"快照与伏笔（精简）：\n{short_snapshot}\n\n本章正文：\n{short_draft}"},
     ]
 
 
@@ -92,8 +107,17 @@ async def run_sidecar(
 ) -> list[tuple[str, dict[str, Any]]]:
     """Execute the single structured call and return SSE-ready events."""
     client = llm or _build_litellm_client(model)
+    started = time.monotonic()
     with trace_span("pipeline.semantic_gate_deslop", execution="sidecar"):
         raw = await client.complete_json(build_prompt(draft, snapshot_summary))
+    elapsed_ms = (time.monotonic() - started) * 1000
+    logger.info(
+        "sidecar semantic call completed in %.0fms (draft_chars=%d, snapshot_chars=%d, model=%s)",
+        elapsed_ms,
+        len(draft),
+        len(snapshot_summary),
+        getattr(client, "model", "mock"),
+    )
     verdict = parse_verdict(raw)
     events: list[tuple[str, dict[str, Any]]] = []
     if verdict.warnings or not verdict.gate_passed:
@@ -111,11 +135,24 @@ def schedule_sidecar(
 
 
 class _LiteLLMStructuredClient:
+    """Bounded-cost structured reviewer.
+
+    Root cause of the old TimeoutError: a 100s per-attempt timeout, 2 attempts
+    plus sleep (~200s) wrapped in an outer 120s wait_for — the outer guard always
+    fired first, so the sidecar was skipped.  We now use an independent fast
+    model, low reasoning effort, small max_tokens, a short single-call timeout
+    and a single bounded retry.
+    """
+
     def __init__(self, model: str | None = None) -> None:
         settings = get_settings()
-        self.model = model or settings.default_llm_model
+        self.model = model or settings.sidecar_llm_model or settings.default_llm_model
         self.api_key = settings.default_llm_api_key
         self.api_base = settings.default_llm_base_url
+        self.timeout = settings.sidecar_timeout_seconds
+        self.max_tokens = settings.sidecar_max_tokens
+        self.reasoning_effort = settings.sidecar_reasoning_effort
+        self.max_retries = max(0, settings.sidecar_max_retries)
 
     async def complete_json(self, messages: list[dict[str, str]]) -> str:
         import os
@@ -127,22 +164,34 @@ class _LiteLLMStructuredClient:
             "model": self.model,
             "messages": messages,
             "temperature": 0.0,
-            "timeout": 100.0,
+            "max_tokens": self.max_tokens,
+            "timeout": self.timeout,
             "response_format": {"type": "json_object"},
         }
+        # Some reasoning models accept reasoning_effort; providers that don't
+        # support it should ignore unknown params rather than fail the call.
+        if self.reasoning_effort:
+            kwargs["reasoning_effort"] = self.reasoning_effort
         if self.api_key:
             kwargs["api_key"] = self.api_key
         if self.api_base:
             kwargs["api_base"] = self.api_base
         last_exc: Exception | None = None
-        for attempt in range(2):
+        for attempt in range(self.max_retries + 1):
             try:
                 response = await litellm.acompletion(**kwargs)
                 return response.choices[0].message.content or ""
             except Exception as exc:
                 last_exc = exc
-                if attempt < 1:
-                    await asyncio.sleep(1.5)
+                logger.warning(
+                    "sidecar LLM attempt %d/%d failed: %s: %s",
+                    attempt + 1,
+                    self.max_retries + 1,
+                    type(exc).__name__,
+                    exc,
+                )
+                if attempt < self.max_retries:
+                    await asyncio.sleep(0.5)
         assert last_exc is not None
         raise last_exc
 

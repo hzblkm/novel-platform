@@ -33,8 +33,36 @@
           "enum": ["pending", "running", "waiting_confirm", "completed", "failed", "cancelled"]
         },
         "current_step": { "type": "string" },
-        "step_artifacts": { "type": "object", "additionalProperties": true },
-        "error": { "type": ["string", "null"] }
+        "error": { "type": ["string", "null"] },
+        "progress": {
+          "type": "object",
+          "properties": {
+            "outline_ready": { "type": "boolean" },
+            "draft_ready": { "type": "boolean" },
+            "committed_dimensions": { "type": "integer" },
+            "stream_events": { "type": "integer" }
+          }
+        },
+        "characters": { "type": "integer", "description": "Clean body character count." },
+        "gates": {
+          "type": "object",
+          "properties": {
+            "passed": { "type": ["boolean", "null"] },
+            "violations": { "type": "array", "items": { "type": "object" } },
+            "change_count": { "type": "integer" }
+          }
+        },
+        "sidecar": {
+          "type": "object",
+          "properties": {
+            "status": { "type": ["string", "null"] },
+            "elapsed_ms": { "type": ["integer", "null"] },
+            "warnings": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "body": { "type": "string", "description": "Clean prose body with the ---CHANGES--- block stripped." },
+        "step_artifacts": { "type": "object", "additionalProperties": true, "description": "Only with include_artifacts=true; sanitized summary, no raw draft." },
+        "detail": { "type": "object", "additionalProperties": true, "description": "Only with include_detail=true; full raw artifacts." }
       }
     }
   },
@@ -219,14 +247,19 @@
     },
     {
       "name": "get_workflow_status",
-      "description": "Poll the current state of a workflow. The workflows table is the single source of truth. Synchronous short tool.",
+      "description": "Poll the current state of a workflow. Default response is an allow-list (clean prose body + progress + gate/sidecar summaries) with no generation prompts or raw ---CHANGES--- block, to avoid MCP client content-safety false positives. Set include_detail=true to opt into full artifacts. The workflows table is the single source of truth. Synchronous short tool.",
       "execution": "sync",
       "inputSchema": {
         "type": "object",
         "required": ["workflow_id"],
         "properties": {
           "workflow_id": { "type": "string", "format": "uuid" },
-          "include_artifacts": { "type": "boolean", "default": false }
+          "include_artifacts": { "type": "boolean", "default": false },
+          "include_detail": {
+            "type": "boolean",
+            "default": false,
+            "description": "Opt in to full step artifacts (generation prompts, raw draft with ---CHANGES---, hint, confirm_note, edited_outline). Off by default."
+          }
         }
       },
       "outputSchema": { "$ref": "#/$defs/workflowStatus" }

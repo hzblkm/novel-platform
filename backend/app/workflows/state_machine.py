@@ -67,7 +67,21 @@ async def create_workflow(
         },
     )
     assert row is not None
-    await queue.enqueue("run_workflow", {"workflow_id": str(row["id"]), "workspace_id": workspace_id})
+    try:
+        await queue.enqueue("run_workflow", {"workflow_id": str(row["id"]), "workspace_id": workspace_id})
+    except Exception as exc:
+        err_msg = f"[enqueue] {type(exc).__name__}: {exc}"
+        await persist_progress(
+            store,
+            str(row["id"]),
+            workspace_id,
+            int(row["version"]),
+            status="failed",
+            current_step="init",
+            artifacts={"hint": hint, "auto_confirm": auto_confirm},
+            error=err_msg,
+        )
+        raise
     return dict(row)
 
 

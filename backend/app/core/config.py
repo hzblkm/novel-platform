@@ -33,6 +33,14 @@ class Settings(BaseSettings):
     default_llm_api_key: str = ""
     llm_mock_mode: bool = False
 
+    # Sidecar semantic review: independent model + bounded cost/latency budget.
+    # Leave sidecar_llm_model empty to fall back to default_llm_model.
+    sidecar_llm_model: str = ""
+    sidecar_timeout_seconds: float = 60.0
+    sidecar_max_tokens: int = 600
+    sidecar_reasoning_effort: str = "low"
+    sidecar_max_retries: int = 1
+
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"

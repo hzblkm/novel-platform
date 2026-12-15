@@ -183,6 +183,19 @@ class FactionStateChange(ChangeBase):
     trigger_event: str = ""
 
 
+class LocationFeatureChange(ChangeBase):
+    """Populate the location_features dimension directly.
+
+    LLMs frequently emit this instead of (or alongside) location_state_change;
+    without it the 4th dimension would stay an empty shell after commit.
+    """
+
+    kind: Literal["location_feature"]
+    location_id: str
+    description: str = ""
+    environment: list[str] = Field(default_factory=list)
+
+
 class TimeAdvanceChange(ChangeBase):
     kind: Literal["time_advance"]
     chapter_num: int
@@ -237,6 +250,7 @@ Change = Annotated[
         ForeshadowActionChange,
         LocationStateChange,
         FactionStateChange,
+        LocationFeatureChange,
         TimeAdvanceChange,
         CharacterMoveChange,
         ItemTransferChange,
@@ -254,6 +268,7 @@ CHANGE_KINDS: tuple[str, ...] = (
     "foreshadow_action",
     "location_state_change",
     "faction_state_change",
+    "location_feature",
     "time_advance",
     "character_move",
     "item_transfer",
