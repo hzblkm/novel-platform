@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { BookBlueprint, BranchMode } from '@/api/prewriting'
 import {
   INITIAL_BOOKS,
   INITIAL_BYOK_CONFIG,
@@ -69,6 +70,7 @@ export interface EditorImperativeBridge {
 }
 
 let activeStreamHandle: WorkflowStreamHandle | null = null
+let pendingAutoConfirmOutline: string | null = null
 let editorBridge: EditorImperativeBridge | null = null
 let toastTimer: number | null = null
 let autosaveTimer: number | null = null
@@ -116,6 +118,11 @@ interface StudioToast {
 }
 
 interface StudioState {
+  // Workspace Navigation, Pre-Writing Hub & 3-Tier Outline Studio
+  activeWorkspaceView: 'studio' | 'prewriting'
+  isOutlineDrawerOpen: boolean
+  activeBranchMode: BranchMode
+
   // Multi-book Shelf & World Bible
   books: BookProject[]
   activeBookId: string
@@ -235,10 +242,29 @@ interface StudioState {
   triggerMockWorkflowFailure: () => void
   retryFailedWorkflow: () => void
 
+  // Pre-Writing Hub & 3-Tier Outline Studio Actions
+  setActiveWorkspaceView: (view: 'studio' | 'prewriting') => void
+  openOutlineDrawer: () => void
+  closeOutlineDrawer: () => void
+  setActiveBranchMode: (mode: BranchMode) => void
+  registerInstantiatedBook: (params: {
+    bookId: string
+    title: string
+    branchMode: BranchMode
+    blueprint?: BookBlueprint
+    openOutlineAfter?: boolean
+  }) => Promise<void>
+  injectBeatsToWaitConfirm: (
+    chapterNum: number,
+    renderedOutline: string,
+    options?: { startLiveWorkflow?: boolean; chapterTitle?: string }
+  ) => Promise<void>
+
   // Sidecar Actions
   adoptDeslopDiff: (diffId: string) => boolean
   dismissDeslopDiff: (diffId: string) => void
   dismissGateWarning: (warningId: string) => void
+  exemptGateWarningAsHardRule: (warningId: string) => void
   focusIssueInEditor: (paragraphIndex: number, issueId: string) => void
 }
 
@@ -317,6 +343,23 @@ export const useStudioStore = create<StudioState>((set, get) => {
         break
       }
       case 'wait_confirm': {
+        if (pendingAutoConfirmOutline !== null && activeStreamHandle) {
+          const confirmedOutline = pendingAutoConfirmOutline
+          pendingAutoConfirmOutline = null
+          editorBridge?.resetForStreaming()
+          set({
+            outlineText: confirmedOutline,
+            outlineWaitMessage: msg.data.message,
+            isOutlineConfirmed: true,
+            isStreamingDraft: true,
+            workflowStep: 'drafting',
+            workflowLabel: '已按大纲节拍确认细纲，正在流式撰写正文…',
+            workflowProgress: 55,
+            liveWordCount: 0,
+          })
+          activeStreamHandle.confirmOutline(confirmedOutline)
+          break
+        }
         set({
           workflowStep: 'wait_confirm',
           outlineWaitMessage: msg.data.message,
@@ -408,6 +451,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
   }
 
   return {
+    activeWorkspaceView: 'studio',
+    isOutlineDrawerOpen: false,
+    activeBranchMode: 'A_gold_first',
+
     books: IS_MOCK_MODE ? INITIAL_BOOKS : [],
     activeBookId: IS_MOCK_MODE ? initialPrimaryBook.id : '',
     worldBible: IS_MOCK_MODE ? initialPrimaryBook.worldBible : LIVE_EMPTY_WORLD_BIBLE,
@@ -1741,7 +1788,41 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
     confirmOutlineAndDraft: () => {
       const state = get()
-      if (!activeStreamHandle || state.workflowStep !== 'wait_confirm') return
+      if (state.workflowStep !== 'wait_confirm') return
+      if (!activeStreamHandle) {
+        // 来自三级大纲树直接注入的 wait_confirm：立即拉起工作流并自动确认已微调细纲
+        const editedOutline = state.outlineText.trim()
+        if (!editedOutline) return
+        const activeChapter =
+          findChapter(state.volumes, state.activeChapterId) ??
+          state.volumes[0]?.chapters[0]
+        if (!activeChapter) return
+
+        pendingAutoConfirmOutline = editedOutline
+        editorBridge?.resetForStreaming()
+        set({
+          isOutlineConfirmed: true,
+          isStreamingDraft: false,
+          workflowStep: 'context_retrieval',
+          workflowLabel: `正在以第 ${activeChapter.number} 章精细节拍启动正文生成…`,
+          workflowProgress: 20,
+          lastError: null,
+          workflowCheckpoint: null,
+          gateWarnings: [],
+          deslopDiffs: [],
+          activeIssueId: null,
+          liveWordCount: 0,
+        })
+        activeStreamHandle = startChapterGenerationStream({
+          bookId: state.activeBookId,
+          chapterId: activeChapter.id,
+          chapterNumber: activeChapter.number,
+          stylePreset: state.stylePreset,
+          instruction: state.instruction.trim() || editedOutline.slice(0, 260),
+          onEvent: handleWorkflowEvent,
+        })
+        return
+      }
       editorBridge?.resetForStreaming()
       set({
         isOutlineConfirmed: true,
@@ -1752,6 +1833,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     cancelGeneration: () => {
+      pendingAutoConfirmOutline = null
       if (activeStreamHandle) {
         activeStreamHandle.cancel()
         activeStreamHandle = null
@@ -1831,6 +1913,288 @@ export const useStudioStore = create<StudioState>((set, get) => {
       })
     },
 
+    setActiveWorkspaceView: (view) => set({ activeWorkspaceView: view }),
+    openOutlineDrawer: () => set({ isOutlineDrawerOpen: true }),
+    closeOutlineDrawer: () => set({ isOutlineDrawerOpen: false }),
+    setActiveBranchMode: (mode) => set({ activeBranchMode: mode }),
+
+    registerInstantiatedBook: async ({
+      bookId,
+      title,
+      branchMode,
+      blueprint,
+      openOutlineAfter,
+    }) => {
+      const state = get()
+      pendingAutoConfirmOutline = null
+      if (activeStreamHandle) {
+        activeStreamHandle.cancel()
+        activeStreamHandle = null
+      }
+
+      if (!IS_MOCK_MODE) {
+        try {
+          const bookRows = await listBooks()
+          const projects = bookRows.map(mapBookSummaryToProject)
+          const target = projects.find((b) => b.id === bookId)
+          window.localStorage.setItem(ACTIVE_BOOK_STORAGE_KEY, bookId)
+          window.localStorage.setItem(ACTIVE_CHAPTER_STORAGE_KEY, '1')
+          set({
+            books: projects,
+            activeBookId: bookId,
+            worldBible: target?.worldBible ?? {
+              ...LIVE_EMPTY_WORLD_BIBLE,
+              title,
+            },
+            stylePreset: target?.worldBible.defaultStylePreset ?? 'fierce_action',
+            activeBranchMode: branchMode,
+            activeWorkspaceView: 'studio',
+            isOutlineDrawerOpen: Boolean(openOutlineAfter ?? branchMode === 'B_outline_first'),
+            workflowStep: 'idle',
+            workflowLabel: '就绪 · 等待生成本章',
+            workflowProgress: 0,
+            isStreamingDraft: false,
+            lastError: null,
+            workflowCheckpoint: null,
+            outlineText: '',
+            outlineWaitMessage: '',
+            isOutlineConfirmed: false,
+            gateWarnings: [],
+            deslopDiffs: [],
+            activeIssueId: null,
+          })
+          await get().refreshActiveBook(bookId, 1)
+          get().showToast(
+            `已拍板建书《${title}》（${branchMode === 'A_gold_first' ? 'A · 黄金三章先行' : 'B · 三级大纲先行'}）`,
+            'success'
+          )
+        } catch (err) {
+          get().showToast(
+            `建书后刷新书架失败：${err instanceof Error ? err.message : '未知错误'}`,
+            'warning'
+          )
+        }
+        return
+      }
+
+      // Mock 模式下同步构造新作品加入书架并切入写作台
+      const syncedBooks = syncCurrentBookIntoShelf(state)
+      const firstVolId = `vol_${bookId.slice(0, 8)}_1`
+      const chapters: ChapterItem[] = [1, 2, 3].map((num) => ({
+        id: `ch_${bookId.slice(0, 8)}_${num}`,
+        workspace_id: WORKSPACE_META.workspace_id,
+        created_by: WORKSPACE_META.created_by,
+        version: 1,
+        volume_id: firstVolId,
+        number: num,
+        title: blueprint?.opening_three_chapters?.[num - 1]?.title || `第${num}章`,
+        status: num === 1 ? 'writing' : 'draft',
+        word_count: 0,
+        content: '',
+      }))
+      const hardConstraints: HardConstraintRule[] = (blueprint?.hard_constraints ?? []).map(
+        (c, idx) => ({
+          id: c.id || `hc_${bookId.slice(0, 6)}_${idx + 1}`,
+          category: c.category,
+          title: c.title,
+          rule: c.rule,
+          strictness: c.strictness,
+        })
+      )
+      const newBible: WorldBible = {
+        title,
+        genre: blueprint?.genre || '高概念长篇连载',
+        defaultStylePreset: blueprint?.default_style_preset || 'fierce_action',
+        targetWords: blueprint?.target_words || 1200000,
+        synopsis: blueprint?.golden_blurb || blueprint?.logline || '由立项策划台拍板生成的新书蓝图。',
+        hardConstraints,
+        updatedAt: '立项建书自动导入',
+      }
+      const newBook: BookProject = {
+        id: bookId,
+        workspace_id: WORKSPACE_META.workspace_id,
+        created_by: WORKSPACE_META.created_by,
+        version: 1,
+        worldBible: newBible,
+        volumes: [
+          {
+            id: firstVolId,
+            title: '第一卷 · 幽林斩枷',
+            order: 1,
+            chapters,
+          },
+        ],
+        activeChapterId: chapters[0].id,
+        factSnapshot: {
+          id: `snap_${chapters[0].id}`,
+          workspace_id: WORKSPACE_META.workspace_id,
+          created_by: WORKSPACE_META.created_by,
+          version: 1,
+          chapter_id: chapters[0].id,
+          chapter_number: 1,
+          is_dirty: false,
+          updated_at: '立项初始化',
+          dimensions: DEFAULT_15_DIMENSIONS.map((d) =>
+            d.key === 'world_rules_active' && hardConstraints.length > 0
+              ? { ...d, value: hardConstraints.map((h) => `${h.title}：${h.rule}`).join('；') }
+              : { ...d }
+          ),
+        },
+        openLoops: [],
+        loreDocuments: [
+          {
+            id: `lore_bp_${bookId.slice(0, 6)}`,
+            filename: `${title}_立项蓝图与节奏规范.md`,
+            format: 'md',
+            sizeBytes: 3840,
+            chunkCount: 18,
+            status: 'indexed',
+            preview: blueprint?.logline || newBible.synopsis.slice(0, 96),
+            uploadedAt: '建书自动入库',
+          },
+        ],
+      }
+
+      set({
+        books: [newBook, ...syncedBooks],
+        activeBookId: newBook.id,
+        worldBible: newBook.worldBible,
+        volumes: newBook.volumes,
+        activeChapterId: chapters[0].id,
+        factSnapshot: newBook.factSnapshot,
+        openLoops: [],
+        loreDocuments: newBook.loreDocuments,
+        stylePreset: newBible.defaultStylePreset,
+        activeBranchMode: branchMode,
+        activeWorkspaceView: 'studio',
+        isOutlineDrawerOpen: Boolean(openOutlineAfter ?? branchMode === 'B_outline_first'),
+        instruction: `严格遵循《${title}》立项蓝图与开篇节奏规范撰写第1章`,
+        workflowStep: 'idle',
+        workflowLabel: '就绪 · 等待生成本章',
+        workflowProgress: 0,
+        isStreamingDraft: false,
+        lastError: null,
+        workflowCheckpoint: null,
+        outlineText: '',
+        outlineWaitMessage: '',
+        isOutlineConfirmed: false,
+        gateWarnings: [],
+        deslopDiffs: [],
+        activeIssueId: null,
+        liveWordCount: 0,
+      })
+      editorBridge?.loadChapterContent('')
+      get().showToast(
+        `已拍板建书《${title}》，蓝图已向量入库并切换至${branchMode === 'A_gold_first' ? 'A · 黄金三章打样' : 'B · 三级大纲骨架'}`,
+        'success'
+      )
+    },
+
+    injectBeatsToWaitConfirm: async (chapterNum, renderedOutline, options) => {
+      const state = get()
+      pendingAutoConfirmOutline = null
+      if (activeStreamHandle) {
+        activeStreamHandle.cancel()
+        activeStreamHandle = null
+      }
+
+      let allChapters = state.volumes.flatMap((v) => v.chapters)
+      let targetChapter = allChapters.find((c) => c.number === chapterNum)
+
+      if (!targetChapter) {
+        if (IS_MOCK_MODE) {
+          const fallbackVolId = state.volumes[0]?.id ?? 'vol_main'
+          const newCh: ChapterItem = {
+            id: `ch_outline_${chapterNum}_${Date.now().toString(36)}`,
+            workspace_id: WORKSPACE_META.workspace_id,
+            created_by: WORKSPACE_META.created_by,
+            version: 1,
+            volume_id: fallbackVolId,
+            number: chapterNum,
+            title: options?.chapterTitle || `第${chapterNum}章`,
+            status: 'writing',
+            word_count: 0,
+            content: '',
+          }
+          set((s) => ({
+            volumes:
+              s.volumes.length > 0
+                ? s.volumes.map((v, idx) =>
+                    idx === 0
+                      ? {
+                          ...v,
+                          chapters: [...v.chapters, newCh].sort((a, b) => a.number - b.number),
+                        }
+                      : v
+                  )
+                : [{ id: fallbackVolId, title: '正文卷', order: 1, chapters: [newCh] }],
+          }))
+          targetChapter = newCh
+        } else if (state.activeBookId) {
+          try {
+            await createChapterApi(state.activeBookId, {
+              num: chapterNum,
+              title: options?.chapterTitle || `第${chapterNum}章`,
+              content: '',
+              status: 'writing',
+              is_published: false,
+            })
+            await get().refreshActiveBook(state.activeBookId, chapterNum)
+            allChapters = get().volumes.flatMap((v) => v.chapters)
+            targetChapter = allChapters.find((c) => c.number === chapterNum)
+          } catch {
+            // 章节可能已存在但尚未刷新
+            await get().refreshActiveBook(state.activeBookId, chapterNum)
+            allChapters = get().volumes.flatMap((v) => v.chapters)
+            targetChapter = allChapters.find((c) => c.number === chapterNum)
+          }
+        }
+      }
+
+      const finalChapter = targetChapter ?? get().volumes[0]?.chapters[0]
+      if (!finalChapter) {
+        get().showToast('当前作品尚无可用章节，请先创建章节', 'warning')
+        return
+      }
+
+      if (!IS_MOCK_MODE) {
+        window.localStorage.setItem(ACTIVE_CHAPTER_STORAGE_KEY, String(finalChapter.number))
+      }
+
+      set({
+        activeWorkspaceView: 'studio',
+        isOutlineDrawerOpen: false,
+        activeChapterId: finalChapter.id,
+        liveWordCount: finalChapter.word_count,
+        instruction: `严格按三级大纲第 ${chapterNum} 章结构化节拍撰写正文`,
+        outlineText: renderedOutline,
+        outlineWaitMessage: `已从三级大纲树注入第 ${chapterNum} 章结构化节拍，可在下方直接微调后点击「确认生成正文」。`,
+        workflowStep: 'wait_confirm',
+        workflowLabel: `第 ${chapterNum} 章精细节拍已就绪 · 等待人工确认`,
+        workflowProgress: 45,
+        isStreamingDraft: false,
+        isOutlineConfirmed: false,
+        lastError: null,
+        workflowCheckpoint: null,
+        gateWarnings: [],
+        deslopDiffs: [],
+        activeIssueId: null,
+      })
+      editorBridge?.loadChapterContent(finalChapter.content)
+
+      if (!IS_MOCK_MODE && options?.startLiveWorkflow) {
+        // LIVE 模式下也可直接启动后端工作流，自动读取 chapters.beats 进入 wait_confirm
+        get().startGenerateChapter()
+        get().showToast(`已切换至第 ${chapterNum} 章并触发工作流载入结构化节拍`, 'success')
+        return
+      }
+
+      get().showToast(
+        `已将第 ${chapterNum} 章精细节拍推入右侧确认卡（wait_confirm），微调后即可生成正文`,
+        'success'
+      )
+    },
+
     adoptDeslopDiff: (diffId) => {
       const state = get()
       const target = state.deslopDiffs.find((d) => d.id === diffId)
@@ -1869,6 +2233,53 @@ export const useStudioStore = create<StudioState>((set, get) => {
         ),
         activeIssueId: s.activeIssueId === warningId ? null : s.activeIssueId,
       })),
+
+    exemptGateWarningAsHardRule: (warningId) => {
+      const state = get()
+      const warning = state.gateWarnings.find((w) => w.id === warningId)
+      if (!warning) return
+
+      set((s) => ({
+        gateWarnings: s.gateWarnings.map((w) =>
+          w.id === warningId ? { ...w, status: 'dismissed' } : w
+        ),
+        activeIssueId: s.activeIssueId === warningId ? null : s.activeIssueId,
+      }))
+
+      const categoryMap: Record<string, HardConstraintRule['category']> = {
+        hard_constraint: '禁忌铁律',
+        state_continuity: '角色红线',
+        open_loops: '禁忌铁律',
+        semantic_consistency: '力量体系',
+      }
+      const ruleTitle = `刻意设定豁免：${warning.title}`
+      const ruleContent = `【刻意设定豁免】片段「${warning.excerpt || warning.title}」已由作者确认属于刻意设定（原告警：${warning.reason}），后续章节门禁应豁免此类误报。`
+
+      const existing = state.worldBible.hardConstraints
+      const isDuplicate = existing.some(
+        (item) => item.title === ruleTitle || item.rule === ruleContent
+      )
+      if (isDuplicate) {
+        get().showToast(`已豁免告警，对应规则「${ruleTitle}」已存在于世界观硬约束中`, 'success')
+        return
+      }
+
+      const newRule: HardConstraintRule = {
+        id: `hc_exempt_${Date.now().toString(36)}`,
+        category: categoryMap[warning.category] ?? '禁忌铁律',
+        title: ruleTitle,
+        rule: ruleContent,
+        strictness: 'hard',
+      }
+      get().saveWorldBible({
+        ...state.worldBible,
+        hardConstraints: [...existing, newRule],
+      })
+      get().showToast(
+        `已标记为刻意设定并沉淀至世界观硬约束（共 ${existing.length + 1} 条），免疫同类门禁误报`,
+        'success'
+      )
+    },
 
     focusIssueInEditor: (paragraphIndex, issueId) => {
       set({ activeIssueId: issueId })
