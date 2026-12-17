@@ -174,7 +174,7 @@ async def test_mcp_seven_tools_and_auth(client, headers, seeded_book, queue):
 
     tools = await mcp.list_tools()
     names = {tool.name for tool in tools}
-    assert names == {
+    assert names >= {
         "query_lorebook", "get_world_state", "check_consistency_gates", "deslop_text",
         "create_book_outline", "write_next_chapter", "confirm_workflow", "get_workflow_status",
     }

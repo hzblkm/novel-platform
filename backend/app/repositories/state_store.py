@@ -17,6 +17,9 @@ _ALLOWED_TABLES = {
     "lore_chunks",
     "workflows",
     "user_api_keys",
+    "planning_kits",
+    "book_volumes",
+    "planning_plugins",
 }
 
 

@@ -22,6 +22,9 @@ USER_ID = str(uuid.UUID(int=2))
 BOOK_ID = str(uuid.UUID(int=3))
 
 TABLES = [
+    "planning_kits",
+    "book_volumes",
+    "planning_plugins",
     "workflows",
     "lore_chunks",
     "fact_snapshots",
@@ -49,12 +52,16 @@ async def prepare_test_database():
     schema = (Path(__file__).resolve().parents[3] / "contracts" / "schema.sql").read_text(
         encoding="utf-8"
     )
+    v15_migration = (
+        Path(__file__).resolve().parents[2] / "migrations" / "v15_prewriting_outline.sql"
+    ).read_text(encoding="utf-8")
     conn = await asyncpg.connect(
         "postgresql://novel:novel_dev_pass@localhost:5432/novel_test"
     )
     try:
         await conn.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
         await conn.execute(schema)
+        await conn.execute(v15_migration)
     finally:
         await conn.close()
     yield

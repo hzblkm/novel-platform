@@ -18,6 +18,7 @@ except ImportError:  # mcp 1.x
 
 from app.core.config import get_settings
 from app.core.deps import get_job_queue, get_store
+from app.mcp.tools_outline import register_outline_tools
 from app.modules.ledger.service import world_state
 from app.modules.pipeline.deslop import scan_deslop
 from app.modules.pipeline.gates import run_local_gates
@@ -26,6 +27,7 @@ from app.modules.rag.service import search
 from app.workflows.state_machine import create_workflow, load_workflow, resume
 
 mcp = MCPServer("novel-platform")
+register_outline_tools(mcp)
 
 DEV_WORKSPACE_ID = "00000000-0000-0000-0000-000000000001"
 DEV_USER_ID = "00000000-0000-0000-0000-000000000001"
