@@ -370,8 +370,62 @@ STREAM_FLUSH_INTERVAL = 0.25
 CHANGES_MARKER = "---CHANGES---"
 
 
+def _render_beats_outline(
+    title: str, beats: list[dict[str, Any]], chapter_num: int | None = None
+) -> str:
+    header_title = title.strip() or (f"第{chapter_num}章" if chapter_num else "本章")
+    total_budget = sum(
+        int(b.get("word_budget") or 0) for b in beats if isinstance(b, dict)
+    )
+    lines: list[str] = [
+        f"【预设精细章纲 · {header_title}】"
+        + (f"（建议正文字数预算：约 {total_budget} 字，共 {len(beats)} 步节拍）" if total_budget else f"（共 {len(beats)} 步节拍）")
+    ]
+    for idx, beat in enumerate(beats, start=1):
+        if not isinstance(beat, dict):
+            continue
+        b_idx = int(beat.get("beat_index") or idx)
+        b_type = str(beat.get("beat_type") or "beat")
+        b_title = str(beat.get("title") or f"节拍 {b_idx}")
+        b_budget = int(beat.get("word_budget") or 450)
+        b_summary = str(beat.get("summary") or "").strip()
+        b_detail = str(beat.get("detail") or "").strip()
+        lines.append(f"\n### 节拍 {b_idx} [{b_type}] {b_title}（预算约 {b_budget} 字）")
+        if b_summary:
+            lines.append(f"- 节拍要点：{b_summary}")
+        if b_detail:
+            lines.append(f"- 细纲展开：{b_detail}")
+    return "\n".join(lines).strip()
+
+
 @registry.register("outline_gen")
 async def outline_gen_node(ctx: PipelineContext) -> None:
+    if ctx.workflow.get("kind", "write_next_chapter") != "create_book_outline":
+        chapter_row = await ctx.store.fetch_one(
+            "SELECT title, to_jsonb(chapters)->'beats' AS beats, "
+            "COALESCE((to_jsonb(chapters)->>'outline_word_count')::int, 0) AS outline_word_count "
+            "FROM chapters WHERE workspace_id = :ws AND book_id = :book AND num = :num",
+            {"ws": ctx.workspace_id, "book": ctx.book_id, "num": ctx.chapter_num},
+        )
+        raw_beats = chapter_row.get("beats") if chapter_row is not None else None
+        if isinstance(raw_beats, str):
+            try:
+                raw_beats = json.loads(raw_beats)
+            except json.JSONDecodeError:
+                raw_beats = None
+        if isinstance(raw_beats, list) and len(raw_beats) > 0:
+            rendered = _render_beats_outline(
+                str((chapter_row or {}).get("title") or f"第{ctx.chapter_num}章"),
+                raw_beats,
+                chapter_num=ctx.chapter_num,
+            )
+            await ctx.emit_now("outline_delta", {"workflow_id": ctx.workflow_id, "delta": rendered})
+            ctx.artifacts["outline"] = rendered
+            ctx.artifacts["beats_injected"] = True
+            ctx.artifacts["chapter_beats"] = raw_beats
+            ctx.suspend = not bool(ctx.artifacts.get("auto_confirm"))
+            return
+
     llm = get_chapter_llm()
     chunks: list[str] = []
     pending = ""
