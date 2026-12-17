@@ -279,8 +279,10 @@ export interface OutlineVolumeL2 {
 export interface ChapterBeat {
   beat_id: string
   order: number
+  beat_type?: string
   title: string
   summary: string
+  detail?: string
   word_budget: number
   emotional_turn?: string
   hook_note?: string
@@ -418,13 +420,25 @@ function asRecord(v: unknown): Record<string, unknown> {
 
 function asStringArray(v: unknown): string[] {
   if (!Array.isArray(v)) return []
-  return v.map((item) => (typeof item === 'string' ? item : String(item ?? ''))).filter(Boolean)
+  return v
+    .map((item) => {
+      if (typeof item === 'string') return item
+      if (item && typeof item === 'object') {
+        const obj = item as Record<string, unknown>
+        const code = obj.code ? `[${String(obj.code)}] ` : ''
+        const label = String(obj.title ?? obj.description ?? obj.name ?? obj.label ?? '')
+        if (label) return `${code}${label}`
+        return JSON.stringify(obj)
+      }
+      return String(item ?? '')
+    })
+    .filter(Boolean)
 }
 
 function normalizeMarketInsights(raw: unknown): MarketInsights {
   const obj = asRecord(raw)
   const rawTracks = (obj.hot_tracks ?? obj.hot_tracks_and_tags ?? obj.tracks ?? []) as unknown[]
-  const hot_tracks: HotTrackInsight[] = Array.isArray(rawTracks)
+  let hot_tracks: HotTrackInsight[] = Array.isArray(rawTracks)
     ? rawTracks.map((item, idx) => {
         if (typeof item === 'string') {
           return { track: item, heat_level: '高热', tag_combinations: [item], rationale: '榜单高频出现' }
@@ -439,8 +453,30 @@ function normalizeMarketInsights(raw: unknown): MarketInsights {
       })
     : []
 
+  const trackAndTags = asRecord(obj.track_and_tags)
+  if (hot_tracks.length === 0 && Object.keys(trackAndTags).length > 0) {
+    const rising = Array.isArray(trackAndTags.rising_tags)
+      ? (trackAndTags.rising_tags as Array<Record<string, unknown>>).map((t) => String(t.tag ?? '')).filter(Boolean)
+      : []
+    const combos = asStringArray(trackAndTags.micro_innovation_combos)
+    hot_tracks = [
+      {
+        track: String(trackAndTags.primary_track ?? '高热主赛道'),
+        heat_level: `${Number(trackAndTags.sample_size ?? 10)} 本样本高热`,
+        tag_combinations: rising.length > 0 ? rising : combos,
+        rationale: combos.join('；') || '榜单高频标签聚集，具备微创新切入空间',
+      },
+      ...combos.slice(0, 2).map((combo, idx) => ({
+        track: `微创新组合 ${idx + 1}`,
+        heat_level: '上升趋势',
+        tag_combinations: combo.split('+').map((s) => s.trim()).filter(Boolean),
+        rationale: combo,
+      })),
+    ]
+  }
+
   const rawFormulas = (obj.title_formulas ?? obj.title_and_blurb_formulas ?? obj.formulas ?? []) as unknown[]
-  const title_formulas: TitleBlurbFormula[] = Array.isArray(rawFormulas)
+  let title_formulas: TitleBlurbFormula[] = Array.isArray(rawFormulas)
     ? rawFormulas.map((item, idx) => {
         if (typeof item === 'string') {
           return { formula_name: `公式 ${idx + 1}`, pattern: item, example: '', conversion_tip: '' }
@@ -455,8 +491,29 @@ function normalizeMarketInsights(raw: unknown): MarketInsights {
       })
     : []
 
+  const tsf = asRecord(obj.title_synopsis_formulas)
+  if (title_formulas.length === 0 && Object.keys(tsf).length > 0) {
+    const patterns = asStringArray(tsf.title_patterns)
+    const hookLines = asStringArray(tsf.synopsis_three_line_hook)
+    const examples = asStringArray(tsf.top_examples)
+    title_formulas = [
+      {
+        formula_name: '头部书名转化结构',
+        pattern: String(tsf.title_formula ?? ''),
+        example: examples[0] ?? patterns[0] ?? '',
+        conversion_tip: patterns.slice(0, 2).join('；'),
+      },
+      {
+        formula_name: '简介前三行留存套路',
+        pattern: hookLines.join(' → '),
+        example: examples[1] ?? '',
+        conversion_tip: '前三行完成身份危机 + 金手指外挂 + 反转期待',
+      },
+    ]
+  }
+
   const rawPains = (obj.reader_pain_points ?? obj.reader_pain_points_and_pitfalls ?? obj.pain_points ?? []) as unknown[]
-  const reader_pain_points: ReaderPainPoint[] = Array.isArray(rawPains)
+  let reader_pain_points: ReaderPainPoint[] = Array.isArray(rawPains)
     ? rawPains.map((item) => {
         if (typeof item === 'string') {
           return { pain_point: item, emotional_payoff: '强情绪兑现', avoid_trap: '避免前十章注水' }
@@ -470,25 +527,50 @@ function normalizeMarketInsights(raw: unknown): MarketInsights {
       })
     : []
 
-  const rawConcepts = (obj.candidate_concepts ?? obj.concepts ?? obj.proposals ?? []) as unknown[]
+  const rppObj = asRecord(obj.reader_pain_points)
+  if (reader_pain_points.length === 0 && Object.keys(rppObj).length > 0) {
+    const emo = asStringArray(rppObj.emotional_pain_points)
+    const hits = asStringArray(rppObj.opening_three_chapter_must_hits)
+    const traps = asStringArray(rppObj.poison_points_to_avoid)
+    const maxLen = Math.max(emo.length, hits.length, traps.length)
+    reader_pain_points = Array.from({ length: maxLen }, (_, idx) => ({
+      pain_point: emo[idx] ?? '读者开篇期待强节奏代入',
+      emotional_payoff: hits[idx] ?? '前 3 章快速兑现爽点与收益闭环',
+      avoid_trap: traps[idx] ?? '严禁开篇长篇设定灌水或无脑圣母',
+    }))
+  }
+
+  const rawConcepts = (
+    obj.candidate_concepts ??
+    obj.candidate_sparks ??
+    obj.concepts ??
+    obj.proposals ??
+    []
+  ) as unknown[]
   const candidate_concepts: CandidateConcept[] = Array.isArray(rawConcepts)
     ? rawConcepts.map((item, idx) => {
         const r = asRecord(item)
         return {
           id: String(r.id ?? `concept_${idx + 1}`),
           title: String(r.title ?? `备选脑洞 ${idx + 1}`),
-          genre: String(r.genre ?? '都市脑洞 / 玄幻高武'),
-          tags: asStringArray(r.tags),
-          logline: String(r.logline ?? r.pitch ?? r.summary ?? ''),
+          genre: String(r.genre ?? trackAndTags.primary_track ?? '都市脑洞 / 玄幻高武'),
+          tags: asStringArray(r.tags ?? r.suggested_tags),
+          logline: String(r.logline ?? r.core_spark ?? r.pitch ?? r.summary ?? ''),
           golden_finger: String(r.golden_finger ?? r.cheat ?? r.hook_mechanic ?? ''),
-          opening_hook: String(r.opening_hook ?? r.hook ?? ''),
+          opening_hook: String(r.opening_hook ?? r.opening_three_chapters ?? r.hook ?? ''),
           target_readers: r.target_readers ? String(r.target_readers) : undefined,
         }
       })
     : []
 
   return {
-    summary: String(obj.summary ?? obj.overview ?? '已完成榜单赛道结构、书名转化公式与读者情绪爽点拆解。'),
+    summary: String(
+      obj.summary ??
+        obj.overview ??
+        (trackAndTags.primary_track
+          ? `已完成「${String(trackAndTags.source_platform ?? '')} · ${String(trackAndTags.board_name ?? '')}」${String(trackAndTags.primary_track)}赛道扫榜分析，提炼爆款书名/简介公式与 3 组备选脑洞。`
+          : '已完成榜单赛道结构、书名转化公式与读者情绪爽点拆解。')
+    ),
     hot_tracks,
     title_formulas,
     reader_pain_points,
@@ -499,7 +581,24 @@ function normalizeMarketInsights(raw: unknown): MarketInsights {
 function normalizeBlueprint(raw: unknown): BookBlueprint {
   const r = asRecord(raw)
   const prot = asRecord(r.protagonist)
+  const gfObj = asRecord(r.golden_finger)
+  const gfText =
+    Object.keys(gfObj).length > 0
+      ? `${String(gfObj.name ?? '金手指')}：${String(gfObj.mechanism ?? '')}${gfObj.cost_or_limit ? `（代价：${String(gfObj.cost_or_limit)}）` : ''}`
+      : String(prot.golden_finger ?? r.golden_finger ?? '万界契约回溯盘')
+
   const rawConstraints = Array.isArray(r.hard_constraints) ? r.hard_constraints : []
+  const catAlias: Record<string, BlueprintHardConstraint['category']> = {
+    力量体系: '力量体系',
+    power_system: '力量体系',
+    地理时空: '地理时空',
+    geography: '地理时空',
+    角色红线: '角色红线',
+    character: '角色红线',
+    禁忌铁律: '禁忌铁律',
+    pacing: '禁忌铁律',
+    world_rule: '禁忌铁律',
+  }
   const hard_constraints: BlueprintHardConstraint[] = rawConstraints.map((c, idx) => {
     if (typeof c === 'string') {
       return {
@@ -512,10 +611,7 @@ function normalizeBlueprint(raw: unknown): BookBlueprint {
     }
     const co = asRecord(c)
     const rawCat = String(co.category ?? '禁忌铁律')
-    const validCat: BlueprintHardConstraint['category'] =
-      rawCat === '力量体系' || rawCat === '地理时空' || rawCat === '禁忌铁律' || rawCat === '角色红线'
-        ? rawCat
-        : '禁忌铁律'
+    const validCat: BlueprintHardConstraint['category'] = catAlias[rawCat] ?? '禁忌铁律'
     return {
       id: String(co.id ?? `hc_${idx + 1}`),
       category: validCat,
@@ -525,7 +621,7 @@ function normalizeBlueprint(raw: unknown): BookBlueprint {
     }
   })
 
-  const rawProfile = asRecord(r.custom_style_profile ?? r.style_fingerprint)
+  const rawProfile = asRecord(r.custom_style_profile ?? r.style_profile ?? r.style_fingerprint)
   const custom_style_profile: StyleFingerprintProfile | undefined =
     Object.keys(rawProfile).length > 0
       ? {
@@ -536,10 +632,12 @@ function normalizeBlueprint(raw: unknown): BookBlueprint {
           pacing_curve: rawProfile.pacing_curve ? String(rawProfile.pacing_curve) : undefined,
           hook_density: rawProfile.hook_density ? String(rawProfile.hook_density) : undefined,
           forbidden_cliches: asStringArray(rawProfile.forbidden_cliches),
-          signature_techniques: asStringArray(rawProfile.signature_techniques),
+          signature_techniques: asStringArray(rawProfile.signature_techniques ?? rawProfile.tone_keywords),
         }
       : undefined
 
+  const personaTags = asStringArray(prot.persona_tags)
+  const sellingPoints = asStringArray(r.core_selling_points ?? r.selling_points)
   return {
     title: String(r.title ?? '未命名立项蓝图'),
     alt_titles: asStringArray(r.alt_titles),
@@ -552,20 +650,27 @@ function normalizeBlueprint(raw: unknown): BookBlueprint {
         : 'fierce_action',
     target_words: Number(r.target_words ?? 1200000),
     golden_blurb: String(r.golden_blurb ?? r.synopsis ?? r.blurb ?? ''),
-    logline: String(r.logline ?? r.one_sentence_pitch ?? ''),
-    core_selling_points: asStringArray(r.core_selling_points ?? r.selling_points),
+    logline: String(r.logline ?? r.one_sentence_pitch ?? r.opening_hook ?? ''),
+    core_selling_points:
+      sellingPoints.length > 0
+        ? sellingPoints
+        : [
+            `核心金手指：${gfText}`,
+            ...(r.opening_hook ? [`开篇钩子：${String(r.opening_hook)}`] : []),
+          ],
     protagonist: {
       name: String(prot.name ?? '陈烬'),
-      identity: String(prot.identity ?? '底层边陲守夜人'),
-      personality: String(prot.personality ?? '冷静果决、记仇护短'),
-      golden_finger: String(prot.golden_finger ?? r.golden_finger ?? '万界契约回溯盘'),
+      identity: String(prot.identity ?? prot.archetype ?? prot.initial_situation ?? '底层边陲守夜人'),
+      personality: String(prot.personality ?? (personaTags.join('、') || '冷静果决、记仇护短')),
+      golden_finger: gfText,
       core_motivation: String(prot.core_motivation ?? '查清灭门真相并登临绝顶'),
     },
-    world_setting: String(r.world_setting ?? r.world_view ?? ''),
+    world_setting: String(r.world_setting ?? r.world_view ?? r.synopsis ?? ''),
     hard_constraints,
-    opening_and_pacing_spec_md: r.opening_and_pacing_spec_md
-      ? String(r.opening_and_pacing_spec_md)
-      : undefined,
+    opening_and_pacing_spec_md:
+      r.opening_and_pacing_spec_md || r.deconstruction_norm_markdown
+        ? String(r.opening_and_pacing_spec_md ?? r.deconstruction_norm_markdown)
+        : undefined,
     custom_style_profile,
     opening_three_chapters: Array.isArray(r.opening_three_chapters)
       ? (r.opening_three_chapters as Array<Record<string, unknown>>).map((c, idx) => ({
@@ -583,9 +688,11 @@ function normalizeOutlineTree(raw: unknown, fallbackBookId: string): OutlineTree
   const rawOutline = r.book_outline
   let book_outline: BookOutlineL1
   if (typeof rawOutline === 'string') {
+    const sections = rawOutline.split(/\n(?=##\s)/)
+    const powerPart = sections.find((s) => s.includes('战力') || s.includes('金手指')) ?? ''
     book_outline = {
       mainline_md: rawOutline,
-      power_system_md: '',
+      power_system_md: powerPart || rawOutline,
     }
   } else {
     const o = asRecord(rawOutline)
@@ -602,6 +709,14 @@ function normalizeOutlineTree(raw: unknown, fallbackBookId: string): OutlineTree
   }
 
   const rawCharTree = r.character_tree
+  const normalizeRole = (rawRole: unknown): CharacterTreeNode['role'] => {
+    const s = String(rawRole ?? '').toLowerCase()
+    if (s.includes('protag') || s.includes('主角')) return 'protagonist'
+    if (s.includes('boss') || s.includes('终极')) return 'final_boss'
+    if (s.includes('antag') || s.includes('反派')) return 'stage_antagonist'
+    if (s.includes('mentor') || s.includes('师') || s.includes('引路')) return 'mentor'
+    return 'ally'
+  }
   let character_tree: CharacterTreeData
   if (Array.isArray(rawCharTree)) {
     character_tree = {
@@ -610,11 +725,11 @@ function normalizeOutlineTree(raw: unknown, fallbackBookId: string): OutlineTree
         return {
           id: String(c.id ?? `char_${idx + 1}`),
           name: String(c.name ?? `角色 ${idx + 1}`),
-          role: (c.role as CharacterTreeNode['role']) ?? 'ally',
+          role: normalizeRole(c.role),
           role_label: String(c.role_label ?? c.role ?? '核心角色'),
-          identity: String(c.identity ?? ''),
-          core_desire: String(c.core_desire ?? c.goal ?? ''),
-          secret_or_flaw: String(c.secret_or_flaw ?? c.flaw ?? ''),
+          identity: String(c.identity ?? c.faction ?? ''),
+          core_desire: String(c.core_desire ?? c.goal ?? c.power_tier ?? ''),
+          secret_or_flaw: String(c.secret_or_flaw ?? c.flaw ?? asStringArray(c.traits).join('、')),
           arc_summary: String(c.arc_summary ?? c.arc ?? ''),
         }
       }),
@@ -636,11 +751,11 @@ function normalizeOutlineTree(raw: unknown, fallbackBookId: string): OutlineTree
         return {
           id: String(c.id ?? `char_${idx + 1}`),
           name: String(c.name ?? `角色 ${idx + 1}`),
-          role: (c.role as CharacterTreeNode['role']) ?? 'ally',
-          role_label: String(c.role_label ?? c.tier ?? '核心角色'),
-          identity: String(c.identity ?? ''),
-          core_desire: String(c.core_desire ?? c.motivation ?? ''),
-          secret_or_flaw: String(c.secret_or_flaw ?? c.secret ?? ''),
+          role: normalizeRole(c.role),
+          role_label: String(c.role_label ?? c.tier ?? c.role ?? '核心角色'),
+          identity: String(c.identity ?? c.faction ?? ''),
+          core_desire: String(c.core_desire ?? c.motivation ?? c.power_tier ?? ''),
+          secret_or_flaw: String(c.secret_or_flaw ?? c.secret ?? asStringArray(c.traits).join('、')),
           arc_summary: String(c.arc_summary ?? c.arc ?? ''),
         }
       }),
@@ -681,26 +796,31 @@ function normalizeOutlineTree(raw: unknown, fallbackBookId: string): OutlineTree
       const b = asRecord(bItem)
       return {
         beat_id: String(b.beat_id ?? b.id ?? `beat_${idx + 1}_${bIdx + 1}`),
-        order: Number(b.order ?? bIdx + 1),
+        order: Number(b.order ?? b.beat_index ?? bIdx + 1),
+        beat_type: b.beat_type ? String(b.beat_type) : undefined,
         title: String(b.title ?? b.label ?? `节拍 ${bIdx + 1}`),
-        summary: String(b.summary ?? b.description ?? b.content ?? ''),
+        summary: String(b.summary ?? b.detail ?? b.description ?? b.content ?? ''),
+        detail: b.detail ? String(b.detail) : undefined,
         word_budget: Number(b.word_budget ?? b.target_words ?? 600),
-        emotional_turn: b.emotional_turn ? String(b.emotional_turn) : undefined,
+        emotional_turn: b.emotional_turn ? String(b.emotional_turn) : (b.beat_type ? String(b.beat_type) : undefined),
         hook_note: b.hook_note ? String(b.hook_note) : undefined,
       }
     })
+    const chNum = Number(ch.chapter_num ?? ch.num ?? idx + 1)
+    const matchedVol = volumes.find((v) => chNum >= v.chapter_start && chNum <= v.chapter_end)
     const rawStatus = String(ch.status ?? 'planned')
     const status: OutlineChapterL3['status'] =
       rawStatus === 'published' || rawStatus === 'draft' || rawStatus === 'writing'
         ? rawStatus
         : 'planned'
+    const fallbackSummary = beats.map((b) => b.summary).filter(Boolean).slice(0, 2).join('；')
     return {
-      chapter_num: Number(ch.chapter_num ?? ch.num ?? idx + 1),
-      volume_num: Number(ch.volume_num ?? 1),
-      title: String(ch.title ?? `第${Number(ch.chapter_num ?? ch.num ?? idx + 1)}章`),
+      chapter_num: chNum,
+      volume_num: Number(ch.volume_num ?? matchedVol?.volume_num ?? 1),
+      title: String(ch.title ?? `第${chNum}章`),
       status,
       is_published: Boolean(ch.is_published ?? status === 'published'),
-      chapter_summary: String(ch.chapter_summary ?? ch.outline_summary ?? ch.summary ?? ''),
+      chapter_summary: String(ch.chapter_summary ?? ch.outline_summary ?? ch.summary ?? fallbackSummary),
       word_count: ch.word_count != null ? Number(ch.word_count) : undefined,
       beats,
     }
@@ -1554,17 +1674,67 @@ export async function ingestMarketRadar(
     }
   }
 
+  const liveItems = (req.items ?? []).map((item, idx) => ({
+    rank: Number(item.rank ?? idx + 1),
+    title: item.title,
+    tags: item.tags ?? (item.genre ? [item.genre] : []),
+    heat_metric:
+      (item as unknown as Record<string, unknown>).heat_metric ?? {
+        label: '在读',
+        value:
+          typeof item.heat_score === 'number'
+            ? item.heat_score
+            : parseInt(String(item.heat_score ?? '80000').replace(/[^\d]/g, ''), 10) || 80000,
+      },
+    word_count:
+      typeof item.word_count === 'number'
+        ? item.word_count
+        : parseInt(String(item.word_count ?? '300000').replace(/[^\d]/g, ''), 10) || 300000,
+    summary: String((item as unknown as Record<string, unknown>).summary ?? item.blurb ?? ''),
+    extra: {
+      author: item.author ?? '',
+      genre: item.genre ?? '',
+      status: item.status ?? '',
+      hook: item.hook ?? '',
+    },
+  }))
+  const livePayload = {
+    source_platform: req.source_platform || 'fanqie_male',
+    board_name: req.board_name || '男频新书榜',
+    captured_at: req.captured_at || '',
+    ingest_plugin: req.ingest_plugin || 'standard_json',
+    items: liveItems,
+    raw_text: req.raw_text,
+    csv_text: req.csv_text,
+    image_base64: req.image_base64,
+    screenshot_note: req.screenshot_note,
+  }
+
   const raw = await prewritingFetch<Record<string, unknown>>('/api/v1/prewriting/ingest', {
     method: 'POST',
-    body: JSON.stringify(req),
+    body: JSON.stringify(livePayload),
   })
+  const normalizedItems = Array.isArray(raw.normalized_items)
+    ? (raw.normalized_items as Array<Record<string, unknown>>).map((it, idx) => {
+        const hm = asRecord(it.heat_metric)
+        const ex = asRecord(it.extra)
+        return {
+          rank: Number(it.rank ?? idx + 1),
+          title: String(it.title ?? ''),
+          author: ex.author ? String(ex.author) : undefined,
+          genre: ex.genre ? String(ex.genre) : asStringArray(it.tags)[0],
+          tags: asStringArray(it.tags),
+          word_count: typeof it.word_count === 'number' ? it.word_count : undefined,
+          heat_score: hm.value != null ? `${hm.value} ${String(hm.label ?? '在读')}` : undefined,
+          blurb: String(it.summary ?? it.blurb ?? ''),
+        } as MarketRankItem
+      })
+    : []
   return {
     kit_id: String(raw.kit_id ?? ''),
     source_platform: String(raw.source_platform ?? req.source_platform ?? '未知平台'),
     board_name: String(raw.board_name ?? req.board_name ?? '榜单'),
-    normalized_items: Array.isArray(raw.normalized_items)
-      ? (raw.normalized_items as MarketRankItem[])
-      : [],
+    normalized_items: normalizedItems,
     market_insights: normalizeMarketInsights(raw.market_insights),
   }
 }
@@ -1578,16 +1748,27 @@ export async function listPrewritingKits(): Promise<PrewritingKitSummary[]> {
   const rows = Array.isArray(raw) ? raw : Array.isArray(asRecord(raw).items) ? (asRecord(raw).items as unknown[]) : []
   return rows.map((item, idx) => {
     const r = asRecord(item)
+    const bp = asRecord(r.blueprint_data ?? r.blueprint)
+    const mi = asRecord(r.market_insights)
+    const track = asRecord(mi.track_and_tags)
+    const risingTags = Array.isArray(track.rising_tags)
+      ? (track.rising_tags as Array<Record<string, unknown>>).map((t) => String(t.tag ?? '')).filter(Boolean)
+      : []
+    const rawItems = Array.isArray(r.normalized_items)
+      ? r.normalized_items
+      : Array.isArray(mi.normalized_items)
+        ? mi.normalized_items
+        : []
     return {
       kit_id: String(r.kit_id ?? r.id ?? `kit_${idx + 1}`),
-      title: String(r.title ?? r.board_name ?? `立项档案 #${idx + 1}`),
-      source_platform: String(r.source_platform ?? '工作区'),
-      board_name: String(r.board_name ?? '选题灵感'),
-      mode: (r.mode as PrewritingKitSummary['mode']) ?? 'market_radar',
+      title: String(bp.title ?? r.title ?? track.board_name ?? r.board_name ?? `立项档案 #${idx + 1}`),
+      source_platform: String(r.source_platform ?? track.source_platform ?? r.source_mode ?? '工作区'),
+      board_name: String(r.board_name ?? track.board_name ?? r.source_mode ?? '选题灵感'),
+      mode: (r.mode ?? r.source_mode ?? 'market_radar') as PrewritingKitSummary['mode'],
       captured_at: String(r.captured_at ?? r.created_at ?? '').slice(0, 16).replace('T', ' ') || '最近',
-      items_count: Number(r.items_count ?? (Array.isArray(r.normalized_items) ? r.normalized_items.length : 0)),
-      has_blueprint: Boolean(r.has_blueprint ?? r.blueprint),
-      tags: asStringArray(r.tags),
+      items_count: Number(r.items_count ?? track.sample_size ?? rawItems.length ?? 0),
+      has_blueprint: Boolean(r.has_blueprint ?? (Object.keys(bp).length > 0 && bp.title)),
+      tags: asStringArray(r.tags).length > 0 ? asStringArray(r.tags) : asStringArray(bp.tags).length > 0 ? asStringArray(bp.tags) : risingTags,
     }
   })
 }
@@ -1601,22 +1782,43 @@ export async function getPrewritingKit(kitId: string): Promise<PrewritingKitDeta
   const raw = await prewritingFetch<Record<string, unknown>>(
     `/api/v1/prewriting/kits/${encodeURIComponent(kitId)}`
   )
+  const bpRaw = asRecord(raw.blueprint_data ?? raw.blueprint)
+  const mi = asRecord(raw.market_insights)
+  const track = asRecord(mi.track_and_tags)
+  const notes = asRecord(raw.deconstruction_notes)
+  const style = asRecord(raw.extracted_style)
+  const hasBlueprint = Boolean(Object.keys(bpRaw).length > 0 && bpRaw.title)
+  const normalizedBlueprint = hasBlueprint ? normalizeBlueprint(bpRaw) : null
+  const extra: BlueprintGenerateExtra | null =
+    Object.keys(notes).length > 0 || Object.keys(style).length > 0 || normalizedBlueprint
+      ? {
+          opening_and_pacing_spec_md:
+            (notes.norm_markdown ? String(notes.norm_markdown) : undefined) ??
+            normalizedBlueprint?.opening_and_pacing_spec_md,
+          style_fingerprint:
+            Object.keys(style).length > 0
+              ? (style as unknown as StyleFingerprintProfile)
+              : normalizedBlueprint?.custom_style_profile,
+        }
+      : null
   return {
     kit_id: String(raw.kit_id ?? raw.id ?? kitId),
-    title: String(raw.title ?? raw.board_name ?? '立项档案'),
-    source_platform: String(raw.source_platform ?? '工作区'),
-    board_name: String(raw.board_name ?? '选题灵感'),
-    mode: (raw.mode as PrewritingKitDetail['mode']) ?? 'market_radar',
+    title: String(bpRaw.title ?? raw.title ?? track.board_name ?? raw.board_name ?? '立项档案'),
+    source_platform: String(raw.source_platform ?? track.source_platform ?? raw.source_mode ?? '工作区'),
+    board_name: String(raw.board_name ?? track.board_name ?? raw.source_mode ?? '选题灵感'),
+    mode: (raw.mode ?? raw.source_mode ?? 'market_radar') as PrewritingKitDetail['mode'],
     captured_at: String(raw.captured_at ?? raw.created_at ?? '').slice(0, 16).replace('T', ' '),
-    items_count: Array.isArray(raw.normalized_items) ? raw.normalized_items.length : Number(raw.items_count ?? 0),
-    has_blueprint: Boolean(raw.blueprint),
-    tags: asStringArray(raw.tags),
+    items_count: Array.isArray(raw.normalized_items)
+      ? raw.normalized_items.length
+      : Number(raw.items_count ?? track.sample_size ?? 0),
+    has_blueprint: hasBlueprint,
+    tags: asStringArray(bpRaw.tags ?? raw.tags),
     normalized_items: Array.isArray(raw.normalized_items)
       ? (raw.normalized_items as MarketRankItem[])
       : [],
-    market_insights: raw.market_insights ? normalizeMarketInsights(raw.market_insights) : null,
-    blueprint: raw.blueprint ? normalizeBlueprint(raw.blueprint) : null,
-    extra: raw.extra ? (raw.extra as BlueprintGenerateExtra) : null,
+    market_insights: Object.keys(mi).length > 0 ? normalizeMarketInsights(mi) : null,
+    blueprint: normalizedBlueprint,
+    extra,
   }
 }
 
@@ -1629,19 +1831,22 @@ export async function listPrewritingPlugins(): Promise<PrewritingPlugin[]> {
   const rows = Array.isArray(raw) ? raw : Array.isArray(asRecord(raw).items) ? (asRecord(raw).items as unknown[]) : []
   return rows.map((item, idx) => {
     const r = asRecord(item)
-    const rawType = String(r.plugin_type ?? 'builtin_skill')
+    const manifest = asRecord(r.manifest)
+    const ep = asRecord(r.endpoint_config)
+    const rawType = String(r.execution_type ?? r.plugin_type ?? 'builtin_skill')
     const plugin_type: PrewritingPlugin['plugin_type'] =
       rawType === 'webhook' || rawType === 'mcp_tool' ? rawType : 'builtin_skill'
+    const pluginKey = String(r.plugin_id ?? r.plugin_key ?? r.key ?? `plugin_${idx + 1}`)
     return {
-      id: String(r.id ?? r.plugin_id ?? `plugin_${idx + 1}`),
-      plugin_key: String(r.plugin_key ?? r.key ?? `plugin_${idx + 1}`),
-      name: String(r.name ?? r.plugin_key ?? `插件 #${idx + 1}`),
+      id: pluginKey,
+      plugin_key: pluginKey,
+      name: String(r.name ?? pluginKey),
       plugin_type,
-      description: String(r.description ?? ''),
-      enabled: Boolean(r.enabled ?? true),
-      version: String(r.version ?? '1.0.0'),
-      endpoint: r.endpoint ? String(r.endpoint) : undefined,
-      manifest: asRecord(r.manifest ?? r),
+      description: String(r.description ?? manifest.description ?? `分类：${String(r.category ?? 'ideation')}`),
+      enabled: Boolean(r.is_enabled ?? r.enabled ?? true),
+      version: String(r.plugin_version ?? r.version ?? '1.0.0'),
+      endpoint: ep.url ? String(ep.url) : r.endpoint ? String(r.endpoint) : undefined,
+      manifest: Object.keys(manifest).length > 0 ? manifest : r,
       sandbox_verified: Boolean(r.sandbox_verified ?? true),
       updated_at: r.updated_at ? String(r.updated_at).slice(0, 16).replace('T', ' ') : undefined,
     }
@@ -1691,23 +1896,51 @@ export async function registerPrewritingPlugin(
     mockPlugins = [created, ...mockPlugins]
     return created
   }
+  const pluginId = String(manifest.plugin_id ?? manifest.plugin_key ?? '').trim()
+  const execType = String(manifest.execution_type ?? manifest.plugin_type ?? 'webhook')
+  const endpointUrl = manifest.endpoint ? String(manifest.endpoint) : undefined
+  const adaptedManifest: Record<string, unknown> = {
+    plugin_id: pluginId,
+    name: String(manifest.name ?? pluginId),
+    version: String(manifest.version ?? '1.0.0'),
+    category: String(manifest.category ?? 'ingest'),
+    execution_type: execType,
+    input_schema: asRecord(manifest.input_schema),
+    output_mapping: asRecord(manifest.output_mapping),
+    required_capabilities: Array.isArray(manifest.required_capabilities)
+      ? manifest.required_capabilities
+      : ['text'],
+    allowed_tables: Array.isArray(manifest.allowed_tables) ? manifest.allowed_tables : ['planning_kits'],
+    requested_scopes: Array.isArray(manifest.requested_scopes) ? manifest.requested_scopes : [],
+    endpoint_config:
+      Object.keys(asRecord(manifest.endpoint_config)).length > 0
+        ? asRecord(manifest.endpoint_config)
+        : endpointUrl
+          ? { url: endpointUrl }
+          : {},
+  }
   const raw = await prewritingFetch<Record<string, unknown>>('/api/v1/prewriting/plugins', {
     method: 'POST',
-    body: JSON.stringify(manifest),
+    body: JSON.stringify({
+      manifest: adaptedManifest,
+      is_enabled: manifest.is_enabled ?? manifest.enabled ?? true,
+    }),
   })
+  const returnedKey = String(raw.plugin_id ?? raw.plugin_key ?? pluginId)
+  const ep = asRecord(raw.endpoint_config)
   return {
-    id: String(raw.id ?? raw.plugin_id ?? makeMockId('plg')),
-    plugin_key: String(raw.plugin_key ?? manifest.plugin_key ?? 'custom_plugin'),
+    id: returnedKey,
+    plugin_key: returnedKey,
     name: String(raw.name ?? manifest.name ?? '自定义插件'),
     plugin_type:
-      raw.plugin_type === 'builtin_skill' || raw.plugin_type === 'mcp_tool'
-        ? raw.plugin_type
+      raw.execution_type === 'builtin_skill' || raw.execution_type === 'mcp_tool'
+        ? raw.execution_type
         : 'webhook',
     description: String(raw.description ?? manifest.description ?? ''),
-    enabled: Boolean(raw.enabled ?? true),
-    version: String(raw.version ?? '1.0.0'),
-    endpoint: raw.endpoint ? String(raw.endpoint) : undefined,
-    manifest: asRecord(raw.manifest ?? manifest),
+    enabled: Boolean(raw.is_enabled ?? raw.enabled ?? true),
+    version: String(raw.plugin_version ?? raw.version ?? '1.0.0'),
+    endpoint: ep.url ? String(ep.url) : endpointUrl,
+    manifest: asRecord(raw.manifest ?? adaptedManifest),
     sandbox_verified: Boolean(raw.sandbox_verified ?? true),
     updated_at: raw.updated_at ? String(raw.updated_at).slice(0, 16).replace('T', ' ') : nowTimeString(),
   }
@@ -1737,21 +1970,25 @@ export async function togglePrewritingPlugin(
     `/api/v1/prewriting/plugins/${encodeURIComponent(pluginId)}`,
     {
       method: 'PATCH',
-      body: JSON.stringify(patch),
+      body: JSON.stringify({
+        is_enabled: patch.enabled,
+      }),
     }
   )
+  const returnedKey = String(raw.plugin_id ?? raw.plugin_key ?? pluginId)
+  const ep = asRecord(raw.endpoint_config)
   return {
-    id: String(raw.id ?? pluginId),
-    plugin_key: String(raw.plugin_key ?? pluginId),
+    id: returnedKey,
+    plugin_key: returnedKey,
     name: String(raw.name ?? '插件'),
     plugin_type:
-      raw.plugin_type === 'builtin_skill' || raw.plugin_type === 'mcp_tool'
-        ? raw.plugin_type
+      raw.execution_type === 'builtin_skill' || raw.execution_type === 'mcp_tool'
+        ? raw.execution_type
         : 'webhook',
     description: String(raw.description ?? ''),
-    enabled: Boolean(raw.enabled ?? patch.enabled ?? true),
-    version: String(raw.version ?? '1.0.0'),
-    endpoint: raw.endpoint ? String(raw.endpoint) : undefined,
+    enabled: Boolean(raw.is_enabled ?? raw.enabled ?? patch.enabled ?? true),
+    version: String(raw.plugin_version ?? raw.version ?? '1.0.0'),
+    endpoint: ep.url ? String(ep.url) : undefined,
     manifest: asRecord(raw.manifest),
     sandbox_verified: Boolean(raw.sandbox_verified ?? true),
     updated_at: raw.updated_at ? String(raw.updated_at).slice(0, 16).replace('T', ' ') : nowTimeString(),
@@ -1909,14 +2146,110 @@ export async function generateBlueprint(
     return { kit_id: kitId, blueprint, extra }
   }
 
+  const adaptedPayload: Record<string, unknown> = { ...req.payload }
+  if (req.mode === 'forge_remix' && Array.isArray(req.payload.references) && !req.payload.sources) {
+    const refs = req.payload.references as Array<Record<string, unknown>>
+    adaptedPayload.title = req.payload.working_title || req.payload.title
+    adaptedPayload.sources = refs.map((r) => ({
+      title: String(r.title ?? '参考样章'),
+      genre: String(req.payload.genre ?? '都市高武'),
+      summary: String(r.selling_point ?? ''),
+      element_focus: String(r.selling_point ?? ''),
+    }))
+    adaptedPayload.weights = refs.map((r) => Number(r.weight ?? 0))
+    if (req.payload.micro_innovation) {
+      adaptedPayload.anti_collision_rules = [String(req.payload.micro_innovation)]
+    }
+  } else if (req.mode === 'spark_card') {
+    const parseCardIdx = (val: unknown): number => {
+      const m = String(val ?? '').match(/(\d+)/)
+      return m ? Math.max(0, Math.min(8, Number(m[1]) - 1)) : 0
+    }
+    if (adaptedPayload.world_index == null && req.payload.selected_world_card) {
+      adaptedPayload.world_index = parseCardIdx(req.payload.selected_world_card)
+    }
+    if (adaptedPayload.protagonist_index == null && req.payload.selected_protagonist_card) {
+      adaptedPayload.protagonist_index = parseCardIdx(req.payload.selected_protagonist_card)
+    }
+    if (adaptedPayload.golden_finger_index == null && req.payload.selected_golden_finger_card) {
+      adaptedPayload.golden_finger_index = parseCardIdx(req.payload.selected_golden_finger_card)
+    }
+  }
+
   const raw = await prewritingFetch<Record<string, unknown>>('/api/v1/prewriting/blueprints/generate', {
     method: 'POST',
-    body: JSON.stringify(req),
+    body: JSON.stringify({ ...req, payload: adaptedPayload }),
   })
+  const blueprint = normalizeBlueprint(raw.blueprint)
+  const rawNotes = asRecord(raw.deconstruction_notes)
+  const rawStyle = asRecord(raw.extracted_style)
+  const rawGrids = asRecord(raw.spark_grids)
+  const bpRaw = asRecord(raw.blueprint)
+  const rawSocratic = Array.isArray(bpRaw.socratic_checks) ? bpRaw.socratic_checks : []
+  const mapCardList = (arr: unknown, kind: 'world' | 'prot' | 'gf'): SparkCardItem[] | undefined => {
+    if (!Array.isArray(arr)) return undefined
+    return arr.map((item, idx) => {
+      const c = asRecord(item)
+      return {
+        id: String(c.id ?? `${kind}_${idx + 1}`),
+        title: String(c.title ?? c.name ?? `卡片 #${idx + 1}`),
+        subtitle: c.tagline
+          ? String(c.tagline)
+          : c.name
+            ? String(c.name)
+            : c.cost_or_limit
+              ? `代价：${String(c.cost_or_limit)}`
+              : undefined,
+        description: String(c.detail ?? c.persona ?? c.mechanism ?? c.description ?? ''),
+        tags: asStringArray(c.tags),
+        hook_strength: 5 - (idx % 2),
+      }
+    })
+  }
+  const rawExtra = asRecord(raw.extra)
+  const mergedExtra: BlueprintGenerateExtra = {
+    ...(rawExtra as BlueprintGenerateExtra),
+    world_cards: (rawExtra.world_cards as SparkCardItem[] | undefined) ?? mapCardList(rawGrids.world_cards, 'world'),
+    protagonist_cards:
+      (rawExtra.protagonist_cards as SparkCardItem[] | undefined) ?? mapCardList(rawGrids.protagonist_cards, 'prot'),
+    golden_finger_cards:
+      (rawExtra.golden_finger_cards as SparkCardItem[] | undefined) ??
+      mapCardList(rawGrids.golden_finger_cards, 'gf'),
+    socratic_checks:
+      (rawExtra.socratic_checks as SocraticCheckItem[] | undefined) ??
+      rawSocratic.map((item, idx) => {
+        const s = asRecord(item)
+        return {
+          id: `soc_${idx + 1}`,
+          dimension: `逻辑体检 #${idx + 1}`,
+          question: String(s.question ?? ''),
+          risk_level: String(s.risk ?? '').includes('高') ? 'high' : 'medium',
+          convergence_advice: String(s.recommendation ?? ''),
+        }
+      }),
+    opening_and_pacing_spec_md:
+      (rawExtra.opening_and_pacing_spec_md as string | undefined) ??
+      (rawNotes.norm_markdown ? String(rawNotes.norm_markdown) : blueprint.opening_and_pacing_spec_md),
+    style_fingerprint:
+      (rawExtra.style_fingerprint as StyleFingerprintProfile | undefined) ??
+      (Object.keys(rawStyle).length > 0
+        ? (rawStyle as unknown as StyleFingerprintProfile)
+        : blueprint.custom_style_profile),
+    remix_summary:
+      (rawExtra.remix_summary as string | undefined) ??
+      (Array.isArray(rawNotes.recipe)
+        ? (rawNotes.recipe as Array<Record<string, unknown>>)
+            .map((r) => `《${String(r.title ?? '')}》(${Number(r.weight ?? 0)}%)`)
+            .join(' + ')
+        : undefined),
+    anti_collision_checks:
+      (rawExtra.anti_collision_checks as string[] | undefined) ??
+      asStringArray(rawNotes.anti_collision_rules),
+  }
   return {
     kit_id: String(raw.kit_id ?? req.kit_id ?? ''),
-    blueprint: normalizeBlueprint(raw.blueprint),
-    extra: (asRecord(raw.extra) as BlueprintGenerateExtra) ?? {},
+    blueprint,
+    extra: mergedExtra,
   }
 }
 
@@ -2243,11 +2576,19 @@ export async function updateChapterBeats(
     return structuredClone(created)
   }
 
+  const backendBeats = req.beats.map((b, idx) => ({
+    beat_index: idx + 1,
+    beat_type: b.beat_type || (idx === 0 ? 'hook' : idx === req.beats.length - 1 ? 'payoff_cliffhanger' : 'conflict'),
+    title: b.title || `节拍 ${idx + 1}`,
+    summary: b.summary || b.title || '推进主线冲突',
+    detail: b.detail || b.summary || b.title || '推进本节拍核心冲突与信息差反转。',
+    word_budget: Math.max(100, Math.min(3000, Number(b.word_budget || 500))),
+  }))
   const raw = await prewritingFetch<Record<string, unknown>>(
     `/api/v1/books/${encodeURIComponent(bookId)}/chapters/${chapterNum}/beats`,
     {
       method: 'PUT',
-      body: JSON.stringify(req),
+      body: JSON.stringify({ beats: backendBeats, title: req.title }),
     }
   )
   const normalized = normalizeOutlineTree({ chapters: [raw] }, bookId)
@@ -2307,7 +2648,9 @@ export async function calibrateOutlineBySnapshots(
     book_id: String(raw.book_id ?? bookId),
     calibrated_chapters_count: Number(raw.calibrated_chapters_count ?? calibratedList.length),
     calibrated_chapters: calibratedList,
-    active_open_loops_linked: Number(raw.active_open_loops_linked ?? raw.open_loops_linked ?? 0),
+    active_open_loops_linked: Number(
+      raw.active_open_loops_linked ?? raw.open_loops_linked ?? raw.open_loops_count ?? 0
+    ),
     summary: String(
       raw.summary ??
         `已滚动校准 ${Number(raw.calibrated_chapters_count ?? calibratedList.length)} 个未发布章，并关联活跃伏笔。`
@@ -2369,7 +2712,9 @@ export async function switchBookBranchMode(
       raw.previous_branch_mode === 'B_outline_first' ? 'B_outline_first' : 'A_gold_first',
     branch_mode: raw.branch_mode === 'B_outline_first' ? 'B_outline_first' : 'A_gold_first',
     version: Number(raw.version ?? 1),
-    dirty_snapshots: Number(raw.dirty_snapshots ?? 0),
+    dirty_snapshots: Array.isArray(raw.dirty_snapshots)
+      ? raw.dirty_snapshots.length
+      : Number(raw.dirty_snapshots ?? 0),
     anchored_gold_chapters: Array.isArray(raw.anchored_gold_chapters)
       ? raw.anchored_gold_chapters.map(Number)
       : [],
