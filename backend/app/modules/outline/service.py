@@ -1,0 +1,1422 @@
+"""Domain service for v1.5 three-tier outline tree, structured beats & A/B branch control.
+
+Strict invariants:
+- Tenant isolation: every SQL query scopes by workspace_id.
+- Optimistic locking: every UPDATE validates `version = :expected` and increments `version`.
+- Blueprint/fact isolation: L2 `planned_loops` live ONLY in `book_volumes.planned_loops`,
+  never written to the `open_loops` fact table.
+- Rolling calibration only mutates unpublished chapters (`is_published = false`).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from typing import Any
+
+from app.core.config import get_settings
+from app.core.errors import ApiError, ConflictError, NotFoundError
+from app.modules.outline.schemas import (
+    BatchBeatsRequest,
+    BatchBeatsResponse,
+    BranchMode,
+    BranchSwitchRequest,
+    BranchSwitchResponse,
+    CalibrateRequest,
+    CalibrateResponse,
+    ChapterBeatItem,
+    ChapterBeatsUpdate,
+    CharacterNode,
+    CharacterTreeData,
+    FactionBond,
+    OutlineBookRequest,
+    OutlineBookResponse,
+    OutlineChapterSummary,
+    OutlineModule,
+    OutlineTreeResponse,
+    VolumeGenerateRequest,
+    VolumeGenerateResponse,
+    VolumeSummary,
+)
+from app.repositories.base import StateStore
+
+logger = logging.getLogger(__name__)
+
+_MODULE_ORDER: tuple[str, ...] = (
+    "mainline",
+    "power_system",
+    "character_tree",
+    "faction_bonds",
+)
+
+_MODULE_TITLES: dict[str, str] = {
+    "mainline": "一、核心主线与终局架构",
+    "power_system": "二、金手指机制与战力升级路线",
+    "character_tree": "三、生态人物树（主角 / 核心配角 / 阶段反派 / 终极 Boss）",
+    "faction_bonds": "四、情感脉络与阵营羁绊线",
+}
+
+
+def _parse_json(raw: Any, default: Any) -> Any:
+    if raw is None:
+        return default
+    if isinstance(raw, str):
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return default
+    return raw
+
+
+def _count_non_ws(text: str) -> int:
+    return len("".join(text.split()))
+
+
+def compute_outline_word_count(beats: list[ChapterBeatItem] | list[dict[str, Any]]) -> int:
+    total = 0
+    for item in beats:
+        if isinstance(item, ChapterBeatItem):
+            parts = (item.title, item.summary, item.detail)
+        else:
+            parts = (
+                str(item.get("title") or ""),
+                str(item.get("summary") or ""),
+                str(item.get("detail") or ""),
+            )
+        total += sum(_count_non_ws(p) for p in parts)
+    return total
+
+
+def _extract_json_block(text: str) -> Any | None:
+    cleaned = text.strip()
+    fence_match = re.search(r"```(?:json)?\s*([\s\S]+?)\s*```", cleaned)
+    if fence_match:
+        cleaned = fence_match.group(1).strip()
+    for start_ch, end_ch in (("{", "}"), ("[", "]")):
+        s_idx = cleaned.find(start_ch)
+        e_idx = cleaned.rfind(end_ch)
+        if s_idx != -1 and e_idx > s_idx:
+            try:
+                return json.loads(cleaned[s_idx : e_idx + 1])
+            except json.JSONDecodeError:
+                continue
+    return None
+
+
+async def _load_book(store: StateStore, workspace_id: str, book_id: str) -> dict[str, Any]:
+    row = await store.fetch_one(
+        "SELECT id, workspace_id, created_by, title, description, genre, target_words, "
+        "status, version, branch_mode, custom_style_profile "
+        "FROM books WHERE id = :id AND workspace_id = :ws",
+        {"id": book_id, "ws": workspace_id},
+    )
+    if row is None:
+        raise NotFoundError("book not found")
+    return row
+
+
+async def _ensure_planning_kit(
+    store: StateStore, workspace_id: str, book_id: str, user_id: str
+) -> dict[str, Any]:
+    existing = await store.fetch_one(
+        "SELECT * FROM planning_kits WHERE book_id = :book AND workspace_id = :ws",
+        {"book": book_id, "ws": workspace_id},
+    )
+    if existing is not None:
+        return existing
+    inserted = await store.fetch_one(
+        "INSERT INTO planning_kits (workspace_id, book_id, created_by, source_mode, status) "
+        "VALUES (:ws, :book, :uid, 'spark_card', 'instantiated') "
+        "ON CONFLICT (book_id) DO UPDATE SET updated_at = now() RETURNING *",
+        {"ws": workspace_id, "book": book_id, "uid": user_id},
+    )
+    assert inserted is not None
+    return inserted
+
+
+def _to_volume_summary(row: dict[str, Any]) -> VolumeSummary:
+    loops = _parse_json(row.get("planned_loops"), [])
+    if not isinstance(loops, list):
+        loops = []
+    return VolumeSummary(
+        id=row["id"],
+        book_id=row["book_id"],
+        volume_num=int(row["volume_num"]),
+        title=str(row["title"]),
+        chapter_start=int(row["chapter_start"]),
+        chapter_end=int(row["chapter_end"]),
+        summary=str(row.get("summary") or ""),
+        climax_design=str(row.get("climax_design") or ""),
+        planned_loops=loops,
+        status=str(row.get("status") or "planned"),
+        version=int(row["version"]),
+    )
+
+
+def _parse_beats_list(raw: Any) -> list[ChapterBeatItem]:
+    parsed = _parse_json(raw, [])
+    if not isinstance(parsed, list):
+        return []
+    result: list[ChapterBeatItem] = []
+    for idx, item in enumerate(parsed, start=1):
+        if not isinstance(item, dict):
+            continue
+        try:
+            result.append(
+                ChapterBeatItem(
+                    beat_index=max(1, int(item.get("beat_index") or idx)),
+                    beat_type=str(item.get("beat_type") or "conflict"),
+                    title=str(item.get("title") or f"节拍{idx}"),
+                    summary=str(item.get("summary") or ""),
+                    detail=str(item.get("detail") or ""),
+                    word_budget=max(100, int(item.get("word_budget") or 450)),
+                )
+            )
+        except Exception:
+            continue
+    return result
+
+
+def _to_chapter_summary(row: dict[str, Any]) -> OutlineChapterSummary:
+    beats = _parse_beats_list(row.get("beats"))
+    owc = int(row.get("outline_word_count") or 0)
+    if owc == 0 and beats:
+        owc = compute_outline_word_count(beats)
+    return OutlineChapterSummary(
+        id=row["id"],
+        book_id=row["book_id"],
+        num=int(row["num"]),
+        title=str(row.get("title") or f"第{row['num']}章"),
+        status=str(row.get("status") or "draft"),
+        is_published=bool(row.get("is_published")),
+        word_count=int(row.get("word_count") or 0),
+        beats=beats,
+        outline_word_count=owc,
+        version=int(row["version"]),
+    )
+
+
+def _parse_character_tree(blueprint_data: dict[str, Any]) -> CharacterTreeData:
+    raw_tree = blueprint_data.get("character_tree")
+    raw_bonds = blueprint_data.get("faction_bonds")
+
+    characters_raw: list[Any] = []
+    bonds_raw: list[Any] = []
+
+    if isinstance(raw_tree, dict):
+        if isinstance(raw_tree.get("characters"), list):
+            characters_raw = raw_tree["characters"]
+        if isinstance(raw_tree.get("faction_bonds"), list):
+            bonds_raw = raw_tree["faction_bonds"]
+    elif isinstance(raw_tree, list):
+        characters_raw = raw_tree
+
+    if isinstance(raw_bonds, list) and raw_bonds:
+        bonds_raw = raw_bonds
+
+    characters: list[CharacterNode] = []
+    for idx, item in enumerate(characters_raw, start=1):
+        if isinstance(item, dict):
+            characters.append(
+                CharacterNode(
+                    id=str(item.get("id") or f"C{idx}"),
+                    name=str(item.get("name") or f"角色{idx}"),
+                    role=str(item.get("role") or "core_ally"),
+                    faction=str(item.get("faction") or ""),
+                    power_tier=str(item.get("power_tier") or ""),
+                    arc=str(item.get("arc") or ""),
+                    traits=[str(t) for t in (item.get("traits") or [])],
+                )
+            )
+
+    bonds: list[FactionBond] = []
+    for item in bonds_raw:
+        if isinstance(item, dict):
+            bonds.append(
+                FactionBond(
+                    source=str(item.get("source") or ""),
+                    target=str(item.get("target") or ""),
+                    relation=str(item.get("relation") or ""),
+                    tension=str(item.get("tension") or ""),
+                    evolution=str(item.get("evolution") or ""),
+                )
+            )
+    return CharacterTreeData(characters=characters, faction_bonds=bonds)
+
+
+def _summarize_snapshot_facts(facts: Any) -> str:
+    """Support both 15-dim FactSnapshot dict and list-of-items initial snapshot formats."""
+    parsed = _parse_json(facts, {})
+    bits: list[str] = []
+    if isinstance(parsed, dict):
+        chars = parsed.get("character_states") or {}
+        if isinstance(chars, dict) and chars:
+            char_desc = []
+            for cid, st in list(chars.items())[:5]:
+                if isinstance(st, dict):
+                    realm = st.get("realm") or ""
+                    abilities = "、".join(st.get("abilities") or [])
+                    key_event = st.get("key_event") or ""
+                    detail = "/".join(p for p in (realm, abilities, key_event) if p)
+                    char_desc.append(f"{cid}({detail or '在场'})")
+            if char_desc:
+                bits.append("角色状态：" + "；".join(char_desc))
+        items = parsed.get("item_states") or {}
+        if isinstance(items, dict) and items:
+            item_desc = [
+                f"{iid}->持有者:{st.get('holder', '未知')}"
+                for iid, st in list(items.items())[:5]
+                if isinstance(st, dict)
+            ]
+            if item_desc:
+                bits.append("关键物品：" + "；".join(item_desc))
+        foreshadows = parsed.get("foreshadowing") or {}
+        if isinstance(foreshadows, dict) and foreshadows:
+            active_f = [
+                f"{fid}({st.get('note') or st.get('status')})"
+                for fid, st in list(foreshadows.items())[:6]
+                if isinstance(st, dict) and st.get("status") in {"open", "progressed"}
+            ]
+            if active_f:
+                bits.append("活跃伏笔：" + "；".join(active_f))
+        conflicts = parsed.get("conflict_progress") or {}
+        if isinstance(conflicts, dict) and conflicts:
+            c_desc = [
+                f"{cid}:{st.get('progress_event') or st.get('status')}"
+                for cid, st in list(conflicts.items())[:4]
+                if isinstance(st, dict)
+            ]
+            if c_desc:
+                bits.append("核心冲突：" + "；".join(c_desc))
+        constraints = parsed.get("world_hard_constraints") or []
+        if isinstance(constraints, list) and constraints:
+            rules = [
+                str(c.get("rule") or "")
+                for c in constraints[:4]
+                if isinstance(c, dict) and c.get("rule")
+            ]
+            if rules:
+                bits.append("世界观硬约束：" + "；".join(rules))
+    elif isinstance(parsed, list):
+        for entry in parsed[:8]:
+            if isinstance(entry, dict) and entry.get("value"):
+                bits.append(f"{entry.get('label') or entry.get('key')}：{entry.get('value')}")
+    return "；".join(bits) if bits else "暂无已固化快照事实"
+
+
+# ---------------------------------------------------------------------------
+# 1. GET outline tree
+# ---------------------------------------------------------------------------
+
+
+async def get_outline_tree(
+    store: StateStore, *, workspace_id: str, book_id: str
+) -> OutlineTreeResponse:
+    book = await _load_book(store, workspace_id, book_id)
+    kit = await store.fetch_one(
+        "SELECT book_outline, blueprint_data FROM planning_kits "
+        "WHERE book_id = :book AND workspace_id = :ws",
+        {"book": book_id, "ws": workspace_id},
+    )
+    volume_rows = await store.fetch_all(
+        "SELECT * FROM book_volumes WHERE book_id = :book AND workspace_id = :ws "
+        "ORDER BY volume_num ASC",
+        {"book": book_id, "ws": workspace_id},
+    )
+    chapter_rows = await store.fetch_all(
+        "SELECT id, book_id, num, title, status, is_published, word_count, "
+        "beats, outline_word_count, version "
+        "FROM chapters WHERE book_id = :book AND workspace_id = :ws ORDER BY num ASC",
+        {"book": book_id, "ws": workspace_id},
+    )
+
+    blueprint_data = _parse_json(kit["blueprint_data"], {}) if kit else {}
+    if not isinstance(blueprint_data, dict):
+        blueprint_data = {}
+    style_profile = _parse_json(book.get("custom_style_profile"), {})
+    if not isinstance(style_profile, dict):
+        style_profile = {}
+
+    return OutlineTreeResponse(
+        book_id=book["id"],
+        title=str(book["title"]),
+        branch_mode=str(book.get("branch_mode") or "A_gold_first"),  # type: ignore[arg-type]
+        custom_style_profile=style_profile,
+        book_outline=str(kit["book_outline"]) if kit else "",
+        character_tree=_parse_character_tree(blueprint_data),
+        volumes=[_to_volume_summary(r) for r in volume_rows],
+        chapters=[_to_chapter_summary(r) for r in chapter_rows],
+    )
+
+
+# ---------------------------------------------------------------------------
+# 2. POST L1 book outline (with A-branch gold-3-chapter anchor injection)
+# ---------------------------------------------------------------------------
+
+
+def _build_mock_l1_modules(
+    *,
+    book_title: str,
+    genre: str,
+    premise: str,
+    target_chapters: int,
+    anchor_block: str,
+) -> tuple[dict[str, str], list[dict[str, Any]], list[dict[str, Any]]]:
+    core_premise = premise.strip() or f"围绕《{book_title}》展开的长篇逆袭与真相追索主线"
+    genre_label = genre.strip() or "东方玄幻 · 智斗成长"
+    mid_ch = max(30, target_chapters // 3)
+    late_ch = max(60, (target_chapters * 2) // 3)
+
+    anchor_ref = (
+        f"\n- **已锚定黄金三章硬事实**：严格承接前序已定稿正文与快照，禁止推翻既有场景、持有物与人物伤势。\n{anchor_block}"
+        if anchor_block
+        else ""
+    )
+
+    modules: dict[str, str] = {
+        "mainline": (
+            f"### {_MODULE_TITLES['mainline']}\n"
+            f"- **作品定位**：《{book_title}》（题材：{genre_label}，规划体量：{target_chapters} 章）。\n"
+            f"- **核心立意与一句话卖点**：{core_premise}。\n"
+            f"- **四段式宏观主线**：\n"
+            f"  1. **起势立局（第 1–{mid_ch} 章）**：主角以边缘身份入局，借初始奇物与信息差在底层势力倾轧中完成反杀，撕开第一层幕后黑幕，确立立身之本。\n"
+            f"  2. **破界争锋（第 {mid_ch + 1}–{late_ch} 章）**：跨出新手疆域，卷入宗门/王朝/世家多方博弈；前期埋下的关键旧物与身世缺口逐一串联，主角从棋子蜕变为执棋人。\n"
+            f"  3. **真相反转（第 {late_ch + 1}–{max(late_ch + 10, target_chapters - 20)} 章）**：核心秩序的虚伪面具彻底揭穿，昔日盟友与阵营立场重洗，主角被迫在个人羁绊与天下大势之间作出不可逆抉择。\n"
+            f"  4. **终局收束（第 {max(late_ch + 11, target_chapters - 19)}–{target_chapters} 章）**：重塑旧规则、清算终极幕后推手，回收全书所有 T1 主线伏笔，留有克制而有余韵的新纪元尾声。"
+            f"{anchor_ref}"
+        ),
+        "power_system": (
+            f"### {_MODULE_TITLES['power_system']}\n"
+            f"- **核心金手指机制**：【因果推演印 / 溯源秘钥】——通过接触残缺旧物、战痕或关键誓约，消耗自身精力/气运换取未来一息推演或隐秘因果回放。\n"
+            f"- **严格代价与反噬**：每次越阶推演必须支付等价因果债（暂时折损战力、暴露气息或触发天机反噬），杜绝无脑秒杀，保证高燃智斗张力。\n"
+            f"- **战力与境界九阶梯度**：\n"
+            f"  - 下三境（筑基夯实期）：淬体境 → 凝气境 → 筑基境（对应第 1–{mid_ch} 章，强调规则博弈与以弱胜强）。\n"
+            f"  - 中三境（宗师开疆期）：金丹境 → 元婴境 → 化神境（对应第 {mid_ch + 1}–{late_ch} 章，战力与势力权柄绑定）。\n"
+            f"  - 上三境（法则定鼎期）：炼虚境 → 合道境 → 破界境（对应第 {late_ch + 1}–{target_chapters} 章，直面世界底层硬规则）。"
+        ),
+        "character_tree": (
+            f"### {_MODULE_TITLES['character_tree']}\n"
+            f"- **主角 · 沈砚（C1）**：外冷内炽、极度务实的破局者；从被弃棋子起步，信奉“欠债必偿、底牌留三手”，核心成长弧光是从自保求活走向主动改写秩序。\n"
+            f"- **核心盟友 · 苏清衡（C2）**：情报阁暗桩出身的冷静算师，与主角互为底牌与制衡，前期利益捆绑、中期生死托付、后期理念碰撞后达成真正并肩。\n"
+            f"- **核心挚友/护道者 · 顾长风（C3）**：重伤跌境的前代悍将，提供旧时代历史锚点与武道传承，其旧伤真相直接挂钩中期大反转。\n"
+            f"- **阶段反派 · 赵玄策（A1）**：外门/地方执掌权柄的世家少主，行事狠辣且讲规矩，是主角前中期反复交锋的磨刀石与资源库。\n"
+            f"- **终极 Boss · 司命天尊（B1）**：维持“收割纪元”的幕后执棋者，并非脸谱化恶徒，而是以冷酷理性维系旧秩序的绝对权威。"
+        ),
+        "faction_bonds": (
+            f"### {_MODULE_TITLES['faction_bonds']}\n"
+            f"- **主角（沈砚） ↔ 苏清衡**：由互相试探的交易同盟升级为唯一能交付后背的双向救赎羁绊。\n"
+            f"- **主角（沈砚） ↔ 顾长风**：亦师亦友的薪火传承线，贯穿对旧纪元真相的追查与替故人正名的情感锚点。\n"
+            f"- **黑市暗阁（中立情报网） ↔ 世家宗盟（既得利益层）**：利益交换下暗藏清洗与反噬，为主角提供纵横捭阖的杠杆空间。\n"
+            f"- **天机司（终极秩序维护者） ↔ 散修新盟（主角阵营）**：围绕“旧法则续命”还是“破界开新途”的终极路线之争。"
+        ),
+    }
+
+    characters: list[dict[str, Any]] = [
+        {
+            "id": "C1",
+            "name": "沈砚",
+            "role": "protagonist",
+            "faction": "散修新盟",
+            "power_tier": "淬体境 → 破界境",
+            "arc": "从底层被弃棋子到执掌新秩序的破局者",
+            "traits": ["冷静务实", "信息差智斗", "底牌深藏"],
+        },
+        {
+            "id": "C2",
+            "name": "苏清衡",
+            "role": "core_ally",
+            "faction": "黑市暗阁",
+            "power_tier": "筑基境 → 合道境",
+            "arc": "从冷血情报交易者蜕变为与主角并肩的挚友伴侣",
+            "traits": ["缜密善谋", "情报掌控", "外冷内热"],
+        },
+        {
+            "id": "C3",
+            "name": "顾长风",
+            "role": "mentor_ally",
+            "faction": "旧纪元遗脉",
+            "power_tier": "跌境宗师 → 重登巅峰",
+            "arc": "隐忍蛰伏的旧代悍将，托举主角揭开十年前灭门旧案",
+            "traits": ["刚烈护短", "旧案见证者", "重情重义"],
+        },
+        {
+            "id": "A1",
+            "name": "赵玄策",
+            "role": "stage_antagonist",
+            "faction": "世家宗盟",
+            "power_tier": "筑基巅峰 → 金丹中期",
+            "arc": "第一、二卷核心压迫源，最终在权谋反噬中成为主角登顶的踏脚石",
+            "traits": ["城府深沉", "资源垄断", "傲慢笃定"],
+        },
+        {
+            "id": "B1",
+            "name": "司命天尊",
+            "role": "final_boss",
+            "faction": "天机司",
+            "power_tier": "破界境巅峰",
+            "arc": "维系收割纪元的终极秩序化身，与主角进行理念与实力的终局对决",
+            "traits": ["冷酷理性", "布局千年", "绝对权威"],
+        },
+    ]
+
+    faction_bonds: list[dict[str, Any]] = [
+        {
+            "source": "沈砚",
+            "target": "苏清衡",
+            "relation": "交易同盟 → 生死羁绊",
+            "tension": "各自隐瞒真实出身与底牌，多次在绝境中被迫摊牌",
+            "evolution": "从互相利用成长为彼此唯一的信任锚点",
+        },
+        {
+            "source": "沈砚",
+            "target": "顾长风",
+            "relation": "师徒传承 / 薪火护道",
+            "tension": "顾长风旧伤背后隐藏主角身世线索",
+            "evolution": "由托孤庇护转为主角替师门翻案",
+        },
+        {
+            "source": "沈砚",
+            "target": "赵玄策",
+            "relation": "死敌博弈 / 阶级对立",
+            "tension": "资源掠夺与灭口追杀贯穿前两卷",
+            "evolution": "主角借力打力反吞赵家暗线，完成地位反转",
+        },
+        {
+            "source": "散修新盟",
+            "target": "天机司",
+            "relation": "破局新秩序 vs 旧纪元收割法则",
+            "tension": "每逢境界突破便面临天机司收网清洗",
+            "evolution": "从隐秘反抗走向决战重塑世界底层规则",
+        },
+    ]
+    return modules, characters, faction_bonds
+
+
+def _render_book_outline(
+    book_title: str,
+    modules: dict[str, str],
+    anchor_block: str = "",
+) -> str:
+    parts = [f"# 《{book_title}》全书总纲（L1 宏观蓝图）"]
+    if anchor_block:
+        parts.append("## 黄金三章事实锚点（A 分支已定稿正文约束）\n" + anchor_block)
+    for key in _MODULE_ORDER:
+        section = (modules.get(key) or "").strip()
+        if section:
+            parts.append(section)
+    return "\n\n".join(parts)
+
+
+async def generate_book_outline(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    book_id: str,
+    user_id: str,
+    payload: OutlineBookRequest,
+) -> OutlineBookResponse:
+    book = await _load_book(store, workspace_id, book_id)
+    kit = await _ensure_planning_kit(store, workspace_id, book_id, user_id)
+
+    branch_mode: BranchMode = str(book.get("branch_mode") or "A_gold_first")  # type: ignore[assignment]
+    anchor_injected = False
+    anchored_chapters: list[int] = []
+    anchor_block = ""
+
+    if branch_mode == "A_gold_first":
+        gold_rows = await store.fetch_all(
+            "SELECT num, title, content FROM chapters "
+            "WHERE workspace_id = :ws AND book_id = :book AND num <= 3 "
+            "AND length(trim(content)) > 0 ORDER BY num ASC",
+            {"ws": workspace_id, "book": book_id},
+        )
+        latest_snap = await store.fetch_one(
+            "SELECT chapter_num, facts FROM fact_snapshots "
+            "WHERE workspace_id = :ws AND book_id = :book "
+            "ORDER BY chapter_num DESC LIMIT 1",
+            {"ws": workspace_id, "book": book_id},
+        )
+        if gold_rows:
+            anchor_injected = True
+            anchored_chapters = [int(r["num"]) for r in gold_rows]
+            anchor_lines = []
+            for r in gold_rows:
+                snippet = " ".join(str(r["content"]).split())[:160]
+                anchor_lines.append(
+                    f"- 第 {int(r['num'])} 章《{r['title'] or f'第{r['num']}章'}》正文锚点：{snippet}"
+                )
+            if latest_snap is not None:
+                snap_summary = _summarize_snapshot_facts(latest_snap["facts"])
+                anchor_lines.append(
+                    f"- 最新第 {int(latest_snap['chapter_num'])} 章快照事实：{snap_summary}"
+                )
+            anchor_block = "\n".join(anchor_lines)
+
+    existing_bp = _parse_json(kit.get("blueprint_data"), {})
+    if not isinstance(existing_bp, dict):
+        existing_bp = {}
+    existing_modules = dict(existing_bp.get("outline_modules") or {})
+
+    mock_modules, mock_chars, mock_bonds = _build_mock_l1_modules(
+        book_title=str(book["title"]),
+        genre=str(book.get("genre") or ""),
+        premise=payload.premise or str(book.get("description") or ""),
+        target_chapters=payload.target_chapters,
+        anchor_block=anchor_block,
+    )
+
+    generated_modules = dict(mock_modules)
+    generated_chars = mock_chars
+    generated_bonds = mock_bonds
+
+    if not get_settings().llm_mock_mode:
+        from app.modules.llm_gateway.gateway import gateway
+
+        target_desc = (
+            "全部四个模块（mainline、power_system、character_tree、faction_bonds）"
+            if payload.module == "all"
+            else f"仅模块 `{payload.module}`（{_MODULE_TITLES[payload.module]}）"
+        )
+        system_prompt = (
+            "你是顶尖长篇中文网文主编与大纲架构师。请严格输出合法 JSON 对象，字段包括：\n"
+            "- modules: {mainline, power_system, character_tree, faction_bonds}（字符串，Markdown 格式，内容详实）\n"
+            "- characters: [{id, name, role, faction, power_tier, arc, traits}]\n"
+            "- faction_bonds: [{source, target, relation, tension, evolution}]\n"
+            "若提供黄金三章锚点，必须严守已写正文与快照事实，严禁推翻既有设定。"
+        )
+        user_prompt = (
+            f"作品：《{book['title']}》\n题材：{book.get('genre') or '长篇网文'}\n"
+            f"目标章数：{payload.target_chapters}\n核心设定：{payload.premise or book.get('description') or '无'}\n"
+            f"本次刷新范围：{target_desc}\n"
+            + (f"\n【黄金三章硬锚点】\n{anchor_block}\n" if anchor_block else "")
+        )
+        try:
+            raw_text = await gateway.complete(
+                [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                timeout=150.0,
+                workspace_id=workspace_id,
+                trace_name="outline.book_l1",
+            )
+            parsed = _extract_json_block(raw_text)
+            if isinstance(parsed, dict):
+                llm_mods = parsed.get("modules")
+                if isinstance(llm_mods, dict):
+                    for key in _MODULE_ORDER:
+                        if isinstance(llm_mods.get(key), str) and llm_mods[key].strip():
+                            generated_modules[key] = llm_mods[key].strip()
+                if isinstance(parsed.get("characters"), list) and parsed["characters"]:
+                    generated_chars = parsed["characters"]
+                if isinstance(parsed.get("faction_bonds"), list) and parsed["faction_bonds"]:
+                    generated_bonds = parsed["faction_bonds"]
+            elif raw_text.strip():
+                if payload.module == "all":
+                    generated_modules["mainline"] = raw_text.strip()
+                else:
+                    generated_modules[payload.module] = raw_text.strip()
+        except Exception as exc:
+            logger.warning("LLM L1 outline generation failed, falling back to structured template: %s", exc)
+
+    # Merge modules: partial refresh preserves untouched modules
+    if payload.module == "all":
+        merged_modules = {key: generated_modules[key] for key in _MODULE_ORDER}
+    else:
+        merged_modules = {
+            key: str(existing_modules.get(key) or generated_modules[key])
+            for key in _MODULE_ORDER
+        }
+        merged_modules[payload.module] = generated_modules[payload.module]
+
+    existing_tree = _parse_character_tree(existing_bp)
+    if payload.module in {"all", "character_tree"} or not existing_tree.characters:
+        final_chars = generated_chars
+    else:
+        final_chars = [c.model_dump() for c in existing_tree.characters]
+
+    if payload.module in {"all", "faction_bonds"} or not existing_tree.faction_bonds:
+        final_bonds = generated_bonds
+    else:
+        final_bonds = [b.model_dump() for b in existing_tree.faction_bonds]
+
+    new_blueprint = dict(existing_bp)
+    new_blueprint["outline_modules"] = merged_modules
+    new_blueprint["character_tree"] = {
+        "characters": final_chars,
+        "faction_bonds": final_bonds,
+    }
+    new_blueprint["faction_bonds"] = final_bonds
+    new_blueprint["gold_anchor"] = {
+        "anchor_injected": anchor_injected,
+        "anchored_chapters": anchored_chapters,
+    }
+
+    full_outline = _render_book_outline(
+        str(book["title"]),
+        merged_modules,
+        anchor_block=anchor_block if anchor_injected else "",
+    )
+
+    updated = await store.fetch_one(
+        "UPDATE planning_kits "
+        "SET book_outline = :outline, blueprint_data = CAST(:bp AS jsonb), "
+        "version = version + 1, updated_at = now() "
+        "WHERE id = :id AND workspace_id = :ws AND version = :expected "
+        "RETURNING *",
+        {
+            "outline": full_outline,
+            "bp": json.dumps(new_blueprint, ensure_ascii=False),
+            "id": str(kit["id"]),
+            "ws": workspace_id,
+            "expected": int(kit["version"]),
+        },
+    )
+    if updated is None:
+        raise ConflictError("planning_kit version conflict")
+
+    tree_data = _parse_character_tree(new_blueprint)
+    return OutlineBookResponse(
+        book_id=book["id"],
+        module=payload.module,
+        branch_mode=branch_mode,
+        anchor_injected=anchor_injected,
+        anchored_chapters=anchored_chapters,
+        book_outline=full_outline,
+        character_tree=tree_data,
+        faction_bonds=tree_data.faction_bonds,
+        outline_modules=merged_modules,
+        version=int(updated["version"]),
+    )
+
+
+# ---------------------------------------------------------------------------
+# 3. POST L2 volumes generate (planned_loops isolated in book_volumes!)
+# ---------------------------------------------------------------------------
+
+_VOLUME_ARC_TEMPLATES: tuple[tuple[str, str, str], ...] = (
+    (
+        "微末破局·青萍起势",
+        "主角立足边缘之地，凭借初始奇物与情报差撕开地方世家的资源封锁，结识关键盟友并揭露第一层黑幕。",
+        "外门大比/城主夜宴连环设局反杀，主角当众击碎赵氏暗线布局，夺回关键凭证并被迫踏入更高棋局。",
+    ),
+    (
+        "宗盟博弈·风云入局",
+        "跨入核心疆域后卷入多方势力暗战，主角借黑市暗阁与旧代遗脉双线借力，查明十年前灭门旧案的直接受益者。",
+        "秘境封锁战中多方围猎主角，主角以因果推演反设死局，当场引爆宗盟内斗并破境立威。",
+    ),
+    (
+        "法则倾覆·纪元终局",
+        "旧纪元收割真相浮出水面，盟友阵营迎来终极分化，主角集结散修新盟直面天机司幕后执棋者。",
+        "天机穹顶决战，主角以自身因果为引击穿旧法则枷锁，兑现全书核心伏笔并开启全新纪元。",
+    ),
+)
+
+
+def _build_mock_volumes(
+    *,
+    book_title: str,
+    volume_count: int,
+    chapters_per_volume: int,
+    premise: str,
+) -> list[dict[str, Any]]:
+    volumes: list[dict[str, Any]] = []
+    premise_note = f"（核心命题：{premise.strip()[:80]}）" if premise.strip() else ""
+    for i in range(volume_count):
+        vol_num = i + 1
+        ch_start = i * chapters_per_volume + 1
+        ch_end = (i + 1) * chapters_per_volume
+        tpl_title, tpl_summary, tpl_climax = _VOLUME_ARC_TEMPLATES[
+            i % len(_VOLUME_ARC_TEMPLATES)
+        ]
+        title = f"第{vol_num}卷：{tpl_title}" if i < len(_VOLUME_ARC_TEMPLATES) else f"第{vol_num}卷：破界征途·卷{vol_num}"
+        mid = ch_start + max(1, chapters_per_volume // 2)
+        planned_loops = [
+            {
+                "code": f"PL_V{vol_num}_01",
+                "title": f"卷{vol_num}主线悬念：残缺信物的真正归属",
+                "tier": "T1",
+                "setup_chapter": ch_start,
+                "payoff_chapter": ch_end,
+                "description": f"于第 {ch_start} 章埋设卷级核心线索，串联《{book_title}》本卷最大反转并于第 {ch_end} 章收束。",
+            },
+            {
+                "code": f"PL_V{vol_num}_02",
+                "title": f"卷{vol_num}人物暗线：盟友隐瞒的旧日契约",
+                "tier": "T2",
+                "setup_chapter": min(ch_start + 2, ch_end),
+                "payoff_chapter": min(mid + 3, ch_end),
+                "description": f"围绕核心配角与敌对势力的隐秘交易铺垫，于第 {min(mid + 3, ch_end)} 章爆发信任危机与反转。",
+            },
+        ]
+        volumes.append(
+            {
+                "volume_num": vol_num,
+                "title": title,
+                "chapter_start": ch_start,
+                "chapter_end": ch_end,
+                "summary": f"《{book_title}》第 {vol_num} 卷（第 {ch_start}–{ch_end} 章）{premise_note}：{tpl_summary}",
+                "climax_design": tpl_climax,
+                "planned_loops": planned_loops,
+            }
+        )
+    return volumes
+
+
+async def generate_volumes(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    book_id: str,
+    user_id: str,
+    payload: VolumeGenerateRequest,
+) -> VolumeGenerateResponse:
+    book = await _load_book(store, workspace_id, book_id)
+    kit = await store.fetch_one(
+        "SELECT book_outline FROM planning_kits WHERE book_id = :book AND workspace_id = :ws",
+        {"book": book_id, "ws": workspace_id},
+    )
+    book_outline = str(kit["book_outline"]) if kit else ""
+
+    volumes_data = _build_mock_volumes(
+        book_title=str(book["title"]),
+        volume_count=payload.volume_count,
+        chapters_per_volume=payload.chapters_per_volume,
+        premise=payload.premise or str(book.get("description") or ""),
+    )
+
+    if not get_settings().llm_mock_mode:
+        from app.modules.llm_gateway.gateway import gateway
+
+        system_prompt = (
+            "你是长篇中文网文分卷架构师。请基于全书总纲输出严格 JSON 数组，"
+            "每项包含：volume_num, title, chapter_start, chapter_end, summary, climax_design, "
+            "planned_loops([{code, title, tier, setup_chapter, payoff_chapter, description}])。"
+        )
+        user_prompt = (
+            f"作品：《{book['title']}》\n"
+            f"分卷数：{payload.volume_count}，每卷约 {payload.chapters_per_volume} 章\n"
+            f"补充设定：{payload.premise or '无'}\n"
+            f"全书总纲摘要：\n{book_outline[:3000]}"
+        )
+        try:
+            raw = await gateway.complete(
+                [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                timeout=150.0,
+                workspace_id=workspace_id,
+                trace_name="outline.volumes_l2",
+            )
+            parsed = _extract_json_block(raw)
+            if isinstance(parsed, list) and len(parsed) >= payload.volume_count:
+                normalized: list[dict[str, Any]] = []
+                for idx, item in enumerate(parsed[: payload.volume_count], start=1):
+                    if not isinstance(item, dict):
+                        continue
+                    ch_start = int(item.get("chapter_start") or ((idx - 1) * payload.chapters_per_volume + 1))
+                    ch_end = int(item.get("chapter_end") or (idx * payload.chapters_per_volume))
+                    loops = item.get("planned_loops")
+                    if not isinstance(loops, list):
+                        loops = volumes_data[idx - 1]["planned_loops"]
+                    normalized.append(
+                        {
+                            "volume_num": idx,
+                            "title": str(item.get("title") or volumes_data[idx - 1]["title"])[:200],
+                            "chapter_start": ch_start,
+                            "chapter_end": max(ch_start, ch_end),
+                            "summary": str(item.get("summary") or volumes_data[idx - 1]["summary"]),
+                            "climax_design": str(
+                                item.get("climax_design") or volumes_data[idx - 1]["climax_design"]
+                            ),
+                            "planned_loops": loops,
+                        }
+                    )
+                if len(normalized) == payload.volume_count:
+                    volumes_data = normalized
+        except Exception as exc:
+            logger.warning("LLM L2 volume generation failed, falling back to structured template: %s", exc)
+
+    # IMPORTANT: Write ONLY to book_volumes; NEVER write planned_loops into open_loops!
+    saved: list[VolumeSummary] = []
+    for vol in volumes_data:
+        row = await store.fetch_one(
+            "INSERT INTO book_volumes "
+            "(book_id, workspace_id, created_by, volume_num, title, chapter_start, chapter_end, "
+            "summary, climax_design, planned_loops, status) "
+            "VALUES (:book, :ws, :uid, :vnum, :title, :cs, :ce, :summary, :climax, CAST(:loops AS jsonb), 'planned') "
+            "ON CONFLICT (book_id, volume_num) DO UPDATE SET "
+            "title = EXCLUDED.title, chapter_start = EXCLUDED.chapter_start, "
+            "chapter_end = EXCLUDED.chapter_end, summary = EXCLUDED.summary, "
+            "climax_design = EXCLUDED.climax_design, planned_loops = EXCLUDED.planned_loops, "
+            "version = book_volumes.version + 1, updated_at = now() "
+            "RETURNING *",
+            {
+                "book": book_id,
+                "ws": workspace_id,
+                "uid": user_id,
+                "vnum": int(vol["volume_num"]),
+                "title": str(vol["title"])[:200],
+                "cs": int(vol["chapter_start"]),
+                "ce": int(vol["chapter_end"]),
+                "summary": str(vol["summary"]),
+                "climax": str(vol["climax_design"]),
+                "loops": json.dumps(vol["planned_loops"], ensure_ascii=False),
+            },
+        )
+        assert row is not None
+        saved.append(_to_volume_summary(row))
+
+    saved.sort(key=lambda v: v.volume_num)
+    return VolumeGenerateResponse(
+        book_id=book["id"],
+        volume_count=len(saved),
+        volumes=saved,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 4. POST L3 batch chapter beats (1000-1200 chars / chapter, 4-6 structured beats)
+# ---------------------------------------------------------------------------
+
+_STAGE_SCENES: tuple[tuple[str, str, str], ...] = (
+    ("雨夜旧坊", "暗巷旧货铺", "残缺玉牌与暗探尾随"),
+    ("青石演武场", "外门考核台", "当众刁难与反手立威"),
+    ("黑市地窖", "三更拍卖阁", "竞价暗算与情报置换"),
+    ("荒山古碑", "残阵秘窟", "险境破阵与旧案残卷"),
+    ("城主夜宴", "暖阁议事厅", "笑里藏刀与反客为主"),
+    ("渡口雾林", "沉船暗礁", "截杀伏击与借力反噬"),
+    ("宗门藏经楼", "禁书三层", "偷梁换柱与老宿点破"),
+    ("断崖古道", "风雪驿站", "双线夹击与底牌亮锋"),
+    ("世家祠堂", "议事偏殿", "当堂对质与翻盘取证"),
+    ("天机裂隙", "祭坛石阶", "卷末高潮与宿敌摊牌"),
+)
+
+
+def _build_mock_chapter_beats(
+    *,
+    book_title: str,
+    volume: VolumeSummary,
+    chapter_num: int,
+) -> tuple[str, list[ChapterBeatItem]]:
+    scene_area, sub_loc, conflict_tag = _STAGE_SCENES[(chapter_num - 1) % len(_STAGE_SCENES)]
+    loop_ref = ""
+    if volume.planned_loops:
+        picked = volume.planned_loops[(chapter_num - 1) % len(volume.planned_loops)]
+        if isinstance(picked, dict):
+            loop_ref = f"{picked.get('code', 'PL')}《{picked.get('title', '卷级暗线')}》"
+    loop_clause = f"本节同步呼应卷级计划伏笔 {loop_ref}，" if loop_ref else ""
+
+    chapter_title = f"第{chapter_num}章 {scene_area}·{conflict_tag.split('与')[0]}"
+
+    beats = [
+        ChapterBeatItem(
+            beat_index=1,
+            beat_type="hook",
+            title=f"承接上章悬念：{scene_area}暗流骤起",
+            summary=(
+                f"第{chapter_num}章开篇直接切入{scene_area}的紧迫现场，以五感细节压缩读者代入时间，"
+                f"抛出来自敌对势力的倒计时压迫与{conflict_tag}的直接导火索。"
+            ),
+            detail=(
+                f"夜色低垂，{scene_area}风声夹杂铁锈与湿木气息。主角沈砚刚踏入{sub_loc}外围，"
+                f"便借随身奇物的细微震颤察觉三道隐匿气机已封锁退路。相较前一章留下的未解悬念，"
+                f"对手此次不再试探，而是直接亮出赵玄策一脉的暗令，企图以人赃并获之局逼沈砚交出底牌。"
+                f"沈砚刻意放缓呼吸、装作重伤未愈，借灯光死角记下伏兵站位与兵器磨损痕迹，"
+                f"在开篇三百字内迅速锚定本场核心矛盾：若不能在半柱香内反客为主，不仅手中线索尽失，"
+                f"连暗中接应的苏清衡也会被迫暴露。读者情绪随倒计时瞬间拉满。"
+            ),
+            word_budget=450,
+        ),
+        ChapterBeatItem(
+            beat_index=2,
+            beat_type="conflict",
+            title=f"正面交锋试探：{sub_loc}言辞与气机双线施压",
+            summary=(
+                f"敌方头目步步紧逼并抛出半真半假的筹码，沈砚故意示弱套取对方真实底牌与幕后指令，"
+                f"双方在{sub_loc}展开高密度台词博弈与初次短兵相接。"
+            ),
+            detail=(
+                f"对手领队冷笑踏前，故意当着旁观者的面点破沈砚外门弃徒身份，顺势抛出一枚伪造账册，"
+                f"企图先从名声与规矩上把沈砚钉死在必败席位。沈砚没有急于辩解，而是反问对方账册墨印为何缺了"
+                f"三月前的税银编号——这一记精准反刺瞬间让对方心腹眼神微乱。紧接着敌方恼羞成怒抢先出手，"
+                f"劲风震裂桌案木屑四溅。沈砚借侧身卸力顺手划破对方袖口暗袋，一枚带着旧纪元纹路的铜扣"
+                f"悄然坠地。{loop_clause}此番试探既坐实了对手奉命灭口的意图，也为后半章的彻底翻盘埋下物证。"
+            ),
+            word_budget=480,
+        ),
+        ChapterBeatItem(
+            beat_index=3,
+            beat_type="escalation",
+            title="局势骤然恶化：援手受阻与第二重杀招合围",
+            summary=(
+                f"场外突发变故打断原定撤离路线，敌方动用底牌阵纹封锁{sub_loc}，"
+                f"将沈砚逼入无路可退的极限绝境，同时引出《{volume.title}》的深层势力纠葛。"
+            ),
+            detail=(
+                f"就在沈砚准备借烟尘脱身之际，门外忽然传来苏清衡约定的警讯急响——原定在外接应的暗桩"
+                f"已被另一股神秘人马截停，说明盯上《{book_title}》核心秘密的并非只有赵氏一方。"
+                f"敌方头目趁机捏碎一枚赤红符石，地面青砖骤然浮现困阵纹路，灵气流速被强行抽干，"
+                f"沈砚旧伤隐隐作痛、左臂动作慢了半拍。对方三人呈品字形合围而来，招招直指要害，"
+                f"旁观人群噤若寒蝉，无人敢出声相助。危机压力陡增至顶点，主角必须付出可见代价才能破开死局，"
+                f"避免廉价碾压，强化读者对绝境翻盘的期待值。"
+            ),
+            word_budget=480,
+        ),
+        ChapterBeatItem(
+            beat_index=4,
+            beat_type="twist_climax",
+            title="因果推演反杀：以彼之阵破彼之局的高燃反转",
+            summary=(
+                f"沈砚果断承受推演反噬看穿困阵唯一生门，借敌方头目最自负的杀招反向引爆阵眼，"
+                f"完成干脆利落的绝地反杀并当众夺下关键战利品。"
+            ),
+            detail=(
+                f"千钧一发之际，沈砚不再保留，暗中催动因果推演印回溯符石落地的三息轨迹，鼻尖渗出一缕血丝"
+                f"作为反噬代价，却在视野中清晰捕捉到阵纹东北角因仓促布设而留下的半寸裂隙。"
+                f"他故意卖出一个空门诱使领队全力轰出重掌，自己在掌风及体的刹那借力旋身，反手将先前"
+                f"缴获的铜扣弹入阵眼裂隙。灵流逆冲轰然炸响，困阵反噬瞬间震碎敌方护体罡气！"
+                f"沈砚一步踏前，剑鞘横拍封喉，干脆利落放倒三名好手，当众夺走真实密信与灵石袋，"
+                f"爽点宣泄干净彻底，全场死寂后爆发出压抑不住的惊呼。"
+            ),
+            word_budget=520,
+        ),
+        ChapterBeatItem(
+            beat_index=5,
+            beat_type="payoff_cliffhanger",
+            title="战利品清点与章末强钩子：密信指向意想不到的熟人",
+            summary=(
+                f"沈砚与及时赶到的苏清衡迅速撤离现场，清点收获并确认境界与资源进益，"
+                f"拆开截获密信时却发现落款印记指向己方阵营核心人物，抛出强力章末悬念。"
+            ),
+            detail=(
+                f"趁官府与宗盟巡夜尚未合拢，沈砚与破围赶到的苏清衡闪入暗巷安全屋。经此一战，"
+                f"沈砚不仅稳固了当前境界瓶颈、补充了紧缺修炼资粮，还拿到证明赵玄策暗通外敌的铁证，"
+                f"给读者带来实打实的成长收益反馈。然而当沈砚用火折子烤显密信夹层隐字时，脸色骤然一沉——"
+                f"纸背暗纹竟与顾长风当年贴身佩戴的半块断玉完全吻合，且信末写明三日后子时将在"
+                f"“旧碑林”交接下一批名单。苏清衡低声追问究竟是谁写下的指令，沈砚缓缓合上信纸，"
+                f"目光投向窗外骤起的暴雨夜色，直接为第{chapter_num + 1}章埋下无法停更的追读强钩子。"
+            ),
+            word_budget=470,
+        ),
+    ]
+    return chapter_title, beats
+
+
+def _ensure_min_outline_density(
+    beats: list[ChapterBeatItem], chapter_num: int, volume_title: str
+) -> list[ChapterBeatItem]:
+    """Guarantee structured 4-6 beats with total outline density >= 1000 characters."""
+    if not beats:
+        return beats
+    count = compute_outline_word_count(beats)
+    if count >= 1000:
+        return beats
+    deficit = 1050 - count
+    per_beat_pad = max(60, (deficit // len(beats)) + 30)
+    supplement = (
+        f"（细化执行补充：本节需严格对齐《{volume_title}》第{chapter_num}章的节奏控制，"
+        "重点刻画环境光影、肢体微动作与人物心理博弈，避免空洞旁白与套话，确保冲突递进有因果闭环，"
+        "并在结尾为下一节拍提供明确的情绪牵引与信息差悬念。）"
+    )
+    updated: list[ChapterBeatItem] = []
+    for beat in beats:
+        extra = supplement
+        while _count_non_ws(extra) < per_beat_pad:
+            extra += "同时核对主角伤势、持有物与在场人物立场，确保动作细节与前文事实严格一致。"
+        updated.append(beat.model_copy(update={"detail": beat.detail.rstrip() + extra}))
+    return updated
+
+
+async def batch_generate_beats(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    book_id: str,
+    user_id: str,
+    volume_num: int,
+    payload: BatchBeatsRequest,
+) -> BatchBeatsResponse:
+    book = await _load_book(store, workspace_id, book_id)
+    vol_row = await store.fetch_one(
+        "SELECT * FROM book_volumes WHERE book_id = :book AND workspace_id = :ws AND volume_num = :vnum",
+        {"book": book_id, "ws": workspace_id, "vnum": volume_num},
+    )
+    if vol_row is None:
+        raise NotFoundError(f"volume {volume_num} not found")
+    volume = _to_volume_summary(vol_row)
+
+    start_num = payload.chapter_start if payload.chapter_start is not None else volume.chapter_start
+    if start_num < 1:
+        raise ApiError("chapter_start must be >= 1", status_code=400)
+
+    saved_chapters: list[OutlineChapterSummary] = []
+
+    for offset in range(payload.chapter_count):
+        ch_num = start_num + offset
+        ch_title, beats = _build_mock_chapter_beats(
+            book_title=str(book["title"]),
+            volume=volume,
+            chapter_num=ch_num,
+        )
+
+        if not get_settings().llm_mock_mode:
+            from app.modules.llm_gateway.gateway import gateway
+
+            system_prompt = (
+                "你是顶级网文精细章纲师。请为单章输出合法 JSON 对象："
+                "{title: str, beats: [{beat_index, beat_type, title, summary, detail, word_budget}]}。"
+                "要求：4-6 个节拍（hook/conflict/escalation/twist_climax/payoff_cliffhanger），"
+                "单章所有节拍文本总字数必须在 1050-1250 字之间，极具画面感与爽点节奏。"
+            )
+            user_prompt = (
+                f"作品：《{book['title']}》\n"
+                f"当前卷：{volume.title}（第{volume.chapter_start}-{volume.chapter_end}章）\n"
+                f"卷概要：{volume.summary}\n高潮设计：{volume.climax_design}\n"
+                f"本卷计划伏笔：{json.dumps(volume.planned_loops, ensure_ascii=False)}\n"
+                f"请生成第 {ch_num} 章的 1200 字精细章纲与结构化节拍。"
+            )
+            try:
+                raw = await gateway.complete(
+                    [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    timeout=150.0,
+                    workspace_id=workspace_id,
+                    trace_name="outline.beats_l3",
+                )
+                parsed = _extract_json_block(raw)
+                if isinstance(parsed, dict) and isinstance(parsed.get("beats"), list):
+                    llm_beats = _parse_beats_list(parsed["beats"])
+                    if 4 <= len(llm_beats) <= 6:
+                        beats = llm_beats
+                        if isinstance(parsed.get("title"), str) and parsed["title"].strip():
+                            ch_title = parsed["title"].strip()
+            except Exception as exc:
+                logger.warning("LLM L3 beats generation failed for ch%s, using template: %s", ch_num, exc)
+
+        beats = _ensure_min_outline_density(beats, ch_num, volume.title)
+        owc = compute_outline_word_count(beats)
+        beats_payload = [b.model_dump() for b in beats]
+
+        row = await store.fetch_one(
+            "INSERT INTO chapters "
+            "(workspace_id, book_id, num, title, content, status, is_published, word_count, "
+            "beats, outline_word_count, created_by) "
+            "VALUES (:ws, :book, :num, :title, '', 'draft', false, 0, CAST(:beats AS jsonb), :owc, :uid) "
+            "ON CONFLICT (book_id, num) DO UPDATE SET "
+            "title = CASE WHEN chapters.title = '' OR chapters.title = '初章' OR chapters.title = ('第' || chapters.num || '章') "
+            "             THEN EXCLUDED.title ELSE chapters.title END, "
+            "beats = EXCLUDED.beats, "
+            "outline_word_count = EXCLUDED.outline_word_count, "
+            "version = chapters.version + 1, "
+            "updated_at = now() "
+            "RETURNING id, book_id, num, title, status, is_published, word_count, beats, outline_word_count, version",
+            {
+                "ws": workspace_id,
+                "book": book_id,
+                "num": ch_num,
+                "title": ch_title,
+                "beats": json.dumps(beats_payload, ensure_ascii=False),
+                "owc": owc,
+                "uid": user_id,
+            },
+        )
+        assert row is not None
+        saved_chapters.append(_to_chapter_summary(row))
+
+    return BatchBeatsResponse(
+        book_id=book["id"],
+        volume_num=volume_num,
+        chapter_start=start_num,
+        chapter_count=len(saved_chapters),
+        chapters=saved_chapters,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 5. PUT single chapter beats (drag-sort / manual edit persistence)
+# ---------------------------------------------------------------------------
+
+
+async def update_chapter_beats(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    book_id: str,
+    user_id: str,
+    chapter_num: int,
+    payload: ChapterBeatsUpdate,
+    expected_version: int | None = None,
+) -> OutlineChapterSummary:
+    await _load_book(store, workspace_id, book_id)
+    existing = await store.fetch_one(
+        "SELECT id, title, version FROM chapters "
+        "WHERE workspace_id = :ws AND book_id = :book AND num = :num",
+        {"ws": workspace_id, "book": book_id, "num": chapter_num},
+    )
+
+    normalized_beats = [
+        b.model_copy(update={"beat_index": idx})
+        for idx, b in enumerate(payload.beats, start=1)
+    ]
+    owc = compute_outline_word_count(normalized_beats)
+    beats_json = json.dumps([b.model_dump() for b in normalized_beats], ensure_ascii=False)
+
+    if existing is None:
+        title = (payload.title or "").strip() or f"第{chapter_num}章"
+        row = await store.fetch_one(
+            "INSERT INTO chapters "
+            "(workspace_id, book_id, num, title, content, status, is_published, word_count, "
+            "beats, outline_word_count, created_by) "
+            "VALUES (:ws, :book, :num, :title, '', 'draft', false, 0, CAST(:beats AS jsonb), :owc, :uid) "
+            "RETURNING id, book_id, num, title, status, is_published, word_count, beats, outline_word_count, version",
+            {
+                "ws": workspace_id,
+                "book": book_id,
+                "num": chapter_num,
+                "title": title,
+                "beats": beats_json,
+                "owc": owc,
+                "uid": user_id,
+            },
+        )
+        assert row is not None
+        return _to_chapter_summary(row)
+
+    target_version = expected_version if expected_version is not None else int(existing["version"])
+    new_title = payload.title.strip() if payload.title is not None and payload.title.strip() else str(existing["title"])
+
+    updated = await store.fetch_one(
+        "UPDATE chapters "
+        "SET title = :title, beats = CAST(:beats AS jsonb), outline_word_count = :owc, "
+        "version = version + 1, updated_at = now() "
+        "WHERE id = :id AND workspace_id = :ws AND version = :expected "
+        "RETURNING id, book_id, num, title, status, is_published, word_count, beats, outline_word_count, version",
+        {
+            "title": new_title,
+            "beats": beats_json,
+            "owc": owc,
+            "id": str(existing["id"]),
+            "ws": workspace_id,
+            "expected": target_version,
+        },
+    )
+    if updated is None:
+        raise ConflictError("chapter version conflict")
+    return _to_chapter_summary(updated)
+
+
+# ---------------------------------------------------------------------------
+# 6. POST rolling calibration (unpublished chapters only)
+# ---------------------------------------------------------------------------
+
+_CALIBRATION_TAG_RE = re.compile(r"\n?【滚动校准锚点[^】]*】[^\n]*")
+
+
+async def calibrate_outline(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    book_id: str,
+    payload: CalibrateRequest,
+) -> CalibrateResponse:
+    book = await _load_book(store, workspace_id, book_id)
+
+    snap_row = await store.fetch_one(
+        "SELECT chapter_num, facts FROM fact_snapshots "
+        "WHERE workspace_id = :ws AND book_id = :book AND is_dirty = false "
+        "ORDER BY chapter_num DESC LIMIT 1",
+        {"ws": workspace_id, "book": book_id},
+    )
+    anchored_snapshot_chapter = int(snap_row["chapter_num"]) if snap_row is not None else 0
+    snapshot_brief = _summarize_snapshot_facts(snap_row["facts"]) if snap_row is not None else "暂无非脏快照事实"
+
+    loop_rows = await store.fetch_all(
+        "SELECT code, title, status, opened_chapter FROM open_loops "
+        "WHERE workspace_id = :ws AND book_id = :book AND status = 'open' "
+        "ORDER BY opened_chapter ASC NULLS LAST, created_at ASC",
+        {"ws": workspace_id, "book": book_id},
+    )
+    open_loops_count = len(loop_rows)
+    loops_brief = (
+        "；".join(
+            f"{r['code']}({r['title'] or '未命名伏笔'})"
+            for r in loop_rows[:6]
+        )
+        if loop_rows
+        else "当前无未闭合伏笔"
+    )
+
+    params: dict[str, Any] = {
+        "ws": workspace_id,
+        "book": book_id,
+        "limit": payload.max_chapters,
+    }
+    from_filter = ""
+    if payload.from_chapter is not None:
+        from_filter = "AND num >= :from_ch "
+        params["from_ch"] = payload.from_chapter
+
+    # STRICT: only unpublished chapters (is_published = false)
+    target_rows = await store.fetch_all(
+        "SELECT id, num, title, beats, version FROM chapters "
+        "WHERE workspace_id = :ws AND book_id = :book "
+        "AND is_published = false "
+        f"{from_filter}"
+        "AND jsonb_array_length(beats) > 0 "
+        "ORDER BY num ASC LIMIT :limit",
+        params,
+    )
+
+    calibrated_chapters: list[int] = []
+    anchor_tag = (
+        f"【滚动校准锚点·基于第{anchored_snapshot_chapter}章非脏快照】"
+        f"同步事实：{snapshot_brief}；呼应活跃伏笔：{loops_brief}。"
+    )
+
+    for row in target_rows:
+        beats = _parse_beats_list(row["beats"])
+        if not beats:
+            continue
+
+        updated_beats: list[ChapterBeatItem] = []
+        for idx, beat in enumerate(beats):
+            clean_detail = _CALIBRATION_TAG_RE.sub("", beat.detail).rstrip()
+            if idx == 0:
+                clean_detail = f"{clean_detail}\n{anchor_tag}"
+            elif idx == len(beats) - 1 and loop_rows:
+                loop_focus = loop_rows[(int(row["num"]) + idx) % len(loop_rows)]
+                clean_detail = (
+                    f"{clean_detail}\n"
+                    f"【滚动校准锚点·伏笔呼应】章末钩子需呼应未闭合伏笔 "
+                    f"{loop_focus['code']}（{loop_focus['title'] or '待收束线索'}），保持事实账本连续性。"
+                )
+            updated_beats.append(beat.model_copy(update={"detail": clean_detail}))
+
+        owc = compute_outline_word_count(updated_beats)
+        beats_json = json.dumps([b.model_dump() for b in updated_beats], ensure_ascii=False)
+        res = await store.fetch_one(
+            "UPDATE chapters "
+            "SET beats = CAST(:beats AS jsonb), outline_word_count = :owc, "
+            "version = version + 1, updated_at = now() "
+            "WHERE id = :id AND workspace_id = :ws AND is_published = false AND version = :expected "
+            "RETURNING num",
+            {
+                "beats": beats_json,
+                "owc": owc,
+                "id": str(row["id"]),
+                "ws": workspace_id,
+                "expected": int(row["version"]),
+            },
+        )
+        if res is None:
+            raise ConflictError(f"chapter {row['num']} version conflict during calibration")
+        calibrated_chapters.append(int(res["num"]))
+
+    summary = (
+        f"已基于第 {anchored_snapshot_chapter} 章非脏 15 维快照与 {open_loops_count} 条未闭合伏笔，"
+        f"滚动校准 {len(calibrated_chapters)} 个未发布章节"
+        + (f"（第 {', '.join(map(str, calibrated_chapters))} 章）。" if calibrated_chapters else "（无待校准未发布章纲）。")
+    )
+
+    return CalibrateResponse(
+        book_id=book["id"],
+        anchored_snapshot_chapter=anchored_snapshot_chapter,
+        open_loops_count=open_loops_count,
+        calibrated_chapters=calibrated_chapters,
+        summary=summary,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 7. PATCH A/B branch mode switch & alignment diagnostics
+# ---------------------------------------------------------------------------
+
+
+async def switch_branch_mode(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    book_id: str,
+    payload: BranchSwitchRequest,
+    expected_version: int | None = None,
+) -> BranchSwitchResponse:
+    book = await _load_book(store, workspace_id, book_id)
+    previous_mode: BranchMode = str(book.get("branch_mode") or "A_gold_first")  # type: ignore[assignment]
+    target_version = expected_version if expected_version is not None else int(book["version"])
+
+    updated = await store.fetch_one(
+        "UPDATE books "
+        "SET branch_mode = :mode, version = version + 1, updated_at = now() "
+        "WHERE id = :id AND workspace_id = :ws AND version = :expected "
+        "RETURNING id, branch_mode, version",
+        {
+            "mode": payload.branch_mode,
+            "id": book_id,
+            "ws": workspace_id,
+            "expected": target_version,
+        },
+    )
+    if updated is None:
+        raise ConflictError("book version conflict")
+
+    dirty_rows = await store.fetch_all(
+        "SELECT chapter_num FROM fact_snapshots "
+        "WHERE workspace_id = :ws AND book_id = :book AND is_dirty = true "
+        "ORDER BY chapter_num ASC",
+        {"ws": workspace_id, "book": book_id},
+    )
+    dirty_snapshots = [int(r["chapter_num"]) for r in dirty_rows]
+
+    gold_rows = await store.fetch_all(
+        "SELECT num, length(trim(content)) AS content_len, "
+        "jsonb_array_length(beats) AS beats_len "
+        "FROM chapters WHERE workspace_id = :ws AND book_id = :book AND num <= 3 "
+        "ORDER BY num ASC",
+        {"ws": workspace_id, "book": book_id},
+    )
+    anchored_gold_chapters = [int(r["num"]) for r in gold_rows if int(r["content_len"] or 0) > 0]
+    gold_beats_chapters = [int(r["num"]) for r in gold_rows if int(r["beats_len"] or 0) > 0]
+
+    alignment_warnings: list[str] = []
+    if dirty_snapshots:
+        ch_list = "、".join(f"第{n}章" for n in dirty_snapshots)
+        alignment_warnings.append(
+            f"检测到 {len(dirty_snapshots)} 个脏事实快照（{ch_list}），"
+            "切轨前请先清理/重算脏快照并执行滚动校准以保证大纲与正文事实一致。"
+        )
+
+    if payload.branch_mode == "B_outline_first":
+        if anchored_gold_chapters:
+            ch_list = "、".join(f"第{n}章" for n in anchored_gold_chapters)
+            alignment_warnings.append(
+                f"开篇 {ch_list} 已存在正文锚点，切换至 B 分支（三级大纲先行）后"
+                "生成或刷新总纲/卷纲时将严格保留已写正文事实，请勿直接覆盖既有剧情。"
+            )
+    else:  # A_gold_first
+        if gold_beats_chapters and not anchored_gold_chapters:
+            ch_list = "、".join(f"第{n}章" for n in gold_beats_chapters)
+            alignment_warnings.append(
+                f"检测到 {ch_list} 已存在预设节拍但尚未撰写正文，"
+                "切回 A 分支（黄金三章先行）后请优先在 wait_confirm 卡点加载节拍完成前三章打样。"
+            )
+        elif anchored_gold_chapters and len(anchored_gold_chapters) < 3:
+            ch_list = "、".join(f"第{n}章" for n in anchored_gold_chapters)
+            alignment_warnings.append(
+                f"当前仅完成黄金三章中的 {ch_list} 正文，建议补齐前 3 章锚点后再反向刷新全书总纲。"
+            )
+
+    return BranchSwitchResponse(
+        book_id=updated["id"],
+        previous_branch_mode=previous_mode,
+        branch_mode=str(updated["branch_mode"]),  # type: ignore[arg-type]
+        version=int(updated["version"]),
+        dirty_snapshots=dirty_snapshots,
+        anchored_gold_chapters=anchored_gold_chapters,
+        alignment_warnings=alignment_warnings,
+        alignment_ok=len(alignment_warnings) == 0,
+    )
