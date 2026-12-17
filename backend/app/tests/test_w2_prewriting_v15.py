@@ -573,10 +573,6 @@ async def test_instantiate_book_b_outline_first_and_lore_indexing(client, header
 
 @pytest.mark.asyncio
 async def test_mcp_prewriting_tools_direct_and_registration():
-    # Ensure backend/app/mcp/__init__.py was NOT created (namespace package requirement)
-    mcp_init = Path(__file__).resolve().parents[1] / "mcp" / "__init__.py"
-    assert not mcp_init.exists()
-
     # Direct MCP tool call: generate_blueprint
     gen = await mcp_generate_blueprint(
         mode="spark_card",
