@@ -5,6 +5,7 @@ import {
   CheckCheck,
   Crosshair,
   ShieldAlert,
+  ShieldCheck,
   Wand2,
   X,
 } from 'lucide-react'
@@ -28,6 +29,9 @@ export function SidecarReviewPanel() {
   const adoptDeslopDiff = useStudioStore((s) => s.adoptDeslopDiff)
   const dismissDeslopDiff = useStudioStore((s) => s.dismissDeslopDiff)
   const dismissGateWarning = useStudioStore((s) => s.dismissGateWarning)
+  const exemptGateWarningAsHardRule = useStudioStore(
+    (s) => s.exemptGateWarningAsHardRule
+  )
   const focusIssueInEditor = useStudioStore((s) => s.focusIssueInEditor)
 
   const [filter, setFilter] = useState<'all' | 'gate' | 'deslop'>('all')
@@ -171,11 +175,25 @@ export function SidecarReviewPanel() {
                   修正建议：{warning.suggestion}
                 </p>
 
-                <div className="mt-2.5 flex items-center justify-end gap-1.5">
+                <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5">
                   {isDismissed ? (
-                    <span className="text-[11px] text-muted-foreground">已忽略</span>
+                    <span className="text-[11px] text-muted-foreground">已忽略 / 已豁免</span>
                   ) : (
                     <>
+                      <Button
+                        id={`btn-exempt-gate-${warning.id}`}
+                        type="button"
+                        variant="teal"
+                        size="sm"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          exemptGateWarningAsHardRule(warning.id)
+                        }}
+                        title="豁免此门禁并将刻意设定沉淀至世界观硬约束，免疫后续同类误报"
+                      >
+                        <ShieldCheck className="h-3 w-3" />
+                        标记为刻意设定（豁免并沉淀规则）
+                      </Button>
                       <Button
                         type="button"
                         variant="outline"

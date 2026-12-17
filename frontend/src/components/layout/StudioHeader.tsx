@@ -4,11 +4,14 @@ import {
   BookOpen,
   BookOpenCheck,
   ChevronDown,
+  Compass,
   Download,
   FileCode2,
   FileText,
   History,
   KeyRound,
+  ListTree,
+  PenLine,
   Radio,
   ZapOff,
 } from 'lucide-react'
@@ -16,12 +19,17 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { IS_MOCK_MODE } from '@/services/workflowClient'
 import { useStudioStore } from '@/store/useStudioStore'
+import { cn } from '@/lib/utils'
 
 export function StudioHeader() {
   const workflowStep = useStudioStore((s) => s.workflowStep)
   const factSnapshot = useStudioStore((s) => s.factSnapshot)
   const byokConfig = useStudioStore((s) => s.byokConfig)
   const worldBible = useStudioStore((s) => s.worldBible)
+  const activeWorkspaceView = useStudioStore((s) => s.activeWorkspaceView)
+  const activeBranchMode = useStudioStore((s) => s.activeBranchMode)
+  const setActiveWorkspaceView = useStudioStore((s) => s.setActiveWorkspaceView)
+  const openOutlineDrawer = useStudioStore((s) => s.openOutlineDrawer)
   const openByokModal = useStudioStore((s) => s.openByokModal)
   const openBookSwitcher = useStudioStore((s) => s.openBookSwitcher)
   const openWorldBible = useStudioStore((s) => s.openWorldBible)
@@ -59,6 +67,39 @@ export function StudioHeader() {
         <span className="hidden text-sm font-semibold tracking-tight text-stone-900 sm:inline">
           墨衡
         </span>
+
+        {/* 模式切换胶囊：写作工作台 / 立项策划台 */}
+        <div className="flex shrink-0 items-center rounded-lg border bg-muted/60 p-0.5">
+          <button
+            id="nav-writing-studio"
+            type="button"
+            onClick={() => setActiveWorkspaceView('studio')}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
+              activeWorkspaceView === 'studio'
+                ? 'bg-card text-stone-900 shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+          >
+            <PenLine className="h-3 w-3 text-stone-700" />
+            <span>写作工作台</span>
+          </button>
+          <button
+            id="nav-prewriting-hub"
+            type="button"
+            onClick={() => setActiveWorkspaceView('prewriting')}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
+              activeWorkspaceView === 'prewriting'
+                ? 'bg-teal-700 text-white shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+          >
+            <Compass className="h-3 w-3" />
+            <span>立项策划台</span>
+          </button>
+        </div>
+
         <span className="hidden text-border sm:inline">/</span>
 
         {/* 书架切换入口 */}
@@ -67,11 +108,33 @@ export function StudioHeader() {
           type="button"
           onClick={openBookSwitcher}
           title="打开书架：切换作品或新建作品"
-          className="inline-flex max-w-[190px] items-center gap-1 rounded-md px-2 py-1 font-serif text-sm font-medium text-stone-900 transition-colors hover:bg-muted"
+          className="inline-flex max-w-[165px] items-center gap-1 rounded-md px-2 py-1 font-serif text-sm font-medium text-stone-900 transition-colors hover:bg-muted"
         >
           <span className="truncate">《{worldBible.title}》</span>
           <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         </button>
+
+        {/* 当前作品分支微标 */}
+        <Badge
+          variant={activeBranchMode === 'A_gold_first' ? 'amber' : 'teal'}
+          className="hidden shrink-0 font-mono text-[10px] lg:inline-flex"
+          title="当前作品开发分支，点击「三级大纲树」可随时切换并检查对齐"
+        >
+          {activeBranchMode === 'A_gold_first' ? 'A · 黄金三章' : 'B · 大纲骨架'}
+        </Badge>
+
+        {/* 三级大纲树快捷入口 */}
+        <Button
+          id="btn-open-outline-studio"
+          variant="ghost"
+          size="sm"
+          onClick={openOutlineDrawer}
+          title="打开三级重型大纲树（L1 总纲 / L2 分卷 / L3 精细章纲节拍）"
+          className="text-stone-700"
+        >
+          <ListTree className="h-3.5 w-3.5 text-amber-600" />
+          <span className="hidden md:inline">三级大纲树</span>
+        </Button>
 
         {/* 世界观圣经入口 */}
         <Button

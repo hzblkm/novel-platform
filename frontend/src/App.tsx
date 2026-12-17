@@ -8,6 +8,8 @@ import { ByokSettingsModal } from '@/components/modals/ByokSettingsModal'
 import { OptimisticLockModal } from '@/components/modals/OptimisticLockModal'
 import { WorldBibleModal } from '@/components/modals/WorldBibleModal'
 import { RightSidebar } from '@/components/right-sidebar/RightSidebar'
+import { OutlineStudioDrawer } from '@/features/outline/OutlineStudioDrawer'
+import { PrewritingHubView } from '@/features/prewriting/PrewritingHubView'
 import { useStudioStore } from '@/store/useStudioStore'
 import { cn } from '@/lib/utils'
 
@@ -53,6 +55,7 @@ function StudioToastBanner() {
 
 export default function App() {
   const hydrateWorkspace = useStudioStore((s) => s.hydrateWorkspace)
+  const activeWorkspaceView = useStudioStore((s) => s.activeWorkspaceView)
 
   useEffect(() => {
     void hydrateWorkspace()
@@ -61,11 +64,16 @@ export default function App() {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
       <StudioHeader />
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <LeftSidebar />
-        <CenterEditorPane />
-        <RightSidebar />
-      </div>
+      {activeWorkspaceView === 'prewriting' ? (
+        <PrewritingHubView />
+      ) : (
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <LeftSidebar />
+          <CenterEditorPane />
+          <RightSidebar />
+        </div>
+      )}
+      <OutlineStudioDrawer />
       <BookSwitcherModal />
       <WorldBibleModal />
       <ByokSettingsModal />
