@@ -16,6 +16,7 @@ import argparse
 import datetime as dt
 import json
 import re
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -140,6 +141,27 @@ def evaluate_mock_case(case: dict[str, Any]) -> tuple[bool, str]:
     return True, "[Mock 分层门禁] 一致性校验通过"
 
 
+def evaluate_pacing_mock_case(case: dict[str, Any]) -> tuple[bool, str, dict[str, Any]]:
+    backend_dir = Path(__file__).resolve().parents[1] / "backend"
+    if str(backend_dir) not in sys.path:
+        sys.path.insert(0, str(backend_dir))
+    from app.modules.trend_profile.pacing_eval import evaluate_pacing
+
+    platform = str(case.get("platform_target") or ("qidian" if case.get("category") == "pacing_qidian" else "fanqie"))
+    result = evaluate_pacing(
+        str(case.get("draft_excerpt") or ""),
+        platform_target=platform,
+        open_loops=case.get("open_loops") or [],
+        world_state_snapshot=case.get("world_state_snapshot") or {},
+        profile=case.get("profile") if isinstance(case.get("profile"), dict) else None,
+    )
+    violations = result.get("violations") or []
+    if violations:
+        reason = "; ".join(f"[{v['rule']}] {v['message']}" for v in violations[:3])
+        return False, reason, result["metrics"]
+    return True, f"Pacing eval passed ({platform}, score={result['score']})", result["metrics"]
+
+
 def evaluate_api_case(
     case: dict[str, Any],
     base_url: str,
@@ -151,18 +173,20 @@ def evaluate_api_case(
     期望后端返回 JSON：{"passed": bool, "reason": str, ...}（亦兼容 expected 字段如 "ok" / "violations"）。
     """
     url = f"{base_url.rstrip('/')}/{endpoint.lstrip('/')}"
-    payload = json.dumps(
-        {
-            "case_id": case["id"],
-            "category": case["category"],
-            "planted_chapter": case["planted_chapter"],
-            "test_chapter": case["test_chapter"],
-            "world_state_snapshot": case["world_state_snapshot"],
-            "open_loops": case["open_loops"],
-            "draft_excerpt": case["draft_excerpt"],
-        },
-        ensure_ascii=False,
-    ).encode("utf-8")
+    payload_dict: dict[str, Any] = {
+        "case_id": case["id"],
+        "category": case["category"],
+        "planted_chapter": case.get("planted_chapter", 0),
+        "test_chapter": case.get("test_chapter", 0),
+        "world_state_snapshot": case.get("world_state_snapshot") or {},
+        "open_loops": case.get("open_loops") or [],
+        "draft_excerpt": case.get("draft_excerpt", ""),
+    }
+    if case.get("platform_target"):
+        payload_dict["platform_target"] = case["platform_target"]
+    if case.get("profile"):
+        payload_dict["profile"] = case["profile"]
+    payload = json.dumps(payload_dict, ensure_ascii=False).encode("utf-8")
 
     req = urllib.request.Request(
         url,
@@ -308,13 +332,95 @@ def render_markdown_report(
     return "\n".join(lines)
 
 
+def _run_suite_cases(
+    cases: list[dict[str, Any]],
+    *,
+    mode: str,
+    base_url: str,
+    endpoint: str,
+    timeout: float,
+    concurrency: int,
+    is_pacing: bool,
+) -> list[CaseResult]:
+    def _run_one(case: dict[str, Any]) -> CaseResult:
+        t0 = time.perf_counter()
+        err: str | None = None
+        if mode == "mock":
+            if is_pacing:
+                predicted_pass, reason, _ = evaluate_pacing_mock_case(case)
+            else:
+                predicted_pass, reason = evaluate_mock_case(case)
+        else:
+            predicted_pass, reason, err = evaluate_api_case(
+                case, base_url, endpoint, timeout
+            )
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        return CaseResult(
+            case_id=case["id"],
+            category=case["category"],
+            expected_pass=bool(case["expected_pass"]),
+            predicted_pass=predicted_pass,
+            latency_ms=elapsed_ms,
+            reason=reason,
+            error=err,
+        )
+
+    if mode == "api" and concurrency > 1:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            return list(pool.map(_run_one, cases))
+    return [_run_one(case) for case in cases]
+
+
+def render_pacing_markdown_section(results: list[CaseResult]) -> list[str]:
+    overall = compute_metrics(results)
+    lines = [
+        "",
+        "## 平台化节拍评测汇总 (Pacing Eval)",
+        "",
+        f"- 样本总数：`{overall['total']}`，Accuracy：**{pct(overall['accuracy'])}**，Recall：**{pct(overall['recall'])}**，FPR：**{pct(overall['fpr'])}**",
+        "",
+        "| 平台赛道 | 用例数 | TP / FN / TN / FP | Accuracy | Recall | FPR |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: |",
+    ]
+    for cat, label in (("pacing_fanqie", "番茄 (fanqie)"), ("pacing_qidian", "起点 (qidian)")):
+        sub = [r for r in results if r.category == cat]
+        if not sub:
+            continue
+        m = compute_metrics(sub)
+        lines.append(
+            f"| {label} | {m['total']} | {m['tp']} / {m['fn']} / {m['tn']} / {m['fp']} | "
+            f"**{pct(m['accuracy'])}** | **{pct(m['recall'])}** | **{pct(m['fpr'])}** |"
+        )
+    return lines
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="长篇网文跨章一致性与去 AI 味评测跑分工具")
+    parser = argparse.ArgumentParser(description="长篇网文跨章一致性与平台化节拍评测跑分工具")
+    parser.add_argument(
+        "--suite",
+        choices=("consistency", "pacing", "all"),
+        default="consistency",
+        help="评测套件：consistency（默认）/ pacing（番茄&起点节拍）/ all",
+    )
+    parser.add_argument(
+        "--platform",
+        choices=("all", "fanqie", "qidian"),
+        default="all",
+        help="当 suite 包含 pacing 时筛选平台：all / fanqie / qidian",
+    )
     parser.add_argument(
         "--input",
         type=Path,
         default=Path("evals/consistency_cases.jsonl"),
-        help="输入 JSONL 评测集路径（默认 evals/consistency_cases.jsonl）",
+        help="输入一致性 JSONL 评测集路径（默认 evals/consistency_cases.jsonl）",
+    )
+    parser.add_argument(
+        "--pacing-input",
+        type=Path,
+        default=Path("evals/pacing_cases.jsonl"),
+        help="输入平台节拍 JSONL 评测集路径（默认 evals/pacing_cases.jsonl）",
     )
     parser.add_argument(
         "--output",
@@ -352,58 +458,70 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    if not args.input.exists():
-        raise FileNotFoundError(f"找不到评测集文件: {args.input}")
+    report_parts: list[str] = []
 
-    cases = [
-        json.loads(line)
-        for line in args.input.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-
-    def _run_one(case: dict[str, Any]) -> CaseResult:
-        t0 = time.perf_counter()
-        err: str | None = None
-        if args.mode == "mock":
-            predicted_pass, reason = evaluate_mock_case(case)
-        else:
-            predicted_pass, reason, err = evaluate_api_case(
-                case, args.base_url, args.endpoint, args.timeout
+    if args.suite in {"consistency", "all"}:
+        if not args.input.exists():
+            raise FileNotFoundError(f"找不到评测集文件: {args.input}")
+        c_cases = [
+            json.loads(line)
+            for line in args.input.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        c_results = _run_suite_cases(
+            c_cases,
+            mode=args.mode,
+            base_url=args.base_url,
+            endpoint=args.endpoint,
+            timeout=args.timeout,
+            concurrency=args.concurrency,
+            is_pacing=False,
+        )
+        report_parts.append(
+            render_markdown_report(
+                results=c_results,
+                mode=args.mode,
+                input_path=args.input,
+                base_url=args.base_url if args.mode == "api" else None,
             )
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        return CaseResult(
-            case_id=case["id"],
-            category=case["category"],
-            expected_pass=bool(case["expected_pass"]),
-            predicted_pass=predicted_pass,
-            latency_ms=elapsed_ms,
-            reason=reason,
-            error=err,
+        )
+        overall_c = compute_metrics(c_results)
+        print(
+            f"[run_eval] suite=consistency mode={args.mode} cases={overall_c['total']} "
+            f"accuracy={pct(overall_c['accuracy'])} recall={pct(overall_c['recall'])} "
+            f"fpr={pct(overall_c['fpr'])}"
         )
 
-    if args.mode == "api" and args.concurrency > 1:
-        from concurrent.futures import ThreadPoolExecutor
+    if args.suite in {"pacing", "all"}:
+        if not args.pacing_input.exists():
+            raise FileNotFoundError(f"找不到节拍评测集文件: {args.pacing_input}")
+        p_cases = [
+            json.loads(line)
+            for line in args.pacing_input.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        if args.platform != "all":
+            p_cases = [c for c in p_cases if c.get("platform_target") == args.platform]
+        p_results = _run_suite_cases(
+            p_cases,
+            mode=args.mode,
+            base_url=args.base_url,
+            endpoint=args.endpoint,
+            timeout=args.timeout,
+            concurrency=args.concurrency,
+            is_pacing=True,
+        )
+        report_parts.append("\n".join(render_pacing_markdown_section(p_results)))
+        overall_p = compute_metrics(p_results)
+        print(
+            f"[run_eval] suite=pacing platform={args.platform} mode={args.mode} "
+            f"cases={overall_p['total']} accuracy={pct(overall_p['accuracy'])} "
+            f"recall={pct(overall_p['recall'])} fpr={pct(overall_p['fpr'])}"
+        )
 
-        with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
-            results = list(pool.map(_run_one, cases))
-    else:
-        results = [_run_one(case) for case in cases]
-
-    report_md = render_markdown_report(
-        results=results,
-        mode=args.mode,
-        input_path=args.input,
-        base_url=args.base_url if args.mode == "api" else None,
-    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(report_md, encoding="utf-8")
-
-    overall = compute_metrics(results)
-    print(
-        f"[run_eval] mode={args.mode} cases={overall['total']} "
-        f"accuracy={pct(overall['accuracy'])} recall={pct(overall['recall'])} "
-        f"fpr={pct(overall['fpr'])} -> report saved to {args.output}"
-    )
+    args.output.write_text("\n".join(report_parts), encoding="utf-8")
+    print(f"[run_eval] report saved to {args.output}")
     return 0
 
 

@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from app.core.config import get_settings
 from app.modules.pipeline.deslop import scan_deslop
 from app.modules.pipeline.semantic import run_sidecar
+from app.modules.trend_profile.pacing_eval import evaluate_pacing
 
 router = APIRouter(prefix="/api/v1/evals", tags=["evals"])
 
@@ -64,12 +65,15 @@ class EvalCheckRequest(BaseModel):
     world_state_snapshot: dict[str, Any] = Field(default_factory=dict)
     open_loops: list[dict[str, Any]] = Field(default_factory=list)
     draft_excerpt: str = ""
+    platform_target: str | None = None
+    profile: dict[str, Any] | None = None
 
 
 class EvalCheckResponse(BaseModel):
     passed: bool
     reason: str
     violations: list[dict[str, Any]] = Field(default_factory=list)
+    metrics: dict[str, Any] | None = None
 
 
 def _is_flashback_context(snapshot: dict[str, Any], excerpt: str) -> bool:
@@ -209,6 +213,35 @@ def _run_deterministic_eval(req: EvalCheckRequest) -> list[dict[str, Any]]:
 
 @router.post("/check", response_model=EvalCheckResponse)
 async def check_eval_case(req: EvalCheckRequest) -> EvalCheckResponse:
+    if req.category in {"pacing_fanqie", "pacing_qidian", "pacing"} or (
+        req.platform_target and req.category.startswith("pacing")
+    ):
+        platform = req.platform_target or (
+            "qidian" if req.category == "pacing_qidian" else "fanqie"
+        )
+        pacing_result = evaluate_pacing(
+            req.draft_excerpt,
+            platform_target=platform,
+            open_loops=req.open_loops,
+            world_state_snapshot=req.world_state_snapshot,
+            profile=req.profile,
+        )
+        violations = pacing_result["violations"]
+        if violations:
+            reason = "; ".join(f"[{v['rule']}] {v['message']}" for v in violations[:3])
+            return EvalCheckResponse(
+                passed=False,
+                reason=reason,
+                violations=violations,
+                metrics=pacing_result["metrics"],
+            )
+        return EvalCheckResponse(
+            passed=True,
+            reason=f"Platform pacing eval passed ({platform}, score={pacing_result['score']})",
+            violations=[],
+            metrics=pacing_result["metrics"],
+        )
+
     violations = _run_deterministic_eval(req)
 
     # Layer 2 semantic gate when real LLM mode is enabled and Layer 1 passed

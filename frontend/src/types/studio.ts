@@ -119,6 +119,8 @@ export interface BookProject {
   workspace_id: string
   created_by: string
   version?: number
+  trend_profile_id?: string | null
+  trend_profile_version?: number | null
   worldBible: WorldBible
   volumes: VolumeNode[]
   activeChapterId: string
@@ -160,6 +162,9 @@ export interface ChapterItem {
   word_count: number
   content: string
   is_dirty?: boolean
+  style_dirty?: boolean
+  style_dirty_reason?: string
+  applied_profile_version?: number | null
 }
 
 export interface VolumeNode {

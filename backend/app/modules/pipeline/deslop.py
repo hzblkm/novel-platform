@@ -4,9 +4,9 @@ Signal taxonomy and comparison corpus follow oh-story-claudecode (MIT),
 re-implemented in Python. See THIRD_PARTY_NOTICES.md. No JS source is copied.
 """
 
+from dataclasses import dataclass, field
 import re
-from dataclasses import dataclass
-from typing import Callable
+from typing import Any, Callable, Sequence
 
 REVIEW_REQUIRED = "review_required"
 ADVISORY = "advisory"
@@ -125,3 +125,93 @@ def by_severity(hits: list[DeslopHit], severity: str) -> list[DeslopHit]:
 
 def signal_names() -> tuple[str, ...]:
     return tuple(signal.rule for signal in SIGNALS)
+
+
+_PROFILE_DIALOGUE_RE = re.compile(r"(?:“[^”]*”|「[^」]*」|\"[^\"]*\")")
+_PROFILE_NON_SPACE_RE = re.compile(r"\S")
+
+
+@dataclass(frozen=True)
+class ProfileStyleMetrics:
+    char_count: int
+    paragraph_count: int
+    avg_paragraph_chars: float
+    dialogue_ratio: float
+    exposition_ratio: float
+    banned_hits: tuple[str, ...]
+    banned_hit_count: int
+    should_mark_style_dirty: bool
+    violations: tuple[str, ...] = field(default_factory=tuple)
+
+
+def scan_profile_style_metrics(
+    text: str,
+    *,
+    full_banned_phrases: Sequence[str],
+    chapter_rhythm: dict[str, Any] | None = None,
+) -> ProfileStyleMetrics:
+    """Zero-LLM deterministic rule scanner against full banned lexicon & chapter rhythm metrics."""
+    body = text.strip()
+    total_chars = len(_PROFILE_NON_SPACE_RE.findall(body))
+    paragraphs = [p.strip() for p in re.split(r"\n+", body) if p.strip()]
+    para_count = max(1, len(paragraphs)) if body else 0
+    avg_para_chars = round(total_chars / para_count, 2) if para_count else 0.0
+
+    dialogue_chars = sum(
+        len(_PROFILE_NON_SPACE_RE.findall(m)) for m in _PROFILE_DIALOGUE_RE.findall(body)
+    )
+    dialogue_ratio = round(min(1.0, dialogue_chars / max(1, total_chars)), 4) if total_chars else 0.0
+
+    expo_chars = 0
+    for para in paragraphs:
+        has_dialogue = bool(_PROFILE_DIALOGUE_RE.search(para))
+        para_len = len(_PROFILE_NON_SPACE_RE.findall(para))
+        if not has_dialogue and para_len >= 100:
+            expo_chars += para_len
+    exposition_ratio = round(min(1.0, expo_chars / max(1, total_chars)), 4) if total_chars else 0.0
+
+    matched: list[str] = []
+    hit_count = 0
+    for phrase in full_banned_phrases:
+        cleaned = str(phrase or "").strip()
+        if not cleaned:
+            continue
+        cnt = body.count(cleaned)
+        if cnt > 0:
+            hit_count += cnt
+            matched.append(cleaned)
+
+    rhythm = chapter_rhythm or {}
+    max_para_limit = int(rhythm.get("max_avg_paragraph_chars") or 120)
+    min_dialogue = float(rhythm.get("min_dialogue_ratio") or 0.25)
+    max_expo = float(rhythm.get("max_exposition_ratio") or 0.25)
+
+    violations: list[str] = []
+    if hit_count >= 2:
+        violations.append(
+            f"命中完整禁用词库 {hit_count} 处（{', '.join(matched[:4])}），触发自动文风修复标记"
+        )
+    if total_chars >= 200 and avg_para_chars > max_para_limit * 1.25:
+        violations.append(
+            f"段均字数 {avg_para_chars:.0f} 字超过上限阈值 {round(max_para_limit * 1.25)} 字"
+        )
+    if total_chars >= 300 and dialogue_ratio < min_dialogue * 0.6:
+        violations.append(
+            f"对话占比 {round(dialogue_ratio * 100, 1)}% 低于策略要求（≥{round(min_dialogue * 100)}%）"
+        )
+    if total_chars >= 300 and exposition_ratio > max_expo * 1.35:
+        violations.append(
+            f"纯说明性长段占比 {round(exposition_ratio * 100, 1)}% 过高（阈值 {round(max_expo * 135, 1)}%）"
+        )
+
+    return ProfileStyleMetrics(
+        char_count=total_chars,
+        paragraph_count=para_count,
+        avg_paragraph_chars=avg_para_chars,
+        dialogue_ratio=dialogue_ratio,
+        exposition_ratio=exposition_ratio,
+        banned_hits=tuple(matched),
+        banned_hit_count=hit_count,
+        should_mark_style_dirty=bool(violations),
+        violations=tuple(violations),
+    )

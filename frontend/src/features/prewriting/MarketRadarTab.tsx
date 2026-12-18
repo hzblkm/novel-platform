@@ -32,6 +32,7 @@ import {
   type MarketRankItem,
   type PrewritingKitSummary,
 } from '@/api/prewriting'
+import type { PuaReportSummary } from '@/api/trendProfile'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useStudioStore } from '@/store/useStudioStore'
@@ -407,6 +408,8 @@ export function MarketRadarTab({
   const [activeKitBoard, setActiveKitBoard] = useState('男频新书巅峰榜 TOP 10')
   const [normalizedItems, setNormalizedItems] = useState<MarketRankItem[]>([])
   const [insights, setInsights] = useState<MarketInsights | null>(null)
+  const [puaReport, setPuaReport] = useState<PuaReportSummary | null>(null)
+  const [puaWarnings, setPuaWarnings] = useState<string[]>([])
   const [regeneratedConcepts, setRegeneratedConcepts] = useState<CandidateConcept[] | null>(null)
   const [regeneratingIdeas, setRegeneratingIdeas] = useState(false)
   const [useFocusCombo, setUseFocusCombo] = useState(true)
@@ -522,6 +525,8 @@ export function MarketRadarTab({
         setActiveKitCategory('ALL')
         setNormalizedItems(detail.normalized_items)
         setInsights(detail.market_insights ?? null)
+        setPuaReport(detail.pua_report ?? null)
+        setPuaWarnings(detail.pua_warnings ?? [])
         setRegeneratedConcepts(null)
       }
     } catch {
@@ -540,6 +545,8 @@ export function MarketRadarTab({
     setActiveKitId(null)
     setNormalizedItems([])
     setInsights(null)
+    setPuaReport(null)
+    setPuaWarnings([])
     setRegeneratedConcepts(null)
   }
 
@@ -552,6 +559,8 @@ export function MarketRadarTab({
       setActiveKitCategory('ALL')
       setNormalizedItems(detail.normalized_items)
       setInsights(detail.market_insights ?? null)
+      setPuaReport(detail.pua_report ?? null)
+      setPuaWarnings(detail.pua_warnings ?? [])
       setRegeneratedConcepts(null)
       showToast(`已切换查看档案「${detail.title}」`, 'info')
     } catch (err) {
@@ -808,6 +817,8 @@ export function MarketRadarTab({
         setActiveKitCategory('ALL')
         setNormalizedItems(res.normalized_items)
         setInsights(res.market_insights)
+        setPuaReport(res.pua_report ?? null)
+        setPuaWarnings(res.pua_warnings ?? [])
         setRegeneratedConcepts(null)
         await refreshKits(false)
         showToast(
@@ -834,6 +845,8 @@ export function MarketRadarTab({
         setActiveKitCategory('ALL')
         setNormalizedItems(res.normalized_items)
         setInsights(res.market_insights)
+        setPuaReport(res.pua_report ?? null)
+        setPuaWarnings(res.pua_warnings ?? [])
         setRegeneratedConcepts(null)
         await refreshKits(false)
         showToast(`已清洗 ${res.normalized_items.length} 条榜单条目并生成赛道分析`, 'success')
@@ -858,6 +871,8 @@ export function MarketRadarTab({
       setActiveKitCategory('ALL')
       setNormalizedItems(res.normalized_items)
       setInsights(res.market_insights)
+      setPuaReport(res.pua_report ?? null)
+      setPuaWarnings(res.pua_warnings ?? [])
       setRegeneratedConcepts(null)
       await refreshKits(false)
       showToast(`截图识别完成，已提取 ${res.normalized_items.length} 条榜单数据`, 'success')
@@ -1354,6 +1369,55 @@ export function MarketRadarTab({
                     {cat.name} ({cat.count})
                   </button>
                 ))}
+              </div>
+            )}
+
+            {/* Unicode PUA 字体混淆隔离警告横幅（保留分类数值与明文最新章节） */}
+            {(puaReport?.has_pua || puaWarnings.length > 0) && (
+              <div
+                id="pua-quarantine-banner"
+                className="rounded-xl border border-amber-300 bg-amber-50/80 px-4 py-3 text-xs text-amber-950 shadow-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-amber-900">
+                    <AlertTriangle className="h-4 w-4 text-amber-600" />
+                    Unicode PUA 字体混淆乱码分级防护已生效
+                  </span>
+                  {puaReport && (
+                    <Badge variant="amber" className="font-mono text-[10px]">
+                      隔离 {puaReport.contaminated_items}/{puaReport.total_items} 本乱码文本
+                    </Badge>
+                  )}
+                </div>
+                {puaWarnings.map((warn, idx) => (
+                  <p key={idx} className="mt-1 text-[11.5px] leading-relaxed text-amber-900">
+                    {warn}
+                  </p>
+                ))}
+                {puaReport?.category_stats && puaReport.category_stats.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {puaReport.category_stats.slice(0, 6).map((stat) => (
+                      <span
+                        key={stat.category}
+                        className="inline-flex items-center gap-1 rounded border border-amber-200 bg-white/80 px-2 py-0.5 text-[10.5px] text-stone-800"
+                      >
+                        <strong className="text-amber-900">{stat.category}</strong>
+                        <span>{stat.book_count}本</span>
+                        <span>· 均读 {(stat.avg_reads / 10000).toFixed(1)}万</span>
+                        {stat.surge_count > 0 && <span>· 飙升 {stat.surge_count}</span>}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {puaReport?.plaintext_last_chapters && puaReport.plaintext_last_chapters.length > 0 && (
+                  <div className="mt-2 border-t border-amber-200/80 pt-2 text-[10.5px] text-stone-700">
+                    <span className="font-semibold text-amber-900">已保留明文最新章节样本：</span>
+                    {puaReport.plaintext_last_chapters
+                      .slice(0, 4)
+                      .map((ch) => `[${ch.category}] ${ch.last_chapter}`)
+                      .join(' ｜ ')}
+                  </div>
+                )}
               </div>
             )}
 

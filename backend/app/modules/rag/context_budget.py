@@ -62,6 +62,7 @@ def build_chapter_context(
     previous_snapshot: FactSnapshot | None,
     active_loops: list[dict],
     rag_hits: list[HybridHit],
+    profile_slice: str | None = None,
     budget_tokens: int = 8000,
 ) -> ContextBundle:
     snapshot_text = (
@@ -75,13 +76,17 @@ def build_chapter_context(
     rag_text = "\n".join(
         f"[{hit.chapter_num or '?'}] {hit.content}" for hit in rag_hits
     )
-    return allocate(
-        [
-            ContextSection("风格预设", 1, style_preset),
-            ContextSection("本章细纲", 2, chapter_outline),
-            ContextSection("上一章15维快照", 3, snapshot_text),
-            ContextSection("常驻未闭合伏笔", 4, loops_text),
-            ContextSection("RRF召回Top-K", 5, rag_text),
-        ],
-        budget_tokens,
-    )
+    # Arbitration invariant (ledger > profile): snapshot & active loops have
+    # strictly lower priority integer (= higher retention priority) than profile_slice.
+    sections = [
+        ContextSection("风格预设", 1, style_preset),
+        ContextSection("本章细纲", 2, chapter_outline),
+        ContextSection("上一章15维快照", 3, snapshot_text),
+        ContextSection("常驻未闭合伏笔", 4, loops_text),
+    ]
+    if profile_slice and profile_slice.strip():
+        sections.append(
+            ContextSection("风向与文风策略切片（低于ledger事实）", 5, profile_slice.strip())
+        )
+    sections.append(ContextSection("RRF召回Top-K", 6, rag_text))
+    return allocate(sections, budget_tokens)

@@ -88,6 +88,7 @@ class PrewritingIngestRequest(BaseModel):
     captured_at: str = ""
     ingest_plugin: str = "standard_json"
     items: list[BoardItem] = Field(default_factory=list)
+    categories: list[dict[str, Any]] = Field(default_factory=list)
     raw_text: str | None = None
     csv_text: str | None = None
     image_base64: str | None = None
@@ -113,6 +114,8 @@ class PrewritingIngestResponse(BaseModel):
     normalized_items: list[BoardItem]
     market_insights: MarketInsights
     version: int = 1
+    pua_report: dict[str, Any] | None = None
+    pua_warnings: list[str] = Field(default_factory=list)
 
 
 class PlanningKitSummary(BaseModel):
@@ -189,6 +192,8 @@ class InstantiateBookRequest(BaseModel):
     branch_mode: BranchMode = "A_gold_first"
     title_override: str | None = None
     author: str = ""
+    trend_profile_id: str | None = None
+    platform_target: Literal["fanqie", "qidian", "custom"] | None = None
 
 
 class InstantiateBookResponse(BaseModel):
@@ -199,6 +204,8 @@ class InstantiateBookResponse(BaseModel):
     lore_chunks_indexed: int
     hard_constraints_count: int
     custom_style_profile: dict[str, Any]
+    trend_profile_id: str | None = None
+    trend_profile_version: int | None = None
 
 
 class PluginRecord(BaseModel):

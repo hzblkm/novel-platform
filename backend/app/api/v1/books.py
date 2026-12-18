@@ -84,6 +84,12 @@ def _book_to_summary(row: dict[str, Any], bible_map: dict[str, Any]) -> BookSumm
         version=int(row["version"]),
         world_bible=bible,
         updated_at=_iso(row["updated_at"]),
+        trend_profile_id=row.get("trend_profile_id"),
+        trend_profile_version=(
+            int(row["trend_profile_version"])
+            if row.get("trend_profile_version") is not None
+            else None
+        ),
     )
 
 
@@ -238,6 +244,30 @@ async def update_world_bible(
     return _book_to_summary(dict(updated), bibles)
 
 
+def _chapter_to_summary(row: dict[str, Any]) -> ChapterSummary:
+    return ChapterSummary(
+        id=row["id"],
+        workspace_id=row["workspace_id"],
+        created_by=row["created_by"],
+        book_id=row["book_id"],
+        num=int(row["num"]),
+        title=row["title"],
+        content=row["content"],
+        status=row["status"],
+        is_published=bool(row["is_published"]),
+        word_count=int(row["word_count"] or _count_words(row["content"])),
+        version=int(row["version"]),
+        updated_at=_iso(row["updated_at"]),
+        style_dirty=bool(row.get("style_dirty") or False),
+        style_dirty_reason=str(row.get("style_dirty_reason") or ""),
+        applied_profile_version=(
+            int(row["applied_profile_version"])
+            if row.get("applied_profile_version") is not None
+            else None
+        ),
+    )
+
+
 @router.get("/books/{book_id}/chapters", response_model=list[ChapterSummary])
 async def list_chapters(
     book_id: UUID, store: StoreDep, tenant: TenantDep
@@ -246,23 +276,7 @@ async def list_chapters(
         "SELECT * FROM chapters WHERE workspace_id = :ws AND book_id = :book ORDER BY num ASC",
         {"ws": tenant.workspace_id, "book": str(book_id)},
     )
-    return [
-        ChapterSummary(
-            id=r["id"],
-            workspace_id=r["workspace_id"],
-            created_by=r["created_by"],
-            book_id=r["book_id"],
-            num=int(r["num"]),
-            title=r["title"],
-            content=r["content"],
-            status=r["status"],
-            is_published=bool(r["is_published"]),
-            word_count=int(r["word_count"] or _count_words(r["content"])),
-            version=int(r["version"]),
-            updated_at=_iso(r["updated_at"]),
-        )
-        for r in rows
-    ]
+    return [_chapter_to_summary(r) for r in rows]
 
 
 @router.post("/books/{book_id}/chapters", response_model=ChapterSummary, status_code=201)
@@ -308,20 +322,7 @@ async def create_chapter(
         },
     )
     assert row is not None
-    return ChapterSummary(
-        id=row["id"],
-        workspace_id=row["workspace_id"],
-        created_by=row["created_by"],
-        book_id=row["book_id"],
-        num=int(row["num"]),
-        title=row["title"],
-        content=row["content"],
-        status=row["status"],
-        is_published=bool(row["is_published"]),
-        word_count=int(row["word_count"]),
-        version=int(row["version"]),
-        updated_at=_iso(row["updated_at"]),
-    )
+    return _chapter_to_summary(dict(row))
 
 
 @router.get("/books/{book_id}/chapters/{num}", response_model=ChapterSummary)
@@ -334,20 +335,7 @@ async def get_chapter(
     )
     if row is None:
         raise NotFoundError("chapter not found")
-    return ChapterSummary(
-        id=row["id"],
-        workspace_id=row["workspace_id"],
-        created_by=row["created_by"],
-        book_id=row["book_id"],
-        num=int(row["num"]),
-        title=row["title"],
-        content=row["content"],
-        status=row["status"],
-        is_published=bool(row["is_published"]),
-        word_count=int(row["word_count"] or _count_words(row["content"])),
-        version=int(row["version"]),
-        updated_at=_iso(row["updated_at"]),
-    )
+    return _chapter_to_summary(dict(row))
 
 
 @router.get("/books/{book_id}/snapshots", response_model=list[SnapshotSummary])

@@ -419,6 +419,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/chapters/{num}/style-rewrite:
+    post:
+      tags:
+      - chapters
+      summary: Style Rewrite Chapter Endpoint
+      operationId: style_rewrite_chapter_endpoint_api_v1_books__book_id__chapters__num__style_rewrite_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: num
+        in: path
+        required: true
+        schema:
+          type: integer
+          exclusiveMinimum: 0
+          title: Num
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Style Rewrite Chapter Endpoint Api V1 Books  Book
+                  Id  Chapters  Num  Style Rewrite Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/books/{book_id}/snapshots/{num}:
     patch:
       tags:
@@ -706,6 +743,924 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/outline/tree:
+    get:
+      tags:
+      - outline
+      summary: Get Outline Tree
+      operationId: get_outline_tree_api_v1_books__book_id__outline_tree_get
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutlineTreeResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/outline/book:
+    post:
+      tags:
+      - outline
+      summary: Generate Book Outline
+      operationId: generate_book_outline_api_v1_books__book_id__outline_book_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OutlineBookRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutlineBookResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/volumes/generate:
+    post:
+      tags:
+      - outline
+      summary: Generate Volumes
+      operationId: generate_volumes_api_v1_books__book_id__volumes_generate_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VolumeGenerateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VolumeGenerateResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/volumes/{vol_num}/beats/batch:
+    post:
+      tags:
+      - outline
+      summary: Batch Generate Beats
+      operationId: batch_generate_beats_api_v1_books__book_id__volumes__vol_num__beats_batch_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: vol_num
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          title: Vol Num
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchBeatsRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchBeatsResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/chapters/{num}/beats:
+    put:
+      tags:
+      - outline
+      summary: Update Chapter Beats
+      operationId: update_chapter_beats_api_v1_books__book_id__chapters__num__beats_put
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: num
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          title: Num
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChapterBeatsUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutlineChapterSummary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/outline/calibrate:
+    post:
+      tags:
+      - outline
+      summary: Calibrate Outline
+      operationId: calibrate_outline_api_v1_books__book_id__outline_calibrate_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalibrateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalibrateResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/branch:
+    patch:
+      tags:
+      - outline
+      summary: Switch Branch
+      operationId: switch_branch_api_v1_books__book_id__branch_patch
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BranchSwitchRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BranchSwitchResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/ingest:
+    post:
+      tags:
+      - prewriting
+      summary: Post Ingest Market Board
+      operationId: post_ingest_market_board_api_v1_prewriting_ingest_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrewritingIngestRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrewritingIngestResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/kits:
+    get:
+      tags:
+      - prewriting
+      summary: Get Kits
+      operationId: get_kits_api_v1_prewriting_kits_get
+      parameters:
+      - name: source_mode
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Mode
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlanningKitSummary'
+                title: Response Get Kits Api V1 Prewriting Kits Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/remix-candidates:
+    get:
+      tags:
+      - prewriting
+      summary: Get Remix Candidates
+      operationId: get_remix_candidates_api_v1_prewriting_remix_candidates_get
+      parameters:
+      - name: source
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source
+      - name: q
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Q
+      - name: tag
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tag
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RemixCandidate'
+                title: Response Get Remix Candidates Api V1 Prewriting Remix Candidates
+                  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/kits/{kit_id}:
+    get:
+      tags:
+      - prewriting
+      summary: Get Kit Detail
+      operationId: get_kit_detail_api_v1_prewriting_kits__kit_id__get
+      parameters:
+      - name: kit_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Kit Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanningKitSummary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - prewriting
+      summary: Delete Kit Endpoint
+      operationId: delete_kit_endpoint_api_v1_prewriting_kits__kit_id__delete
+      parameters:
+      - name: kit_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Kit Id
+      - name: force
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Force
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeletePlanningKitResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/kits/batch-delete:
+    post:
+      tags:
+      - prewriting
+      summary: Post Batch Delete Kits
+      operationId: post_batch_delete_kits_api_v1_prewriting_kits_batch_delete_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchDeletePlanningKitsRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchDeletePlanningKitsResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/kits/{kit_id}/ideas/regenerate:
+    post:
+      tags:
+      - prewriting
+      summary: Post Regenerate Kit Ideas
+      operationId: post_regenerate_kit_ideas_api_v1_prewriting_kits__kit_id__ideas_regenerate_post
+      parameters:
+      - name: kit_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Kit Id
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegenerateIdeasRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegenerateIdeasResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/plugins:
+    get:
+      tags:
+      - prewriting
+      summary: Get Plugins
+      operationId: get_plugins_api_v1_prewriting_plugins_get
+      parameters:
+      - name: category
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Category
+      - name: enabled_only
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Enabled Only
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PluginRecord'
+                title: Response Get Plugins Api V1 Prewriting Plugins Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - prewriting
+      summary: Post Register Plugin
+      description: Register an external or custom plugin manifest (accepts wrapped
+        or top-level manifest JSON).
+      operationId: post_register_plugin_api_v1_prewriting_plugins_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              title: Body
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginRecord'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - prewriting
+      summary: Patch Plugin By Body
+      operationId: patch_plugin_by_body_api_v1_prewriting_plugins_patch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PluginUpdateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginRecord'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/plugins/{plugin_id}:
+    patch:
+      tags:
+      - prewriting
+      summary: Patch Plugin By Path
+      operationId: patch_plugin_by_path_api_v1_prewriting_plugins__plugin_id__patch
+      parameters:
+      - name: plugin_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Plugin Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PluginUpdateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginRecord'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/spark-cards/draw:
+    post:
+      tags:
+      - prewriting
+      summary: Post Draw Spark Cards
+      operationId: post_draw_spark_cards_api_v1_prewriting_spark_cards_draw_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SparkCardDrawRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SparkCardDrawResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/blueprints/generate:
+    post:
+      tags:
+      - prewriting
+      summary: Post Generate Blueprint
+      operationId: post_generate_blueprint_api_v1_prewriting_blueprints_generate_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlueprintGenerateRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlueprintGenerateResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/blueprints/{kit_id}/instantiate:
+    post:
+      tags:
+      - prewriting
+      summary: Post Instantiate Book
+      operationId: post_instantiate_book_api_v1_prewriting_blueprints__kit_id__instantiate_post
+      parameters:
+      - name: kit_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Kit Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InstantiateBookRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstantiateBookResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/trend-profiles/presets:
+    get:
+      tags:
+      - trend-profiles
+      summary: Get Trend Profile Presets
+      operationId: get_trend_profile_presets_api_v1_trend_profiles_presets_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/TrendProfilePreset'
+                type: array
+                title: Response Get Trend Profile Presets Api V1 Trend Profiles Presets
+                  Get
+  /api/v1/trend-profiles:
+    get:
+      tags:
+      - trend-profiles
+      summary: Get Trend Profiles
+      operationId: get_trend_profiles_api_v1_trend_profiles_get
+      parameters:
+      - name: platform_target
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Platform Target
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TrendProfileSummary'
+                title: Response Get Trend Profiles Api V1 Trend Profiles Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - trend-profiles
+      summary: Create Trend Profile
+      operationId: create_trend_profile_api_v1_trend_profiles_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrendProfileCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrendProfileSummary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/trend-profiles/{profile_id}:
+    get:
+      tags:
+      - trend-profiles
+      summary: Get Trend Profile
+      operationId: get_trend_profile_api_v1_trend_profiles__profile_id__get
+      parameters:
+      - name: profile_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Profile Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrendProfileSummary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - trend-profiles
+      summary: Patch Trend Profile
+      operationId: patch_trend_profile_api_v1_trend_profiles__profile_id__patch
+      parameters:
+      - name: profile_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Profile Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrendProfilePatch'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrendProfilePatchResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/trend-profiles/{profile_id}/revisions:
+    get:
+      tags:
+      - trend-profiles
+      summary: Get Trend Profile Revisions
+      operationId: get_trend_profile_revisions_api_v1_trend_profiles__profile_id__revisions_get
+      parameters:
+      - name: profile_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Profile Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TrendProfileRevisionSummary'
+                title: Response Get Trend Profile Revisions Api V1 Trend Profiles  Profile
+                  Id  Revisions Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/trend-profile:
+    put:
+      tags:
+      - trend-profiles
+      summary: Put Book Trend Profile
+      operationId: put_book_trend_profile_api_v1_books__book_id__trend_profile_put
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BindBookProfileRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookProfileBindingResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/kits/{kit_id}/freeze-profile:
+    post:
+      tags:
+      - trend-profiles
+      summary: Post Freeze Kit Profile
+      operationId: post_freeze_kit_profile_api_v1_prewriting_kits__kit_id__freeze_profile_post
+      parameters:
+      - name: kit_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Kit Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FreezeProfileRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrendProfileSummary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /health:
     get:
       tags:
@@ -724,6 +1679,286 @@ paths:
                 title: Response Health Health Get
 components:
   schemas:
+    BatchBeatsRequest:
+      properties:
+        chapter_start:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: Chapter Start
+        chapter_count:
+          type: integer
+          maximum: 20.0
+          minimum: 1.0
+          title: Chapter Count
+          default: 5
+      type: object
+      title: BatchBeatsRequest
+    BatchBeatsResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        volume_num:
+          type: integer
+          title: Volume Num
+        chapter_start:
+          type: integer
+          title: Chapter Start
+        chapter_count:
+          type: integer
+          title: Chapter Count
+        chapters:
+          items:
+            $ref: '#/components/schemas/OutlineChapterSummary'
+          type: array
+          title: Chapters
+      type: object
+      required:
+      - book_id
+      - volume_num
+      - chapter_start
+      - chapter_count
+      title: BatchBeatsResponse
+    BatchDeletePlanningKitsRequest:
+      properties:
+        kit_ids:
+          items:
+            type: string
+          type: array
+          minItems: 1
+          title: Kit Ids
+        force:
+          type: boolean
+          title: Force
+          default: false
+      type: object
+      title: BatchDeletePlanningKitsRequest
+      description: Request to batch-delete multiple planning kits in the current workspace.
+    BatchDeletePlanningKitsResponse:
+      properties:
+        deleted_ids:
+          items:
+            type: string
+          type: array
+          title: Deleted Ids
+        skipped_instantiated_ids:
+          items:
+            type: string
+          type: array
+          title: Skipped Instantiated Ids
+        not_found_ids:
+          items:
+            type: string
+          type: array
+          title: Not Found Ids
+        deleted_count:
+          type: integer
+          title: Deleted Count
+          default: 0
+      type: object
+      title: BatchDeletePlanningKitsResponse
+      description: Summary of batch planning kit deletion.
+    BindBookProfileRequest:
+      properties:
+        profile_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Profile Id
+      type: object
+      title: BindBookProfileRequest
+    BlueprintGenerateRequest:
+      properties:
+        mode:
+          type: string
+          enum:
+          - market_radar
+          - single_deconstruct
+          - forge_remix
+          - spark_card
+          title: Mode
+        kit_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Kit Id
+        payload:
+          additionalProperties: true
+          type: object
+          title: Payload
+      type: object
+      required:
+      - mode
+      title: BlueprintGenerateRequest
+    BlueprintGenerateResponse:
+      properties:
+        kit_id:
+          type: string
+          title: Kit Id
+        source_mode:
+          type: string
+          title: Source Mode
+        status:
+          type: string
+          title: Status
+        version:
+          type: integer
+          title: Version
+        blueprint:
+          $ref: '#/components/schemas/BookBlueprint'
+        deconstruction_notes:
+          additionalProperties: true
+          type: object
+          title: Deconstruction Notes
+        extracted_style:
+          additionalProperties: true
+          type: object
+          title: Extracted Style
+        spark_grids:
+          anyOf:
+          - additionalProperties:
+              items:
+                additionalProperties: true
+                type: object
+              type: array
+            type: object
+          - type: 'null'
+          title: Spark Grids
+      type: object
+      required:
+      - kit_id
+      - source_mode
+      - status
+      - version
+      - blueprint
+      title: BlueprintGenerateResponse
+    BoardItem:
+      properties:
+        rank:
+          type: integer
+          minimum: 1.0
+          title: Rank
+          default: 1
+        title:
+          type: string
+          minLength: 1
+          title: Title
+        tags:
+          items:
+            type: string
+          type: array
+          title: Tags
+        heat_metric:
+          additionalProperties: true
+          type: object
+          title: Heat Metric
+        word_count:
+          type: integer
+          minimum: 0.0
+          title: Word Count
+          default: 0
+        summary:
+          type: string
+          title: Summary
+          default: ''
+        extra:
+          additionalProperties: true
+          type: object
+          title: Extra
+      type: object
+      required:
+      - title
+      title: BoardItem
+      description: Canonical board ranking entry accepted by Market Radar.
+    BookBlueprint:
+      properties:
+        title:
+          type: string
+          minLength: 1
+          title: Title
+        genre:
+          type: string
+          minLength: 1
+          title: Genre
+        target_words:
+          type: integer
+          minimum: 10000.0
+          title: Target Words
+          default: 1000000
+        default_style_preset:
+          type: string
+          enum:
+          - fierce_action
+          - dark_mystery
+          - classical_elegance
+          title: Default Style Preset
+          default: fierce_action
+        synopsis:
+          type: string
+          minLength: 1
+          title: Synopsis
+        tags:
+          items:
+            type: string
+          type: array
+          title: Tags
+        protagonist:
+          additionalProperties: true
+          type: object
+          title: Protagonist
+        golden_finger:
+          additionalProperties: true
+          type: object
+          title: Golden Finger
+        opening_hook:
+          type: string
+          minLength: 1
+          title: Opening Hook
+        hard_constraints:
+          items:
+            additionalProperties:
+              type: string
+            type: object
+          type: array
+          title: Hard Constraints
+        style_profile:
+          additionalProperties: true
+          type: object
+          title: Style Profile
+        deconstruction_norm_markdown:
+          type: string
+          minLength: 1
+          title: Deconstruction Norm Markdown
+        socratic_checks:
+          items:
+            additionalProperties:
+              type: string
+            type: object
+          type: array
+          title: Socratic Checks
+        source_mode:
+          type: string
+          minLength: 1
+          title: Source Mode
+        kit_id:
+          type: string
+          minLength: 1
+          title: Kit Id
+      type: object
+      required:
+      - title
+      - genre
+      - synopsis
+      - opening_hook
+      - deconstruction_norm_markdown
+      - source_mode
+      - kit_id
+      title: BookBlueprint
+      description: Unified Pre-Writing handover contract returned by all four blueprint
+        modes.
     BookCreate:
       properties:
         title:
@@ -758,6 +1993,33 @@ components:
       required:
       - title
       title: BookCreate
+    BookProfileBindingResponse:
+      properties:
+        book_id:
+          type: string
+          title: Book Id
+        version:
+          type: integer
+          title: Version
+        trend_profile_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Trend Profile Id
+        trend_profile_version:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Trend Profile Version
+        profile:
+          anyOf:
+          - $ref: '#/components/schemas/TrendProfileSummary'
+          - type: 'null'
+      type: object
+      required:
+      - book_id
+      - version
+      title: BookProfileBindingResponse
     BookSummary:
       properties:
         id:
@@ -798,6 +2060,17 @@ components:
         updated_at:
           type: string
           title: Updated At
+        trend_profile_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Trend Profile Id
+        trend_profile_version:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Trend Profile Version
       type: object
       required:
       - id
@@ -813,6 +2086,65 @@ components:
       - world_bible
       - updated_at
       title: BookSummary
+    BranchSwitchRequest:
+      properties:
+        branch_mode:
+          type: string
+          enum:
+          - A_gold_first
+          - B_outline_first
+          title: Branch Mode
+      type: object
+      required:
+      - branch_mode
+      title: BranchSwitchRequest
+    BranchSwitchResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        previous_branch_mode:
+          type: string
+          enum:
+          - A_gold_first
+          - B_outline_first
+          title: Previous Branch Mode
+        branch_mode:
+          type: string
+          enum:
+          - A_gold_first
+          - B_outline_first
+          title: Branch Mode
+        version:
+          type: integer
+          title: Version
+        dirty_snapshots:
+          items:
+            type: integer
+          type: array
+          title: Dirty Snapshots
+        anchored_gold_chapters:
+          items:
+            type: integer
+          type: array
+          title: Anchored Gold Chapters
+        alignment_warnings:
+          items:
+            type: string
+          type: array
+          title: Alignment Warnings
+        alignment_ok:
+          type: boolean
+          title: Alignment Ok
+      type: object
+      required:
+      - book_id
+      - previous_branch_mode
+      - branch_mode
+      - version
+      - alignment_ok
+      title: BranchSwitchResponse
     ByokSettingsResponse:
       properties:
         provider:
@@ -865,6 +2197,97 @@ components:
           title: Api Key
       type: object
       title: ByokSettingsUpdate
+    CalibrateRequest:
+      properties:
+        from_chapter:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: From Chapter
+        max_chapters:
+          type: integer
+          maximum: 50.0
+          minimum: 1.0
+          title: Max Chapters
+          default: 10
+      type: object
+      title: CalibrateRequest
+    CalibrateResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        anchored_snapshot_chapter:
+          type: integer
+          title: Anchored Snapshot Chapter
+        open_loops_count:
+          type: integer
+          title: Open Loops Count
+        calibrated_chapters:
+          items:
+            type: integer
+          type: array
+          title: Calibrated Chapters
+        summary:
+          type: string
+          title: Summary
+      type: object
+      required:
+      - book_id
+      - anchored_snapshot_chapter
+      - open_loops_count
+      - summary
+      title: CalibrateResponse
+    ChapterBeatItem:
+      properties:
+        beat_index:
+          type: integer
+          minimum: 1.0
+          title: Beat Index
+        beat_type:
+          type: string
+          title: Beat Type
+        title:
+          type: string
+          title: Title
+        summary:
+          type: string
+          title: Summary
+        detail:
+          type: string
+          title: Detail
+        word_budget:
+          type: integer
+          maximum: 3000.0
+          minimum: 100.0
+          title: Word Budget
+          default: 450
+      type: object
+      required:
+      - beat_index
+      - beat_type
+      - title
+      - summary
+      - detail
+      title: ChapterBeatItem
+    ChapterBeatsUpdate:
+      properties:
+        beats:
+          items:
+            $ref: '#/components/schemas/ChapterBeatItem'
+          type: array
+          title: Beats
+        title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Title
+      type: object
+      required:
+      - beats
+      title: ChapterBeatsUpdate
     ChapterCreate:
       properties:
         num:
@@ -890,6 +2313,44 @@ components:
           default: false
       type: object
       title: ChapterCreate
+    ChapterRhythm:
+      properties:
+        word_count_min:
+          type: integer
+          maximum: 12000.0
+          minimum: 500.0
+          title: Word Count Min
+          default: 2000
+        word_count_max:
+          type: integer
+          maximum: 15000.0
+          minimum: 800.0
+          title: Word Count Max
+          default: 2500
+        max_exposition_ratio:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Max Exposition Ratio
+          default: 0.2
+        min_dialogue_ratio:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Min Dialogue Ratio
+          default: 0.3
+        max_avg_paragraph_chars:
+          type: integer
+          maximum: 600.0
+          minimum: 20.0
+          title: Max Avg Paragraph Chars
+          default: 100
+        cliffhanger_required:
+          type: boolean
+          title: Cliffhanger Required
+          default: true
+      type: object
+      title: ChapterRhythm
     ChapterSummary:
       properties:
         id:
@@ -932,6 +2393,19 @@ components:
         updated_at:
           type: string
           title: Updated At
+        style_dirty:
+          type: boolean
+          title: Style Dirty
+          default: false
+        style_dirty_reason:
+          type: string
+          title: Style Dirty Reason
+          default: ''
+        applied_profile_version:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Applied Profile Version
       type: object
       required:
       - id
@@ -971,6 +2445,54 @@ components:
           title: Is Published
       type: object
       title: ChapterUpdate
+    CharacterNode:
+      properties:
+        id:
+          type: string
+          title: Id
+        name:
+          type: string
+          title: Name
+        role:
+          type: string
+          title: Role
+        faction:
+          type: string
+          title: Faction
+          default: ''
+        power_tier:
+          type: string
+          title: Power Tier
+          default: ''
+        arc:
+          type: string
+          title: Arc
+          default: ''
+        traits:
+          items:
+            type: string
+          type: array
+          title: Traits
+      type: object
+      required:
+      - id
+      - name
+      - role
+      title: CharacterNode
+    CharacterTreeData:
+      properties:
+        characters:
+          items:
+            $ref: '#/components/schemas/CharacterNode'
+          type: array
+          title: Characters
+        faction_bonds:
+          items:
+            $ref: '#/components/schemas/FactionBond'
+          type: array
+          title: Faction Bonds
+      type: object
+      title: CharacterTreeData
     ConfirmRequest:
       properties:
         decision:
@@ -983,6 +2505,30 @@ components:
           default: ''
       type: object
       title: ConfirmRequest
+    DeletePlanningKitResponse:
+      properties:
+        kit_id:
+          type: string
+          title: Kit Id
+        deleted:
+          type: boolean
+          title: Deleted
+          default: true
+        unlinked_book_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Unlinked Book Id
+        forced:
+          type: boolean
+          title: Forced
+          default: false
+      type: object
+      required:
+      - kit_id
+      title: DeletePlanningKitResponse
+      description: Result of deleting a planning kit from the workspace inspiration
+        pool.
     EvalCheckRequest:
       properties:
         case_id:
@@ -1015,6 +2561,17 @@ components:
           type: string
           title: Draft Excerpt
           default: ''
+        platform_target:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Platform Target
+        profile:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Profile
       type: object
       title: EvalCheckRequest
     EvalCheckResponse:
@@ -1031,11 +2588,101 @@ components:
             type: object
           type: array
           title: Violations
+        metrics:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Metrics
       type: object
       required:
       - passed
       - reason
       title: EvalCheckResponse
+    FactionBond:
+      properties:
+        source:
+          type: string
+          title: Source
+        target:
+          type: string
+          title: Target
+        relation:
+          type: string
+          title: Relation
+        tension:
+          type: string
+          title: Tension
+          default: ''
+        evolution:
+          type: string
+          title: Evolution
+          default: ''
+      type: object
+      required:
+      - source
+      - target
+      - relation
+      title: FactionBond
+    FreezeProfileRequest:
+      properties:
+        platform_target:
+          type: string
+          enum:
+          - fanqie
+          - qidian
+          - custom
+          title: Platform Target
+          default: fanqie
+        preset_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Preset Key
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+        tone_anchor_samples:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Tone Anchor Samples
+        banned_phrases_top:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Banned Phrases Top
+      type: object
+      title: FreezeProfileRequest
+    GoldenChapterBeat:
+      properties:
+        chapter_num:
+          type: integer
+          enum:
+          - 1
+          - 2
+          - 3
+          title: Chapter Num
+        must_hit:
+          type: string
+          minLength: 1
+          title: Must Hit
+        hook_type:
+          type: string
+          minLength: 1
+          title: Hook Type
+      type: object
+      required:
+      - chapter_num
+      - must_hit
+      - hook_type
+      title: GoldenChapterBeat
     HTTPValidationError:
       properties:
         detail:
@@ -1070,6 +2717,87 @@ components:
       - title
       - rule
       title: HardConstraintRuleSchema
+    InstantiateBookRequest:
+      properties:
+        branch_mode:
+          type: string
+          enum:
+          - A_gold_first
+          - B_outline_first
+          title: Branch Mode
+          default: A_gold_first
+        title_override:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Title Override
+        author:
+          type: string
+          title: Author
+          default: ''
+        trend_profile_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Trend Profile Id
+        platform_target:
+          anyOf:
+          - type: string
+            enum:
+            - fanqie
+            - qidian
+            - custom
+          - type: 'null'
+          title: Platform Target
+      type: object
+      title: InstantiateBookRequest
+    InstantiateBookResponse:
+      properties:
+        book_id:
+          type: string
+          title: Book Id
+        kit_id:
+          type: string
+          title: Kit Id
+        branch_mode:
+          type: string
+          enum:
+          - A_gold_first
+          - B_outline_first
+          title: Branch Mode
+        title:
+          type: string
+          title: Title
+        lore_chunks_indexed:
+          type: integer
+          title: Lore Chunks Indexed
+        hard_constraints_count:
+          type: integer
+          title: Hard Constraints Count
+        custom_style_profile:
+          additionalProperties: true
+          type: object
+          title: Custom Style Profile
+        trend_profile_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Trend Profile Id
+        trend_profile_version:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Trend Profile Version
+      type: object
+      required:
+      - book_id
+      - kit_id
+      - branch_mode
+      - title
+      - lore_chunks_indexed
+      - hard_constraints_count
+      - custom_style_profile
+      title: InstantiateBookResponse
     LoreDocumentCreate:
       properties:
         filename:
@@ -1120,6 +2848,36 @@ components:
       - preview
       - uploaded_at
       title: LoreDocumentSummary
+    MarketInsights:
+      properties:
+        track_and_tags:
+          additionalProperties: true
+          type: object
+          title: Track And Tags
+        title_synopsis_formulas:
+          additionalProperties: true
+          type: object
+          title: Title Synopsis Formulas
+        reader_pain_points:
+          additionalProperties: true
+          type: object
+          title: Reader Pain Points
+        candidate_sparks:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: Candidate Sparks
+      type: object
+      required:
+      - track_and_tags
+      - title_synopsis_formulas
+      - reader_pain_points
+      - candidate_sparks
+      title: MarketInsights
+      description: Four-block structured commercial market analysis.
     OpenLoopSummary:
       properties:
         id:
@@ -1199,6 +2957,584 @@ components:
           title: Closed Chapter
       type: object
       title: OpenLoopUpdate
+    OutlineBookRequest:
+      properties:
+        module:
+          type: string
+          enum:
+          - all
+          - mainline
+          - power_system
+          - character_tree
+          - faction_bonds
+          title: Module
+          default: all
+        premise:
+          type: string
+          title: Premise
+          default: ''
+        target_chapters:
+          type: integer
+          maximum: 5000.0
+          minimum: 10.0
+          title: Target Chapters
+          default: 300
+      type: object
+      title: OutlineBookRequest
+    OutlineBookResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        module:
+          type: string
+          enum:
+          - all
+          - mainline
+          - power_system
+          - character_tree
+          - faction_bonds
+          title: Module
+        branch_mode:
+          type: string
+          enum:
+          - A_gold_first
+          - B_outline_first
+          title: Branch Mode
+        anchor_injected:
+          type: boolean
+          title: Anchor Injected
+        anchored_chapters:
+          items:
+            type: integer
+          type: array
+          title: Anchored Chapters
+        book_outline:
+          type: string
+          title: Book Outline
+        character_tree:
+          $ref: '#/components/schemas/CharacterTreeData'
+        faction_bonds:
+          items:
+            $ref: '#/components/schemas/FactionBond'
+          type: array
+          title: Faction Bonds
+        outline_modules:
+          additionalProperties:
+            type: string
+          type: object
+          title: Outline Modules
+        version:
+          type: integer
+          title: Version
+      type: object
+      required:
+      - book_id
+      - module
+      - branch_mode
+      - anchor_injected
+      - book_outline
+      - version
+      title: OutlineBookResponse
+    OutlineChapterSummary:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        num:
+          type: integer
+          title: Num
+        title:
+          type: string
+          title: Title
+        status:
+          type: string
+          title: Status
+        is_published:
+          type: boolean
+          title: Is Published
+        word_count:
+          type: integer
+          title: Word Count
+        beats:
+          items:
+            $ref: '#/components/schemas/ChapterBeatItem'
+          type: array
+          title: Beats
+        outline_word_count:
+          type: integer
+          title: Outline Word Count
+        version:
+          type: integer
+          title: Version
+      type: object
+      required:
+      - id
+      - book_id
+      - num
+      - title
+      - status
+      - is_published
+      - word_count
+      - outline_word_count
+      - version
+      title: OutlineChapterSummary
+    OutlineTreeResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        title:
+          type: string
+          title: Title
+        branch_mode:
+          type: string
+          enum:
+          - A_gold_first
+          - B_outline_first
+          title: Branch Mode
+        custom_style_profile:
+          additionalProperties: true
+          type: object
+          title: Custom Style Profile
+        book_outline:
+          type: string
+          title: Book Outline
+          default: ''
+        character_tree:
+          $ref: '#/components/schemas/CharacterTreeData'
+        volumes:
+          items:
+            $ref: '#/components/schemas/VolumeSummary'
+          type: array
+          title: Volumes
+        chapters:
+          items:
+            $ref: '#/components/schemas/OutlineChapterSummary'
+          type: array
+          title: Chapters
+      type: object
+      required:
+      - book_id
+      - title
+      - branch_mode
+      title: OutlineTreeResponse
+    PacingContract:
+      properties:
+        golden_3_chapters:
+          items:
+            $ref: '#/components/schemas/GoldenChapterBeat'
+          type: array
+          title: Golden 3 Chapters
+        chapter_rhythm:
+          $ref: '#/components/schemas/ChapterRhythm'
+      type: object
+      title: PacingContract
+    PlanningKitSummary:
+      properties:
+        id:
+          type: string
+          title: Id
+        workspace_id:
+          type: string
+          title: Workspace Id
+        book_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Book Id
+        created_by:
+          type: string
+          title: Created By
+        version:
+          type: integer
+          title: Version
+        source_mode:
+          type: string
+          title: Source Mode
+        status:
+          type: string
+          title: Status
+        market_insights:
+          additionalProperties: true
+          type: object
+          title: Market Insights
+        deconstruction_notes:
+          additionalProperties: true
+          type: object
+          title: Deconstruction Notes
+        extracted_style:
+          additionalProperties: true
+          type: object
+          title: Extracted Style
+        blueprint_data:
+          additionalProperties: true
+          type: object
+          title: Blueprint Data
+        book_outline:
+          type: string
+          title: Book Outline
+          default: ''
+        created_at:
+          type: string
+          title: Created At
+          default: ''
+        updated_at:
+          type: string
+          title: Updated At
+          default: ''
+      type: object
+      required:
+      - id
+      - workspace_id
+      - created_by
+      - version
+      - source_mode
+      - status
+      title: PlanningKitSummary
+    PluginRecord:
+      properties:
+        id:
+          type: string
+          title: Id
+        workspace_id:
+          type: string
+          title: Workspace Id
+        plugin_id:
+          type: string
+          title: Plugin Id
+        name:
+          type: string
+          title: Name
+        category:
+          type: string
+          title: Category
+        plugin_version:
+          type: string
+          title: Plugin Version
+        execution_type:
+          type: string
+          title: Execution Type
+        manifest:
+          additionalProperties: true
+          type: object
+          title: Manifest
+        endpoint_config:
+          additionalProperties: true
+          type: object
+          title: Endpoint Config
+        is_enabled:
+          type: boolean
+          title: Is Enabled
+        version:
+          type: integer
+          title: Version
+        created_by:
+          type: string
+          title: Created By
+        created_at:
+          type: string
+          title: Created At
+          default: ''
+        updated_at:
+          type: string
+          title: Updated At
+          default: ''
+      type: object
+      required:
+      - id
+      - workspace_id
+      - plugin_id
+      - name
+      - category
+      - plugin_version
+      - execution_type
+      - manifest
+      - endpoint_config
+      - is_enabled
+      - version
+      - created_by
+      title: PluginRecord
+    PluginUpdateRequest:
+      properties:
+        plugin_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Plugin Id
+        is_enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Is Enabled
+        plugin_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Plugin Version
+        endpoint_config:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Endpoint Config
+        expected_version:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Expected Version
+      type: object
+      title: PluginUpdateRequest
+    PremiseContract:
+      properties:
+        subgenre:
+          type: string
+          minLength: 1
+          title: Subgenre
+        core_hook:
+          type: string
+          minLength: 1
+          title: Core Hook
+        anti_trope_twist:
+          type: string
+          title: Anti Trope Twist
+          default: ''
+        hard_taboos:
+          items:
+            type: string
+          type: array
+          title: Hard Taboos
+      type: object
+      required:
+      - subgenre
+      - core_hook
+      title: PremiseContract
+    PrewritingIngestRequest:
+      properties:
+        source_platform:
+          type: string
+          title: Source Platform
+          default: fanqie_male
+        board_name:
+          type: string
+          title: Board Name
+          default: 男频新书榜
+        captured_at:
+          type: string
+          title: Captured At
+          default: ''
+        ingest_plugin:
+          type: string
+          title: Ingest Plugin
+          default: standard_json
+        items:
+          items:
+            $ref: '#/components/schemas/BoardItem'
+          type: array
+          title: Items
+        categories:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Categories
+        raw_text:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Raw Text
+        csv_text:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Csv Text
+        image_base64:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Image Base64
+        screenshot_note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Screenshot Note
+      type: object
+      title: PrewritingIngestRequest
+      description: Multi-source market board ingest payload (standard JSON / text-CSV
+        / vision screenshot).
+    PrewritingIngestResponse:
+      properties:
+        kit_id:
+          type: string
+          title: Kit Id
+        source_mode:
+          type: string
+          title: Source Mode
+          default: market_radar
+        status:
+          type: string
+          title: Status
+          default: draft
+        source_platform:
+          type: string
+          title: Source Platform
+        board_name:
+          type: string
+          title: Board Name
+        ingest_adapters_used:
+          items:
+            type: string
+          type: array
+          title: Ingest Adapters Used
+        normalized_items:
+          items:
+            $ref: '#/components/schemas/BoardItem'
+          type: array
+          title: Normalized Items
+        market_insights:
+          $ref: '#/components/schemas/MarketInsights'
+        version:
+          type: integer
+          title: Version
+          default: 1
+        pua_report:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Pua Report
+        pua_warnings:
+          items:
+            type: string
+          type: array
+          title: Pua Warnings
+      type: object
+      required:
+      - kit_id
+      - source_platform
+      - board_name
+      - ingest_adapters_used
+      - normalized_items
+      - market_insights
+      title: PrewritingIngestResponse
+    RegenerateIdeasRequest:
+      properties:
+        focus_combo:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Focus Combo
+        exclude_titles:
+          items:
+            type: string
+          type: array
+          title: Exclude Titles
+        avoid_tropes:
+          items:
+            type: string
+          type: array
+          title: Avoid Tropes
+      type: object
+      title: RegenerateIdeasRequest
+      description: Request to regenerate only the 3 candidate sparks for an existing
+        planning kit.
+    RegenerateIdeasResponse:
+      properties:
+        kit_id:
+          type: string
+          title: Kit Id
+        focus_combo:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Focus Combo
+        candidate_sparks:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: Candidate Sparks
+        market_insights:
+          $ref: '#/components/schemas/MarketInsights'
+        version:
+          type: integer
+          title: Version
+      type: object
+      required:
+      - kit_id
+      - candidate_sparks
+      - market_insights
+      - version
+      title: RegenerateIdeasResponse
+      description: Updated 3 candidate sparks while preserving panels 1-3 of market_insights.
+    RemixCandidate:
+      properties:
+        candidate_id:
+          type: string
+          title: Candidate Id
+        source_type:
+          type: string
+          enum:
+          - deconstruct
+          - rank_item
+          - blueprint
+          title: Source Type
+        kit_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Kit Id
+        title:
+          type: string
+          title: Title
+        genre:
+          type: string
+          title: Genre
+          default: ''
+        tags:
+          items:
+            type: string
+          type: array
+          title: Tags
+        summary:
+          type: string
+          title: Summary
+          default: ''
+        heat_label:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Heat Label
+        board_label:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Board Label
+        has_style_fingerprint:
+          type: boolean
+          title: Has Style Fingerprint
+          default: false
+        captured_at:
+          type: string
+          title: Captured At
+          default: ''
+      type: object
+      required:
+      - candidate_id
+      - source_type
+      - title
+      title: RemixCandidate
+      description: Unified benchmark candidate aggregated across deconstruct kits,
+        board rank items, and blueprints.
     RetryRequest:
       properties:
         from_step:
@@ -1271,6 +3607,379 @@ components:
           title: Is Dirty
       type: object
       title: SnapshotUpdate
+    SparkCardDrawRequest:
+      properties:
+        channel:
+          type: string
+          title: Channel
+          default: 男频
+        genre:
+          type: string
+          title: Genre
+          default: 都市高武
+        tags:
+          items:
+            type: string
+          type: array
+          title: Tags
+        seed:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Seed
+        dimensions:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Dimensions
+        locked:
+          additionalProperties:
+            items:
+              additionalProperties: true
+              type: object
+            type: array
+          type: object
+          title: Locked
+      type: object
+      title: SparkCardDrawRequest
+    SparkCardDrawResponse:
+      properties:
+        channel:
+          type: string
+          title: Channel
+        genre:
+          type: string
+          title: Genre
+        tags:
+          items:
+            type: string
+          type: array
+          title: Tags
+        world_cards:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: World Cards
+        protagonist_cards:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Protagonist Cards
+        golden_finger_cards:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Golden Finger Cards
+        dimensions:
+          items:
+            type: string
+          type: array
+          title: Dimensions
+        extra_grids:
+          additionalProperties:
+            items:
+              additionalProperties: true
+              type: object
+            type: array
+          type: object
+          title: Extra Grids
+      type: object
+      required:
+      - channel
+      - genre
+      - tags
+      - world_cards
+      - protagonist_cards
+      - golden_finger_cards
+      title: SparkCardDrawResponse
+    StyleLexicon:
+      properties:
+        banned_phrases_top:
+          items:
+            type: string
+          type: array
+          title: Banned Phrases Top
+        banned_phrases_full_ref:
+          type: string
+          title: Banned Phrases Full Ref
+          default: builtin:zh_webnovel_ai_slop_v1
+        tone_anchor_samples:
+          items:
+            type: string
+          type: array
+          title: Tone Anchor Samples
+      type: object
+      title: StyleLexicon
+    TrendProfileCreate:
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Name
+        preset_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Preset Key
+        source_kit_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Kit Id
+        platform_target:
+          type: string
+          enum:
+          - fanqie
+          - qidian
+          - custom
+          title: Platform Target
+          default: fanqie
+        status:
+          type: string
+          enum:
+          - draft
+          - active
+          - archived
+          title: Status
+          default: active
+        premise_contract:
+          anyOf:
+          - $ref: '#/components/schemas/PremiseContract'
+          - type: 'null'
+        pacing_contract:
+          anyOf:
+          - $ref: '#/components/schemas/PacingContract'
+          - type: 'null'
+        style_lexicon:
+          anyOf:
+          - $ref: '#/components/schemas/StyleLexicon'
+          - type: 'null'
+      type: object
+      required:
+      - name
+      title: TrendProfileCreate
+    TrendProfilePatch:
+      properties:
+        name:
+          anyOf:
+          - type: string
+            maxLength: 200
+            minLength: 1
+          - type: 'null'
+          title: Name
+        platform_target:
+          anyOf:
+          - type: string
+            enum:
+            - fanqie
+            - qidian
+            - custom
+          - type: 'null'
+          title: Platform Target
+        status:
+          anyOf:
+          - type: string
+            enum:
+            - draft
+            - active
+            - archived
+          - type: 'null'
+          title: Status
+        premise_contract:
+          anyOf:
+          - $ref: '#/components/schemas/PremiseContract'
+          - type: 'null'
+        pacing_contract:
+          anyOf:
+          - $ref: '#/components/schemas/PacingContract'
+          - type: 'null'
+        style_lexicon:
+          anyOf:
+          - $ref: '#/components/schemas/StyleLexicon'
+          - type: 'null'
+      type: object
+      title: TrendProfilePatch
+    TrendProfilePatchResponse:
+      properties:
+        profile:
+          $ref: '#/components/schemas/TrendProfileSummary'
+        change_scope:
+          type: string
+          enum:
+          - initial
+          - style_lexicon_only
+          - premise_or_platform
+          - mixed
+          title: Change Scope
+        synced_books_count:
+          type: integer
+          title: Synced Books Count
+          default: 0
+        marked_style_dirty_chapters:
+          type: integer
+          title: Marked Style Dirty Chapters
+          default: 0
+        historical_chapters_preserved:
+          type: boolean
+          title: Historical Chapters Preserved
+          default: true
+      type: object
+      required:
+      - profile
+      - change_scope
+      title: TrendProfilePatchResponse
+    TrendProfilePreset:
+      properties:
+        preset_key:
+          type: string
+          title: Preset Key
+        name:
+          type: string
+          title: Name
+        description:
+          type: string
+          title: Description
+        platform_target:
+          type: string
+          enum:
+          - fanqie
+          - qidian
+          - custom
+          title: Platform Target
+        premise_contract:
+          $ref: '#/components/schemas/PremiseContract'
+        pacing_contract:
+          $ref: '#/components/schemas/PacingContract'
+        style_lexicon:
+          $ref: '#/components/schemas/StyleLexicon'
+      type: object
+      required:
+      - preset_key
+      - name
+      - description
+      - platform_target
+      - premise_contract
+      - pacing_contract
+      - style_lexicon
+      title: TrendProfilePreset
+    TrendProfileRevisionSummary:
+      properties:
+        id:
+          type: string
+          title: Id
+        profile_id:
+          type: string
+          title: Profile Id
+        version:
+          type: integer
+          title: Version
+        change_scope:
+          type: string
+          enum:
+          - initial
+          - style_lexicon_only
+          - premise_or_platform
+          - mixed
+          title: Change Scope
+        created_by:
+          type: string
+          title: Created By
+        snapshot:
+          additionalProperties: true
+          type: object
+          title: Snapshot
+        created_at:
+          type: string
+          title: Created At
+          default: ''
+      type: object
+      required:
+      - id
+      - profile_id
+      - version
+      - change_scope
+      - created_by
+      - snapshot
+      title: TrendProfileRevisionSummary
+    TrendProfileSummary:
+      properties:
+        profile_id:
+          type: string
+          title: Profile Id
+        workspace_id:
+          type: string
+          title: Workspace Id
+        created_by:
+          type: string
+          title: Created By
+        version:
+          type: integer
+          title: Version
+          default: 1
+        name:
+          type: string
+          title: Name
+        preset_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Preset Key
+        source_kit_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Kit Id
+        platform_target:
+          type: string
+          enum:
+          - fanqie
+          - qidian
+          - custom
+          title: Platform Target
+        status:
+          type: string
+          enum:
+          - draft
+          - active
+          - archived
+          title: Status
+          default: active
+        conflict_resolution_policy:
+          type: string
+          const: ledger_gt_profile
+          title: Conflict Resolution Policy
+          default: ledger_gt_profile
+        premise_contract:
+          $ref: '#/components/schemas/PremiseContract'
+        pacing_contract:
+          $ref: '#/components/schemas/PacingContract'
+        style_lexicon:
+          $ref: '#/components/schemas/StyleLexicon'
+        created_at:
+          type: string
+          title: Created At
+          default: ''
+        updated_at:
+          type: string
+          title: Updated At
+          default: ''
+      type: object
+      required:
+      - profile_id
+      - workspace_id
+      - created_by
+      - name
+      - platform_target
+      - premise_contract
+      - pacing_contract
+      - style_lexicon
+      title: TrendProfileSummary
     ValidationError:
       properties:
         loc:
@@ -1297,6 +4006,98 @@ components:
       - msg
       - type
       title: ValidationError
+    VolumeGenerateRequest:
+      properties:
+        volume_count:
+          type: integer
+          maximum: 20.0
+          minimum: 1.0
+          title: Volume Count
+          default: 3
+        chapters_per_volume:
+          type: integer
+          maximum: 300.0
+          minimum: 5.0
+          title: Chapters Per Volume
+          default: 30
+        premise:
+          type: string
+          title: Premise
+          default: ''
+      type: object
+      title: VolumeGenerateRequest
+    VolumeGenerateResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        volume_count:
+          type: integer
+          title: Volume Count
+        volumes:
+          items:
+            $ref: '#/components/schemas/VolumeSummary'
+          type: array
+          title: Volumes
+      type: object
+      required:
+      - book_id
+      - volume_count
+      title: VolumeGenerateResponse
+    VolumeSummary:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        volume_num:
+          type: integer
+          title: Volume Num
+        title:
+          type: string
+          title: Title
+        chapter_start:
+          type: integer
+          title: Chapter Start
+        chapter_end:
+          type: integer
+          title: Chapter End
+        summary:
+          type: string
+          title: Summary
+        climax_design:
+          type: string
+          title: Climax Design
+        planned_loops:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Planned Loops
+        status:
+          type: string
+          title: Status
+          default: planned
+        version:
+          type: integer
+          title: Version
+      type: object
+      required:
+      - id
+      - book_id
+      - volume_num
+      - title
+      - chapter_start
+      - chapter_end
+      - summary
+      - climax_design
+      - version
+      title: VolumeSummary
     WorkflowStartResponse:
       properties:
         workflow_id:

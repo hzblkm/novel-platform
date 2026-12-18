@@ -22,6 +22,8 @@ USER_ID = str(uuid.UUID(int=2))
 BOOK_ID = str(uuid.UUID(int=3))
 
 TABLES = [
+    "trend_style_profile_revisions",
+    "trend_style_profiles",
     "planning_kits",
     "book_volumes",
     "planning_plugins",
@@ -55,6 +57,9 @@ async def prepare_test_database():
     v15_migration = (
         Path(__file__).resolve().parents[2] / "migrations" / "v15_prewriting_outline.sql"
     ).read_text(encoding="utf-8")
+    v16_migration = (
+        Path(__file__).resolve().parents[2] / "migrations" / "v16_trend_style_profile.sql"
+    ).read_text(encoding="utf-8")
     conn = await asyncpg.connect(
         "postgresql://novel:novel_dev_pass@localhost:5432/novel_test"
     )
@@ -62,6 +67,7 @@ async def prepare_test_database():
         await conn.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
         await conn.execute(schema)
         await conn.execute(v15_migration)
+        await conn.execute(v16_migration)
     finally:
         await conn.close()
     yield

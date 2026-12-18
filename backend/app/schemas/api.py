@@ -59,6 +59,8 @@ class BookSummary(BaseModel):
     version: int
     world_bible: WorldBibleSchema
     updated_at: str
+    trend_profile_id: UUID | None = None
+    trend_profile_version: int | None = None
 
 
 class WorldBibleUpdate(BaseModel):
@@ -91,6 +93,9 @@ class ChapterSummary(BaseModel):
     word_count: int
     version: int
     updated_at: str
+    style_dirty: bool = False
+    style_dirty_reason: str = ""
+    applied_profile_version: int | None = None
 
 
 class ChapterUpdate(BaseModel):

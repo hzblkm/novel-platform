@@ -1,6 +1,13 @@
 import { create } from 'zustand'
 import type { BookBlueprint, BranchMode } from '@/api/prewriting'
 import {
+  bindBookTrendProfile as bindBookTrendProfileApi,
+  getTrendProfile,
+  styleRewriteChapterApi,
+  TrendProfileApiError,
+  type TrendProfileSummary,
+} from '@/api/trendProfile'
+import {
   INITIAL_BOOKS,
   INITIAL_BYOK_CONFIG,
   WORKSPACE_META,
@@ -122,6 +129,8 @@ interface StudioState {
   activeWorkspaceView: 'studio' | 'prewriting'
   isOutlineDrawerOpen: boolean
   activeBranchMode: BranchMode
+  activeTrendProfile: TrendProfileSummary | null
+  isStyleRewriting: boolean
 
   // Multi-book Shelf & World Bible
   books: BookProject[]
@@ -253,12 +262,17 @@ interface StudioState {
     branchMode: BranchMode
     blueprint?: BookBlueprint
     openOutlineAfter?: boolean
+    trendProfileId?: string | null
+    trendProfileVersion?: number | null
   }) => Promise<void>
   injectBeatsToWaitConfirm: (
     chapterNum: number,
     renderedOutline: string,
     options?: { startLiveWorkflow?: boolean; chapterTitle?: string }
   ) => Promise<void>
+  loadBookTrendProfile: (profileId?: string | null) => Promise<void>
+  bindBookTrendProfile: (profileId: string | null) => Promise<void>
+  styleRewriteActiveChapter: () => Promise<void>
 
   // Sidecar Actions
   adoptDeslopDiff: (diffId: string) => boolean
@@ -454,6 +468,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     activeWorkspaceView: 'studio',
     isOutlineDrawerOpen: false,
     activeBranchMode: 'A_gold_first',
+    activeTrendProfile: null,
+    isStyleRewriting: false,
 
     books: IS_MOCK_MODE ? INITIAL_BOOKS : [],
     activeBookId: IS_MOCK_MODE ? initialPrimaryBook.id : '',
@@ -531,6 +547,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
           worldBible: targetBook.worldBible,
           stylePreset: targetBook.worldBible.defaultStylePreset,
         })
+        void get().loadBookTrendProfile(targetBook.trend_profile_id ?? null)
         await get().refreshActiveBook(targetBook.id, Number.isFinite(savedChNum) ? savedChNum : undefined)
       } catch (err) {
         get().showToast(
@@ -832,6 +849,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
           deslopDiffs: [],
           activeIssueId: null,
         })
+        void get().loadBookTrendProfile(target.trend_profile_id ?? null)
         void get().refreshActiveBook(target.id)
         get().showToast(`已切换至作品《${target.worldBible.title}》`, 'info')
         return
@@ -866,6 +884,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         activeIssueId: null,
         liveWordCount: targetChapter?.word_count ?? 0,
       })
+      void get().loadBookTrendProfile(target.trend_profile_id ?? null)
 
       editorBridge?.loadChapterContent(targetChapter?.content ?? '')
       get().showToast(`已切换至作品《${target.worldBible.title}》`, 'info')
@@ -917,6 +936,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
               deslopDiffs: [],
               activeIssueId: null,
             }))
+            void get().loadBookTrendProfile(null)
             await get().refreshActiveBook(proj.id, 1)
             get().showToast(`已创建新作品《${proj.worldBible.title}》并落库 PostgreSQL`, 'success')
           })
@@ -1031,6 +1051,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         activeIssueId: null,
         liveWordCount: 0,
       })
+      void get().loadBookTrendProfile(null)
 
       editorBridge?.loadChapterContent('')
       get().showToast(`已创建新作品《${newBible.title}》并初始化 15 维状态快照`, 'success')
@@ -1918,12 +1939,123 @@ export const useStudioStore = create<StudioState>((set, get) => {
     closeOutlineDrawer: () => set({ isOutlineDrawerOpen: false }),
     setActiveBranchMode: (mode) => set({ activeBranchMode: mode }),
 
+    loadBookTrendProfile: async (profileId) => {
+      if (!profileId) {
+        set({ activeTrendProfile: null })
+        return
+      }
+      try {
+        const prof = await getTrendProfile(profileId)
+        set({ activeTrendProfile: prof })
+      } catch {
+        set({ activeTrendProfile: null })
+      }
+    },
+
+    bindBookTrendProfile: async (profileId) => {
+      const state = get()
+      const book = state.books.find((b) => b.id === state.activeBookId)
+      if (!book) return
+      try {
+        const res = await bindBookTrendProfileApi(
+          book.id,
+          book.version ?? 1,
+          profileId
+        )
+        set((s) => ({
+          activeTrendProfile: res.profile ?? null,
+          books: s.books.map((b) =>
+            b.id === book.id
+              ? {
+                  ...b,
+                  version: res.version,
+                  trend_profile_id: res.trend_profile_id ?? null,
+                  trend_profile_version: res.trend_profile_version ?? null,
+                }
+              : b
+          ),
+        }))
+        get().showToast(
+          res.profile
+            ? `已绑定风向契约《${res.profile.name}》(v${res.profile.version})`
+            : '已解除风向契约绑定（兼容模式）',
+          'success'
+        )
+      } catch (err) {
+        if (err instanceof ApiConflictError) {
+          get().showToast('绑定冲突（HTTP 409），请刷新作品后重试', 'warning')
+          return
+        }
+        get().showToast(
+          `绑定风向契约失败：${err instanceof Error ? err.message : '未知错误'}`,
+          'warning'
+        )
+      }
+    },
+
+    styleRewriteActiveChapter: async () => {
+      const state = get()
+      const chapter = findChapter(state.volumes, state.activeChapterId)
+      if (!chapter || !state.activeBookId) return
+      set({ isStyleRewriting: true })
+      try {
+        const res = await styleRewriteChapterApi(
+          state.activeBookId,
+          chapter.number,
+          chapter.version,
+          chapter.content
+        )
+        set((s) => ({
+          volumes: s.volumes.map((vol) => ({
+            ...vol,
+            chapters: vol.chapters.map((ch) =>
+              ch.id === chapter.id
+                ? {
+                    ...ch,
+                    content: res.content,
+                    word_count: res.word_count,
+                    version: res.version,
+                    style_dirty: false,
+                    style_dirty_reason: '',
+                    applied_profile_version: res.applied_profile_version ?? ch.applied_profile_version,
+                  }
+                : ch
+            ),
+          })),
+          liveWordCount: res.word_count,
+        }))
+        editorBridge?.loadChapterContent(res.content)
+        get().showToast(
+          `Ledger-Invariant 润色完成：禁用词命中 ${res.banned_hits_before} → ${res.banned_hits_after}（15维事实账本零漂移）`,
+          'success'
+        )
+      } catch (err) {
+        if (err instanceof ApiConflictError) {
+          get().showToast('章节版本冲突（HTTP 409），请先同步最新版本再润色', 'warning')
+        } else if (err instanceof TrendProfileApiError && err.status === 422) {
+          get().showToast(
+            `已阻断润色落库（15维账本防漂移保护）：${err.message}`,
+            'warning'
+          )
+        } else {
+          get().showToast(
+            `去 AI 味风格润色失败：${err instanceof Error ? err.message : '未知错误'}`,
+            'warning'
+          )
+        }
+      } finally {
+        set({ isStyleRewriting: false })
+      }
+    },
+
     registerInstantiatedBook: async ({
       bookId,
       title,
       branchMode,
       blueprint,
       openOutlineAfter,
+      trendProfileId,
+      trendProfileVersion,
     }) => {
       const state = get()
       pendingAutoConfirmOutline = null
@@ -1963,6 +2095,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
             deslopDiffs: [],
             activeIssueId: null,
           })
+          void get().loadBookTrendProfile(trendProfileId ?? target?.trend_profile_id ?? null)
           await get().refreshActiveBook(bookId, 1)
           get().showToast(
             `已拍板建书《${title}》（${branchMode === 'A_gold_first' ? 'A · 黄金三章先行' : 'B · 三级大纲先行'}）`,
@@ -2015,6 +2148,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
         workspace_id: WORKSPACE_META.workspace_id,
         created_by: WORKSPACE_META.created_by,
         version: 1,
+        trend_profile_id: trendProfileId ?? null,
+        trend_profile_version: trendProfileVersion ?? null,
         worldBible: newBible,
         volumes: [
           {
@@ -2083,6 +2218,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         activeIssueId: null,
         liveWordCount: 0,
       })
+      void get().loadBookTrendProfile(trendProfileId ?? null)
       editorBridge?.loadChapterContent('')
       get().showToast(
         `已拍板建书《${title}》，蓝图已向量入库并切换至${branchMode === 'A_gold_first' ? 'A · 黄金三章打样' : 'B · 三级大纲骨架'}`,

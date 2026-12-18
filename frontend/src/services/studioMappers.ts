@@ -161,6 +161,13 @@ export function mapChaptersToVolumes(
     word_count: ch.word_count,
     content: ch.content,
     is_dirty: dirtySet.has(ch.num),
+    style_dirty: Boolean((ch as ChapterSummary & { style_dirty?: boolean }).style_dirty),
+    style_dirty_reason: String(
+      (ch as ChapterSummary & { style_dirty_reason?: string }).style_dirty_reason ?? ''
+    ),
+    applied_profile_version:
+      (ch as ChapterSummary & { applied_profile_version?: number | null })
+        .applied_profile_version ?? null,
   }))
 
   return [
@@ -228,11 +235,17 @@ export function mapWorldBible(book: BookSummary): WorldBible {
 }
 
 export function mapBookSummaryToProject(book: BookSummary): BookProject {
+  const extended = book as BookSummary & {
+    trend_profile_id?: string | null
+    trend_profile_version?: number | null
+  }
   return {
     id: book.id,
     workspace_id: book.workspace_id,
     created_by: book.created_by,
     version: book.version,
+    trend_profile_id: extended.trend_profile_id ?? null,
+    trend_profile_version: extended.trend_profile_version ?? null,
     worldBible: mapWorldBible(book),
     volumes: [],
     activeChapterId: '',

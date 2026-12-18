@@ -12,6 +12,7 @@ from typing import Any
 
 from app.core.config import get_settings
 from app.modules.prewriting.schemas import BoardItem, BookBlueprint, MarketInsights, StylePreset
+from app.plugins.pua_guard import has_pua
 from app.plugins.skills.spark_card import run_socratic_checks
 
 logger = logging.getLogger(__name__)
@@ -754,15 +755,30 @@ def analyze_market_radar(
     source_platform: str,
     board_name: str,
     llm_mock_mode: bool = True,
+    pua_report: dict[str, Any] | None = None,
 ) -> MarketInsights:
     """Produce the four-block commercial MarketInsights from normalized board items."""
     _ = llm_mock_mode
     tag_counter: Counter[str] = Counter()
     for item in items:
-        for tag in item.tags:
-            tag_counter[tag] += 1
+        item_tags = list(item.tags)
+        extra_cat = str((item.extra or {}).get("category") or "").strip() if isinstance(item.extra, dict) else ""
+        if extra_cat and extra_cat not in item_tags:
+            item_tags.append(extra_cat)
+        for tag in item_tags:
+            cleaned_tag = str(tag or "").strip()
+            if not cleaned_tag or has_pua(cleaned_tag):
+                continue
+            tag_counter[cleaned_tag] += 1
 
     ranked_tags = [tag for tag, _ in tag_counter.most_common(8)]
+    if not ranked_tags and pua_report:
+        cat_stats = pua_report.get("category_stats") or []
+        ranked_tags = [
+            str(entry.get("category") or "").strip()
+            for entry in cat_stats
+            if str(entry.get("category") or "").strip() and not has_pua(str(entry.get("category") or ""))
+        ][:8]
     if not ranked_tags:
         ranked_tags = ["都市高武", "信息差", "快节奏"]
 
@@ -780,15 +796,27 @@ def analyze_market_radar(
         items,
         key=lambda x: (-_parse_int_metric(x.heat_metric.get("value")), x.rank),
     )
-    top_titles = [item.title for item in sorted_items[:3]]
+    top_titles: list[str] = []
+    for item in sorted_items:
+        if item.title and not has_pua(item.title):
+            top_titles.append(item.title)
+        elif isinstance(item.extra, dict):
+            last_ch = str(item.extra.get("last_chapter") or "").strip()
+            cat_label = str(item.extra.get("category") or primary_track).strip()
+            if last_ch and not has_pua(last_ch) and not has_pua(cat_label):
+                top_titles.append(f"[{cat_label}] {last_ch}")
+        if len(top_titles) >= 3:
+            break
+    if not top_titles:
+        top_titles = [f"[{primary_track}] 数值热榜头部样本（明文标题已脱敏隔离）"]
 
-    track_and_tags = {
+    track_and_tags: dict[str, Any] = {
         "source_platform": source_platform,
         "board_name": board_name,
         "sample_size": len(items),
         "primary_track": primary_track,
         "rising_tags": [
-            {"tag": tag, "count": tag_counter[tag], "momentum": "rising"}
+            {"tag": tag, "count": tag_counter[tag] or 1, "momentum": "rising"}
             for tag in clean_ranked[:6]
         ],
         "micro_innovation_combos": [
@@ -797,6 +825,17 @@ def analyze_market_radar(
             f"{secondary_tag} + {tertiary_tag} + 代价型规则契约",
         ],
     }
+    if pua_report:
+        track_and_tags["category_stats"] = pua_report.get("category_stats") or []
+        track_and_tags["plaintext_last_chapters"] = pua_report.get("plaintext_last_chapters") or []
+        track_and_tags["pua_report"] = {
+            "has_pua": bool(pua_report.get("has_pua")),
+            "total_items": int(pua_report.get("total_items") or len(items)),
+            "contaminated_items": int(pua_report.get("contaminated_items") or 0),
+            "clean_items": int(pua_report.get("clean_items") or 0),
+            "contaminated_ratio": float(pua_report.get("contaminated_ratio") or 0.0),
+            "warnings": list(pua_report.get("warnings") or []),
+        }
 
     title_synopsis_formulas = {
         "title_formula": "【强身份/世界反差】+【直给金手指机制】+【即时冲突或结果钩子】",

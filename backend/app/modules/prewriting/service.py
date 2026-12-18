@@ -31,7 +31,14 @@ from app.modules.prewriting.schemas import (
 )
 from app.modules.rag.embedding import build_embedding
 from app.modules.rag.service import index_document
+from app.modules.trend_profile.schemas import FreezeProfileRequest
+from app.modules.trend_profile.service import freeze_kit_to_profile, get_profile
 from app.plugins.manifest import BUILTIN_MANIFEST_BY_ID
+from app.plugins.pua_guard import (
+    has_pua,
+    inspect_board_items_pua,
+    parse_fanqie_categories_json,
+)
 from app.plugins.registry import get_plugin, seed_builtin_plugins
 from app.plugins.sandbox import execute_sandboxed
 from app.plugins.skills import (
@@ -134,7 +141,33 @@ async def ingest_market_board(
         adapters_used.append(req.ingest_plugin or "standard_json")
         normalized_items.extend(req.items)
 
-    if (req.raw_text and req.raw_text.strip()) or (req.csv_text and req.csv_text.strip()):
+    if req.categories:
+        cat_items = parse_fanqie_categories_json({"categories": req.categories})
+        if cat_items:
+            adapters_used.append("fanqie_categories_json")
+            normalized_items.extend(cat_items)
+
+    raw_text_for_csv = req.raw_text
+    if raw_text_for_csv and raw_text_for_csv.strip().startswith(("{", "[")):
+        try:
+            parsed_raw = json.loads(raw_text_for_csv.strip())
+            if isinstance(parsed_raw, dict) and (
+                isinstance(parsed_raw.get("categories"), list)
+                or isinstance(parsed_raw.get("books"), list)
+                or isinstance(parsed_raw.get("items"), list)
+            ):
+                if isinstance(parsed_raw.get("items"), list):
+                    json_items = [BoardItem.model_validate(it) for it in parsed_raw["items"] if isinstance(it, dict)]
+                else:
+                    json_items = parse_fanqie_categories_json(parsed_raw)
+                if json_items:
+                    adapters_used.append("standard_json")
+                    normalized_items.extend(json_items)
+                    raw_text_for_csv = None
+        except Exception:
+            pass
+
+    if (raw_text_for_csv and raw_text_for_csv.strip()) or (req.csv_text and req.csv_text.strip()):
         await _ensure_plugin_enabled(store, workspace_id, user_id, "csv_ingest_adapter")
         csv_items = await execute_sandboxed(
             BUILTIN_MANIFEST_BY_ID["csv_ingest_adapter"],
@@ -142,7 +175,7 @@ async def ingest_market_board(
             user_id=user_id,
             llm_mock_mode=mock_mode,
             runner=lambda _ctx: parse_csv_or_text_items(
-                raw_text=req.raw_text,
+                raw_text=raw_text_for_csv,
                 csv_text=req.csv_text,
             ),
         )
@@ -169,9 +202,12 @@ async def ingest_market_board(
 
     if not normalized_items:
         raise ApiError(
-            "ingest requires at least one of items, raw_text, csv_text, image_base64, or screenshot_note",
+            "ingest requires at least one of items, categories, raw_text, csv_text, image_base64, or screenshot_note",
             status_code=400,
         )
+
+    # Tiered Unicode PUA guard: quarantine garbled titles/intros while preserving numerical stats & last_chapter.
+    pua_report = inspect_board_items_pua(normalized_items)
 
     insights = await execute_sandboxed(
         BUILTIN_MANIFEST_BY_ID["market_radar"],
@@ -183,6 +219,7 @@ async def ingest_market_board(
             source_platform=req.source_platform,
             board_name=req.board_name,
             llm_mock_mode=ctx.llm_mock_mode,
+            pua_report=pua_report,
         ),
     )
 
@@ -216,6 +253,7 @@ async def ingest_market_board(
             "captured_at": req.captured_at or datetime.now(timezone.utc).isoformat(),
             "ingest_plugin": req.ingest_plugin,
             "adapters_used": adapters_used,
+            "pua_report": pua_report,
         },
         "raw_items": [item.model_dump() for item in normalized_items],
     }
@@ -246,6 +284,8 @@ async def ingest_market_board(
         normalized_items=normalized_items,
         market_insights=insights,
         version=int(row["version"]),
+        pua_report=pua_report,
+        pua_warnings=list(pua_report.get("warnings") or []),
     )
 
 
@@ -634,7 +674,7 @@ async def list_remix_candidates(
                 if not isinstance(item, dict):
                     continue
                 item_title = str(item.get("title") or "").strip()
-                if not item_title:
+                if not item_title or has_pua(item_title):
                     continue
                 rank_num = int(item.get("rank") or (idx + 1))
                 extra = item.get("extra") if isinstance(item.get("extra"), dict) else {}
@@ -978,14 +1018,34 @@ async def instantiate_kit_to_book(
     final_title = (req.title_override or "").strip() or blueprint.title.strip() or "未命名新书"
     expected_version = int(kit_row["version"])
 
-    # 1. Create the book with branch_mode & custom_style_profile.
+    # Resolve optional bound TrendStyleProfile (explicit ID or auto-freeze from platform_target).
+    bound_profile_id: str | None = None
+    bound_profile_version: int | None = None
+    if req.trend_profile_id:
+        profile_summary = await get_profile(
+            store, workspace_id=workspace_id, profile_id=req.trend_profile_id
+        )
+        bound_profile_id = profile_summary.profile_id
+        bound_profile_version = profile_summary.version
+    elif req.platform_target:
+        frozen = await freeze_kit_to_profile(
+            store,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            kit_id=str(kit_id),
+            req=FreezeProfileRequest(platform_target=req.platform_target),
+        )
+        bound_profile_id = frozen.profile_id
+        bound_profile_version = frozen.version
+
+    # 1. Create the book with branch_mode, custom_style_profile & optional trend_profile binding.
     book_row = await store.fetch_one(
         "INSERT INTO books ("
         "workspace_id, title, description, author, genre, target_words, status, "
-        "branch_mode, custom_style_profile, created_by"
+        "branch_mode, custom_style_profile, trend_profile_id, trend_profile_version, created_by"
         ") VALUES ("
         ":ws, :title, :desc, :author, :genre, :target, 'writing', "
-        ":branch_mode, CAST(:style AS jsonb), :uid"
+        ":branch_mode, CAST(:style AS jsonb), :trend_pid, :trend_pver, :uid"
         ") RETURNING *",
         {
             "ws": workspace_id,
@@ -996,6 +1056,8 @@ async def instantiate_kit_to_book(
             "target": max(10000, int(blueprint.target_words)),
             "branch_mode": req.branch_mode,
             "style": json.dumps(custom_style_profile, ensure_ascii=False),
+            "trend_pid": bound_profile_id,
+            "trend_pver": bound_profile_version,
             "uid": user_id,
         },
     )
@@ -1098,4 +1160,6 @@ async def instantiate_kit_to_book(
         lore_chunks_indexed=len(inserted_chunks),
         hard_constraints_count=len(blueprint.hard_constraints),
         custom_style_profile=custom_style_profile,
+        trend_profile_id=bound_profile_id,
+        trend_profile_version=bound_profile_version,
     )

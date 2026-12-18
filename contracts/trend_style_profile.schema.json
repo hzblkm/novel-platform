@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://novel-platform.local/contracts/trend_style_profile.schema.json",
+  "title": "TrendStyleProfile",
+  "description": "Versioned commercialization strategy & style contract decoupled from the 15-dimensional fact ledger (ledger > profile).",
+  "type": "object",
+  "required": [
+    "profile_id",
+    "version",
+    "name",
+    "platform_target",
+    "conflict_resolution_policy",
+    "premise_contract",
+    "pacing_contract",
+    "style_lexicon"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "profile_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "workspace_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "preset_key": {
+      "type": ["string", "null"]
+    },
+    "source_kit_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "platform_target": {
+      "type": "string",
+      "enum": ["fanqie", "qidian", "custom"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["draft", "active", "archived"],
+      "default": "active"
+    },
+    "conflict_resolution_policy": {
+      "type": "string",
+      "const": "ledger_gt_profile"
+    },
+    "premise_contract": {
+      "type": "object",
+      "required": ["subgenre", "core_hook", "anti_trope_twist", "hard_taboos"],
+      "additionalProperties": false,
+      "properties": {
+        "subgenre": {
+          "type": "string",
+          "minLength": 1
+        },
+        "core_hook": {
+          "type": "string",
+          "minLength": 1
+        },
+        "anti_trope_twist": {
+          "type": "string"
+        },
+        "hard_taboos": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "pacing_contract": {
+      "type": "object",
+      "required": ["golden_3_chapters", "chapter_rhythm"],
+      "additionalProperties": false,
+      "properties": {
+        "golden_3_chapters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["chapter_num", "must_hit", "hook_type"],
+            "additionalProperties": false,
+            "properties": {
+              "chapter_num": {
+                "type": "integer",
+                "enum": [1, 2, 3]
+              },
+              "must_hit": {
+                "type": "string",
+                "minLength": 1
+              },
+              "hook_type": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "chapter_rhythm": {
+          "type": "object",
+          "required": [
+            "word_count_min",
+            "word_count_max",
+            "max_exposition_ratio",
+            "min_dialogue_ratio",
+            "max_avg_paragraph_chars",
+            "cliffhanger_required"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "word_count_min": {
+              "type": "integer",
+              "minimum": 500
+            },
+            "word_count_max": {
+              "type": "integer",
+              "minimum": 800
+            },
+            "max_exposition_ratio": {
+              "type": "number",
+              "minimum": 0.0,
+              "maximum": 1.0
+            },
+            "min_dialogue_ratio": {
+              "type": "number",
+              "minimum": 0.0,
+              "maximum": 1.0
+            },
+            "max_avg_paragraph_chars": {
+              "type": "integer",
+              "minimum": 20
+            },
+            "cliffhanger_required": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "style_lexicon": {
+      "type": "object",
+      "required": [
+        "banned_phrases_top",
+        "banned_phrases_full_ref",
+        "tone_anchor_samples"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "banned_phrases_top": {
+          "type": "array",
+          "maxItems": 15,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "banned_phrases_full_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tone_anchor_samples": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "type": "string",
+            "minLength": 20
+          }
+        }
+      }
+    }
+  }
+}

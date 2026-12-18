@@ -8,6 +8,7 @@ import jieba.posseg as pseg
 
 from app.core.errors import ApiError
 from app.modules.prewriting.schemas import BookBlueprint, StylePreset
+from app.plugins.pua_guard import assert_no_pua_text
 from app.plugins.skills.spark_card import run_socratic_checks
 
 _SENTENCE_SPLIT_RE = re.compile(r"[。！？!?…\n]+")
@@ -20,6 +21,7 @@ def extract_style_fingerprint(sample_text: str) -> dict[str, Any]:
     cleaned = sample_text.strip()
     if not cleaned:
         raise ApiError("sample_text is required for single_deconstruct", status_code=400)
+    assert_no_pua_text(cleaned, source="single_deconstruct")
 
     raw_sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(cleaned) if s.strip()]
     sentence_lengths = [len(_NON_SPACE_RE.findall(s)) for s in raw_sentences if _NON_SPACE_RE.findall(s)]
@@ -118,6 +120,7 @@ def run_single_deconstruct_blueprint(
     sample_text = str(payload.get("sample_text") or "").strip()
     if not sample_text:
         raise ApiError("single_deconstruct requires non-empty 'sample_text'", status_code=400)
+    assert_no_pua_text(sample_text, source="single_deconstruct")
 
     benchmark_title = str(payload.get("benchmark_title") or payload.get("reference_title") or "对标爆款样章").strip()
     genre = str(payload.get("genre") or "玄幻 · 都市高武").strip()

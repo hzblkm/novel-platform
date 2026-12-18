@@ -28,6 +28,10 @@ export function StudioHeader() {
   const worldBible = useStudioStore((s) => s.worldBible)
   const activeWorkspaceView = useStudioStore((s) => s.activeWorkspaceView)
   const activeBranchMode = useStudioStore((s) => s.activeBranchMode)
+  const activeTrendProfile = useStudioStore((s) => s.activeTrendProfile)
+  const books = useStudioStore((s) => s.books)
+  const activeBookId = useStudioStore((s) => s.activeBookId)
+  const activeBook = books.find((b) => b.id === activeBookId)
   const setActiveWorkspaceView = useStudioStore((s) => s.setActiveWorkspaceView)
   const openOutlineDrawer = useStudioStore((s) => s.openOutlineDrawer)
   const openByokModal = useStudioStore((s) => s.openByokModal)
@@ -122,6 +126,19 @@ export function StudioHeader() {
         >
           {activeBranchMode === 'A_gold_first' ? 'A · 黄金三章' : 'B · 大纲骨架'}
         </Badge>
+
+        {/* 绑定的风向与文风契约版本微标 */}
+        {(activeTrendProfile || activeBook?.trend_profile_id) && (
+          <Badge
+            id="badge-active-trend-profile"
+            variant="outline"
+            className="hidden shrink-0 border-teal-300 bg-teal-50/70 font-mono text-[10px] text-teal-900 xl:inline-flex"
+            title={`策略契约 ${activeTrendProfile?.name ?? 'TrendStyleProfile'}（冲突裁决原则：15维事实账本 ledger > profile）`}
+          >
+            {activeTrendProfile?.platform_target === 'qidian' ? '起点契约' : '番茄契约'} v
+            {activeTrendProfile?.version ?? activeBook?.trend_profile_version ?? 1}
+          </Badge>
+        )}
 
         {/* 三级大纲树快捷入口 */}
         <Button

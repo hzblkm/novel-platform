@@ -12,6 +12,7 @@ import jieba
 from app.modules.rag.chunking import chunk_text
 from app.modules.rag.embedding import EmbeddingPort, is_rate_limit_error
 from app.modules.rag.hybrid import HybridHit, fulltext_search, hybrid_search
+from app.plugins.pua_guard import assert_no_pua_text
 from app.repositories.base import StateStore
 
 logger = logging.getLogger("novel.rag.service")
@@ -39,6 +40,7 @@ async def upsert_chunk(
 ) -> dict[str, Any]:
     import json
 
+    assert_no_pua_text(content, source="rag_lore_chunk")
     segmented = segment(content)
     entity = "CAST(:embedding AS vector(1024))" if embedding is not None else "NULL"
     params: dict[str, Any] = {
@@ -77,6 +79,7 @@ async def index_document(
     overlap: int = 50,
     metadata: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
+    assert_no_pua_text(text, source="rag_lore_index")
     chunks = chunk_text(text, max_chars=max_chars, overlap=overlap)
     if not chunks:
         return []

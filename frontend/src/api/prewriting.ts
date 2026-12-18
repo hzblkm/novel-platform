@@ -1,3 +1,10 @@
+import {
+  detectMockPuaReport,
+  freezeKitToProfile,
+  registerMockTrendProfile,
+  type PlatformTarget,
+  type PuaReportSummary,
+} from '@/api/trendProfile'
 import { DEFAULT_WORKSPACE_ID, IS_MOCK_MODE } from '@/services/workflowClient'
 import type { StylePresetId } from '@/types/studio'
 
@@ -92,6 +99,7 @@ export interface PrewritingIngestRequest {
   captured_at?: string
   ingest_plugin?: string
   items?: MarketRankItem[]
+  categories?: Array<Record<string, unknown>>
   raw_text?: string
   csv_text?: string
   image_base64?: string
@@ -104,6 +112,8 @@ export interface PrewritingIngestResponse {
   board_name: string
   normalized_items: MarketRankItem[]
   market_insights: MarketInsights
+  pua_report?: PuaReportSummary | null
+  pua_warnings?: string[]
 }
 
 export interface StyleFingerprintProfile {
@@ -333,6 +343,8 @@ export interface PrewritingKitDetail extends PrewritingKitSummary {
   market_insights?: MarketInsights | null
   blueprint?: BookBlueprint | null
   extra?: BlueprintGenerateExtra | null
+  pua_report?: PuaReportSummary | null
+  pua_warnings?: string[]
 }
 
 export interface PrewritingPlugin {
@@ -365,6 +377,8 @@ export interface InstantiateBookRequest {
   branch_mode: BranchMode
   title_override?: string
   author?: string
+  trend_profile_id?: string | null
+  platform_target?: PlatformTarget | null
 }
 
 export interface InstantiateBookResponse {
@@ -375,6 +389,8 @@ export interface InstantiateBookResponse {
   lore_chunks_indexed: number
   hard_constraints_count: number
   custom_style_profile?: StyleFingerprintProfile | Record<string, unknown>
+  trend_profile_id?: string | null
+  trend_profile_version?: number | null
 }
 
 export interface DeletePrewritingKitResponse {
@@ -2563,13 +2579,26 @@ export async function ingestMarketRadar(
       blueprint: null,
       extra: null,
     }
-    mockKits = [newKit, ...mockKits]
+    const mockPuaReport = detectMockPuaReport(
+      JSON.stringify(req),
+      normalized.length
+    )
+    mockKits = [
+      {
+        ...newKit,
+        pua_report: mockPuaReport,
+        pua_warnings: mockPuaReport?.warnings ?? [],
+      },
+      ...mockKits,
+    ]
     return {
       kit_id: kitId,
       source_platform: platform,
       board_name: board,
       normalized_items: normalized,
       market_insights: newKit.market_insights!,
+      pua_report: mockPuaReport,
+      pua_warnings: mockPuaReport?.warnings ?? [],
     }
   }
 
@@ -2589,6 +2618,7 @@ export async function ingestMarketRadar(
       genre: item.genre ?? '',
       status: item.status ?? '',
       hook: item.hook ?? '',
+      ...((item as unknown as Record<string, unknown>).extra as Record<string, unknown> | undefined),
     },
   }))
   const livePayload = {
@@ -2597,6 +2627,7 @@ export async function ingestMarketRadar(
     captured_at: req.captured_at || '',
     ingest_plugin: req.ingest_plugin || 'standard_json',
     items: liveItems,
+    categories: req.categories ?? [],
     raw_text: req.raw_text,
     csv_text: req.csv_text,
     image_base64: req.image_base64,
@@ -2615,13 +2646,24 @@ export async function ingestMarketRadar(
   )
   const boardName = decodeFanqiePuaText(String(raw.board_name ?? req.board_name ?? '榜单'))
   const rawInsightsObj = asRecord(raw.market_insights)
+  const rawIngestMeta = asRecord(rawInsightsObj.ingest_meta)
+  const backendPuaReport =
+    (raw.pua_report as PuaReportSummary | undefined) ??
+    (rawIngestMeta.pua_report as PuaReportSummary | undefined) ??
+    null
+  const backendPuaWarnings = Array.isArray(raw.pua_warnings)
+    ? asStringArray(raw.pua_warnings)
+    : backendPuaReport?.warnings ?? []
+
   const distinctGenres = new Set(
     normalizedItems.map((it) => (it.genre || '').trim()).filter(Boolean)
   )
   const hasSubTags = normalizedItems.some((it) => (it.tags ?? []).some((t) => t !== it.genre))
   const rawInsightsHasPua = containsPuaChars(JSON.stringify(rawInsightsObj))
   const shouldRebuildInsights =
-    normalizedItems.length > 0 && (distinctGenres.size > 1 || rawInsightsHasPua || hasSubTags)
+    !backendPuaReport?.has_pua &&
+    normalizedItems.length > 0 &&
+    (distinctGenres.size > 1 || rawInsightsHasPua || hasSubTags)
 
   return {
     kit_id: String(raw.kit_id ?? ''),
@@ -2631,6 +2673,8 @@ export async function ingestMarketRadar(
     market_insights: shouldRebuildInsights
       ? buildInsightsForRankItems(normalizedItems, sourcePlatform, boardName)
       : normalizeMarketInsights(raw.market_insights),
+    pua_report: backendPuaReport,
+    pua_warnings: backendPuaWarnings,
   }
 }
 
@@ -2750,6 +2794,7 @@ export async function getPrewritingKit(kitId: string): Promise<PrewritingKitDeta
     }
   }
 
+  const metaPuaReport = (meta.pua_report as PuaReportSummary | undefined) ?? null
   return {
     kit_id: String(raw.kit_id ?? raw.id ?? kitId),
     title: decodeFanqiePuaText(
@@ -2771,6 +2816,8 @@ export async function getPrewritingKit(kitId: string): Promise<PrewritingKitDeta
     market_insights: marketInsights,
     blueprint: normalizedBlueprint,
     extra,
+    pua_report: metaPuaReport,
+    pua_warnings: metaPuaReport?.warnings ?? [],
   }
 }
 
@@ -3848,6 +3895,17 @@ export async function instantiateBookFromKit(
     const finalTitle = req.title_override?.trim() || bp.title
     const newBookId = makeMockId('book')
     seedMockOutlineTreeForBook(newBookId, finalTitle, req.branch_mode, bp)
+    let boundProfileId = req.trend_profile_id ?? null
+    let boundProfileVer: number | null = boundProfileId ? 1 : null
+    if (!boundProfileId && req.platform_target) {
+      const frozen = await freezeKitToProfile(kitId, {
+        platform_target: req.platform_target,
+        name: `${finalTitle} 契约`,
+      })
+      registerMockTrendProfile(frozen)
+      boundProfileId = frozen.profile_id
+      boundProfileVer = frozen.version
+    }
     return {
       book_id: newBookId,
       kit_id: kitId,
@@ -3856,6 +3914,8 @@ export async function instantiateBookFromKit(
       lore_chunks_indexed: 18,
       hard_constraints_count: bp.hard_constraints.length,
       custom_style_profile: bp.custom_style_profile,
+      trend_profile_id: boundProfileId,
+      trend_profile_version: boundProfileVer,
     }
   }
 
@@ -3874,6 +3934,9 @@ export async function instantiateBookFromKit(
     lore_chunks_indexed: Number(raw.lore_chunks_indexed ?? 0),
     hard_constraints_count: Number(raw.hard_constraints_count ?? 0),
     custom_style_profile: asRecord(raw.custom_style_profile),
+    trend_profile_id: raw.trend_profile_id ? String(raw.trend_profile_id) : null,
+    trend_profile_version:
+      raw.trend_profile_version != null ? Number(raw.trend_profile_version) : null,
   }
 }
 

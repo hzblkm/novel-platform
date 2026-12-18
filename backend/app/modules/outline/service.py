@@ -17,6 +17,8 @@ from typing import Any
 
 from app.core.config import get_settings
 from app.core.errors import ApiError, ConflictError, NotFoundError
+from app.modules.trend_profile.injector import render_outline_slice
+from app.modules.trend_profile.service import load_book_active_profile
 from app.modules.outline.schemas import (
     BatchBeatsRequest,
     BatchBeatsResponse,
@@ -1047,6 +1049,9 @@ async def batch_generate_beats(
     if vol_row is None:
         raise NotFoundError(f"volume {volume_num} not found")
     volume = _to_volume_summary(vol_row)
+    active_profile = await load_book_active_profile(
+        store, workspace_id=workspace_id, book_id=book_id
+    )
 
     start_num = payload.chapter_start if payload.chapter_start is not None else volume.chapter_start
     if start_num < 1:
@@ -1061,6 +1066,29 @@ async def batch_generate_beats(
             volume=volume,
             chapter_num=ch_num,
         )
+        outline_slice = (
+            render_outline_slice(active_profile, chapter_num=ch_num)
+            if active_profile is not None
+            else ""
+        )
+        if active_profile is not None and beats:
+            rhythm = active_profile.pacing_contract.chapter_rhythm
+            target_total = (rhythm.word_count_min + rhythm.word_count_max) // 2
+            per_beat = max(300, round(target_total / len(beats) / 10) * 10)
+            beats = [b.model_copy(update={"word_budget": per_beat}) for b in beats]
+            if 1 <= ch_num <= 3:
+                for g_beat in active_profile.pacing_contract.golden_3_chapters:
+                    if g_beat.chapter_num == ch_num:
+                        first_beat = beats[0]
+                        beats[0] = first_beat.model_copy(
+                            update={
+                                "detail": (
+                                    f"【黄金第{ch_num}章风向锚点：{g_beat.must_hit}｜"
+                                    f"预期钩子：{g_beat.hook_type}】" + first_beat.detail
+                                )
+                            }
+                        )
+                        break
 
         if not get_settings().llm_mock_mode:
             from app.modules.llm_gateway.gateway import gateway
@@ -1076,7 +1104,8 @@ async def batch_generate_beats(
                 f"当前卷：{volume.title}（第{volume.chapter_start}-{volume.chapter_end}章）\n"
                 f"卷概要：{volume.summary}\n高潮设计：{volume.climax_design}\n"
                 f"本卷计划伏笔：{json.dumps(volume.planned_loops, ensure_ascii=False)}\n"
-                f"请生成第 {ch_num} 章的 1200 字精细章纲与结构化节拍。"
+                + (f"\n{outline_slice}\n" if outline_slice else "")
+                + f"请生成第 {ch_num} 章的 1200 字精细章纲与结构化节拍。"
             )
             try:
                 raw = await gateway.complete(

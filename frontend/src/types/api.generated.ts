@@ -161,6 +161,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/books/{book_id}/chapters/{num}/style-rewrite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Style Rewrite Chapter Endpoint */
+        post: operations["style_rewrite_chapter_endpoint_api_v1_books__book_id__chapters__num__style_rewrite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/books/{book_id}/snapshots/{num}": {
         parameters: {
             query?: never;
@@ -315,6 +332,422 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/books/{book_id}/outline/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Outline Tree */
+        get: operations["get_outline_tree_api_v1_books__book_id__outline_tree_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/outline/book": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Book Outline */
+        post: operations["generate_book_outline_api_v1_books__book_id__outline_book_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/volumes/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Volumes */
+        post: operations["generate_volumes_api_v1_books__book_id__volumes_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/volumes/{vol_num}/beats/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Batch Generate Beats */
+        post: operations["batch_generate_beats_api_v1_books__book_id__volumes__vol_num__beats_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/chapters/{num}/beats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Chapter Beats */
+        put: operations["update_chapter_beats_api_v1_books__book_id__chapters__num__beats_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/outline/calibrate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Calibrate Outline */
+        post: operations["calibrate_outline_api_v1_books__book_id__outline_calibrate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/branch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Switch Branch */
+        patch: operations["switch_branch_api_v1_books__book_id__branch_patch"];
+        trace?: never;
+    };
+    "/api/v1/prewriting/ingest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Ingest Market Board */
+        post: operations["post_ingest_market_board_api_v1_prewriting_ingest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prewriting/kits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Kits */
+        get: operations["get_kits_api_v1_prewriting_kits_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prewriting/remix-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Remix Candidates */
+        get: operations["get_remix_candidates_api_v1_prewriting_remix_candidates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prewriting/kits/{kit_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Kit Detail */
+        get: operations["get_kit_detail_api_v1_prewriting_kits__kit_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Kit Endpoint */
+        delete: operations["delete_kit_endpoint_api_v1_prewriting_kits__kit_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prewriting/kits/batch-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Batch Delete Kits */
+        post: operations["post_batch_delete_kits_api_v1_prewriting_kits_batch_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prewriting/kits/{kit_id}/ideas/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Regenerate Kit Ideas */
+        post: operations["post_regenerate_kit_ideas_api_v1_prewriting_kits__kit_id__ideas_regenerate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prewriting/plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Plugins */
+        get: operations["get_plugins_api_v1_prewriting_plugins_get"];
+        put?: never;
+        /**
+         * Post Register Plugin
+         * @description Register an external or custom plugin manifest (accepts wrapped or top-level manifest JSON).
+         */
+        post: operations["post_register_plugin_api_v1_prewriting_plugins_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Plugin By Body */
+        patch: operations["patch_plugin_by_body_api_v1_prewriting_plugins_patch"];
+        trace?: never;
+    };
+    "/api/v1/prewriting/plugins/{plugin_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Plugin By Path */
+        patch: operations["patch_plugin_by_path_api_v1_prewriting_plugins__plugin_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/prewriting/spark-cards/draw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Draw Spark Cards */
+        post: operations["post_draw_spark_cards_api_v1_prewriting_spark_cards_draw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prewriting/blueprints/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Generate Blueprint */
+        post: operations["post_generate_blueprint_api_v1_prewriting_blueprints_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prewriting/blueprints/{kit_id}/instantiate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Instantiate Book */
+        post: operations["post_instantiate_book_api_v1_prewriting_blueprints__kit_id__instantiate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trend-profiles/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Trend Profile Presets */
+        get: operations["get_trend_profile_presets_api_v1_trend_profiles_presets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trend-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Trend Profiles */
+        get: operations["get_trend_profiles_api_v1_trend_profiles_get"];
+        put?: never;
+        /** Create Trend Profile */
+        post: operations["create_trend_profile_api_v1_trend_profiles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trend-profiles/{profile_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Trend Profile */
+        get: operations["get_trend_profile_api_v1_trend_profiles__profile_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Trend Profile */
+        patch: operations["patch_trend_profile_api_v1_trend_profiles__profile_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/trend-profiles/{profile_id}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Trend Profile Revisions */
+        get: operations["get_trend_profile_revisions_api_v1_trend_profiles__profile_id__revisions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/trend-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Book Trend Profile */
+        put: operations["put_book_trend_profile_api_v1_books__book_id__trend_profile_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prewriting/kits/{kit_id}/freeze-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Freeze Kit Profile */
+        post: operations["post_freeze_kit_profile_api_v1_prewriting_kits__kit_id__freeze_profile_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -336,6 +769,193 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** BatchBeatsRequest */
+        BatchBeatsRequest: {
+            /** Chapter Start */
+            chapter_start?: number | null;
+            /**
+             * Chapter Count
+             * @default 5
+             */
+            chapter_count: number;
+        };
+        /** BatchBeatsResponse */
+        BatchBeatsResponse: {
+            /**
+             * Book Id
+             * Format: uuid
+             */
+            book_id: string;
+            /** Volume Num */
+            volume_num: number;
+            /** Chapter Start */
+            chapter_start: number;
+            /** Chapter Count */
+            chapter_count: number;
+            /** Chapters */
+            chapters?: components["schemas"]["OutlineChapterSummary"][];
+        };
+        /**
+         * BatchDeletePlanningKitsRequest
+         * @description Request to batch-delete multiple planning kits in the current workspace.
+         */
+        BatchDeletePlanningKitsRequest: {
+            /** Kit Ids */
+            kit_ids?: string[];
+            /**
+             * Force
+             * @default false
+             */
+            force: boolean;
+        };
+        /**
+         * BatchDeletePlanningKitsResponse
+         * @description Summary of batch planning kit deletion.
+         */
+        BatchDeletePlanningKitsResponse: {
+            /** Deleted Ids */
+            deleted_ids?: string[];
+            /** Skipped Instantiated Ids */
+            skipped_instantiated_ids?: string[];
+            /** Not Found Ids */
+            not_found_ids?: string[];
+            /**
+             * Deleted Count
+             * @default 0
+             */
+            deleted_count: number;
+        };
+        /** BindBookProfileRequest */
+        BindBookProfileRequest: {
+            /** Profile Id */
+            profile_id?: string | null;
+        };
+        /** BlueprintGenerateRequest */
+        BlueprintGenerateRequest: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "market_radar" | "single_deconstruct" | "forge_remix" | "spark_card";
+            /** Kit Id */
+            kit_id?: string | null;
+            /** Payload */
+            payload?: {
+                [key: string]: unknown;
+            };
+        };
+        /** BlueprintGenerateResponse */
+        BlueprintGenerateResponse: {
+            /** Kit Id */
+            kit_id: string;
+            /** Source Mode */
+            source_mode: string;
+            /** Status */
+            status: string;
+            /** Version */
+            version: number;
+            blueprint: components["schemas"]["BookBlueprint"];
+            /** Deconstruction Notes */
+            deconstruction_notes?: {
+                [key: string]: unknown;
+            };
+            /** Extracted Style */
+            extracted_style?: {
+                [key: string]: unknown;
+            };
+            /** Spark Grids */
+            spark_grids?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                }[];
+            } | null;
+        };
+        /**
+         * BoardItem
+         * @description Canonical board ranking entry accepted by Market Radar.
+         */
+        BoardItem: {
+            /**
+             * Rank
+             * @default 1
+             */
+            rank: number;
+            /** Title */
+            title: string;
+            /** Tags */
+            tags?: string[];
+            /** Heat Metric */
+            heat_metric?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Word Count
+             * @default 0
+             */
+            word_count: number;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /** Extra */
+            extra?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * BookBlueprint
+         * @description Unified Pre-Writing handover contract returned by all four blueprint modes.
+         */
+        BookBlueprint: {
+            /** Title */
+            title: string;
+            /** Genre */
+            genre: string;
+            /**
+             * Target Words
+             * @default 1000000
+             */
+            target_words: number;
+            /**
+             * Default Style Preset
+             * @default fierce_action
+             * @enum {string}
+             */
+            default_style_preset: "fierce_action" | "dark_mystery" | "classical_elegance";
+            /** Synopsis */
+            synopsis: string;
+            /** Tags */
+            tags?: string[];
+            /** Protagonist */
+            protagonist?: {
+                [key: string]: unknown;
+            };
+            /** Golden Finger */
+            golden_finger?: {
+                [key: string]: unknown;
+            };
+            /** Opening Hook */
+            opening_hook: string;
+            /** Hard Constraints */
+            hard_constraints?: {
+                [key: string]: string;
+            }[];
+            /** Style Profile */
+            style_profile?: {
+                [key: string]: unknown;
+            };
+            /** Deconstruction Norm Markdown */
+            deconstruction_norm_markdown: string;
+            /** Socratic Checks */
+            socratic_checks?: {
+                [key: string]: string;
+            }[];
+            /** Source Mode */
+            source_mode: string;
+            /** Kit Id */
+            kit_id: string;
+        };
         /** BookCreate */
         BookCreate: {
             /** Title */
@@ -367,6 +987,18 @@ export interface components {
             default_style_preset: string;
             /** Hard Constraints */
             hard_constraints?: components["schemas"]["HardConstraintRuleSchema"][];
+        };
+        /** BookProfileBindingResponse */
+        BookProfileBindingResponse: {
+            /** Book Id */
+            book_id: string;
+            /** Version */
+            version: number;
+            /** Trend Profile Id */
+            trend_profile_id?: string | null;
+            /** Trend Profile Version */
+            trend_profile_version?: number | null;
+            profile?: components["schemas"]["TrendProfileSummary"] | null;
         };
         /** BookSummary */
         BookSummary: {
@@ -402,6 +1034,46 @@ export interface components {
             world_bible: components["schemas"]["WorldBibleSchema"];
             /** Updated At */
             updated_at: string;
+            /** Trend Profile Id */
+            trend_profile_id?: string | null;
+            /** Trend Profile Version */
+            trend_profile_version?: number | null;
+        };
+        /** BranchSwitchRequest */
+        BranchSwitchRequest: {
+            /**
+             * Branch Mode
+             * @enum {string}
+             */
+            branch_mode: "A_gold_first" | "B_outline_first";
+        };
+        /** BranchSwitchResponse */
+        BranchSwitchResponse: {
+            /**
+             * Book Id
+             * Format: uuid
+             */
+            book_id: string;
+            /**
+             * Previous Branch Mode
+             * @enum {string}
+             */
+            previous_branch_mode: "A_gold_first" | "B_outline_first";
+            /**
+             * Branch Mode
+             * @enum {string}
+             */
+            branch_mode: "A_gold_first" | "B_outline_first";
+            /** Version */
+            version: number;
+            /** Dirty Snapshots */
+            dirty_snapshots?: number[];
+            /** Anchored Gold Chapters */
+            anchored_gold_chapters?: number[];
+            /** Alignment Warnings */
+            alignment_warnings?: string[];
+            /** Alignment Ok */
+            alignment_ok: boolean;
         };
         /** ByokSettingsResponse */
         ByokSettingsResponse: {
@@ -438,6 +1110,57 @@ export interface components {
             /** Api Key */
             api_key?: string | null;
         };
+        /** CalibrateRequest */
+        CalibrateRequest: {
+            /** From Chapter */
+            from_chapter?: number | null;
+            /**
+             * Max Chapters
+             * @default 10
+             */
+            max_chapters: number;
+        };
+        /** CalibrateResponse */
+        CalibrateResponse: {
+            /**
+             * Book Id
+             * Format: uuid
+             */
+            book_id: string;
+            /** Anchored Snapshot Chapter */
+            anchored_snapshot_chapter: number;
+            /** Open Loops Count */
+            open_loops_count: number;
+            /** Calibrated Chapters */
+            calibrated_chapters?: number[];
+            /** Summary */
+            summary: string;
+        };
+        /** ChapterBeatItem */
+        ChapterBeatItem: {
+            /** Beat Index */
+            beat_index: number;
+            /** Beat Type */
+            beat_type: string;
+            /** Title */
+            title: string;
+            /** Summary */
+            summary: string;
+            /** Detail */
+            detail: string;
+            /**
+             * Word Budget
+             * @default 450
+             */
+            word_budget: number;
+        };
+        /** ChapterBeatsUpdate */
+        ChapterBeatsUpdate: {
+            /** Beats */
+            beats: components["schemas"]["ChapterBeatItem"][];
+            /** Title */
+            title?: string | null;
+        };
         /** ChapterCreate */
         ChapterCreate: {
             /** Num */
@@ -462,6 +1185,39 @@ export interface components {
              * @default false
              */
             is_published: boolean;
+        };
+        /** ChapterRhythm */
+        ChapterRhythm: {
+            /**
+             * Word Count Min
+             * @default 2000
+             */
+            word_count_min: number;
+            /**
+             * Word Count Max
+             * @default 2500
+             */
+            word_count_max: number;
+            /**
+             * Max Exposition Ratio
+             * @default 0.2
+             */
+            max_exposition_ratio: number;
+            /**
+             * Min Dialogue Ratio
+             * @default 0.3
+             */
+            min_dialogue_ratio: number;
+            /**
+             * Max Avg Paragraph Chars
+             * @default 100
+             */
+            max_avg_paragraph_chars: number;
+            /**
+             * Cliffhanger Required
+             * @default true
+             */
+            cliffhanger_required: boolean;
         };
         /** ChapterSummary */
         ChapterSummary: {
@@ -501,6 +1257,18 @@ export interface components {
             version: number;
             /** Updated At */
             updated_at: string;
+            /**
+             * Style Dirty
+             * @default false
+             */
+            style_dirty: boolean;
+            /**
+             * Style Dirty Reason
+             * @default
+             */
+            style_dirty_reason: string;
+            /** Applied Profile Version */
+            applied_profile_version?: number | null;
         };
         /** ChapterUpdate */
         ChapterUpdate: {
@@ -512,6 +1280,39 @@ export interface components {
             status?: string | null;
             /** Is Published */
             is_published?: boolean | null;
+        };
+        /** CharacterNode */
+        CharacterNode: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Role */
+            role: string;
+            /**
+             * Faction
+             * @default
+             */
+            faction: string;
+            /**
+             * Power Tier
+             * @default
+             */
+            power_tier: string;
+            /**
+             * Arc
+             * @default
+             */
+            arc: string;
+            /** Traits */
+            traits?: string[];
+        };
+        /** CharacterTreeData */
+        CharacterTreeData: {
+            /** Characters */
+            characters?: components["schemas"]["CharacterNode"][];
+            /** Faction Bonds */
+            faction_bonds?: components["schemas"]["FactionBond"][];
         };
         /** ConfirmRequest */
         ConfirmRequest: {
@@ -525,6 +1326,26 @@ export interface components {
              * @default
              */
             note: string;
+        };
+        /**
+         * DeletePlanningKitResponse
+         * @description Result of deleting a planning kit from the workspace inspiration pool.
+         */
+        DeletePlanningKitResponse: {
+            /** Kit Id */
+            kit_id: string;
+            /**
+             * Deleted
+             * @default true
+             */
+            deleted: boolean;
+            /** Unlinked Book Id */
+            unlinked_book_id?: string | null;
+            /**
+             * Forced
+             * @default false
+             */
+            forced: boolean;
         };
         /** EvalCheckRequest */
         EvalCheckRequest: {
@@ -561,6 +1382,12 @@ export interface components {
              * @default
              */
             draft_excerpt: string;
+            /** Platform Target */
+            platform_target?: string | null;
+            /** Profile */
+            profile?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** EvalCheckResponse */
         EvalCheckResponse: {
@@ -572,6 +1399,58 @@ export interface components {
             violations?: {
                 [key: string]: unknown;
             }[];
+            /** Metrics */
+            metrics?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** FactionBond */
+        FactionBond: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Relation */
+            relation: string;
+            /**
+             * Tension
+             * @default
+             */
+            tension: string;
+            /**
+             * Evolution
+             * @default
+             */
+            evolution: string;
+        };
+        /** FreezeProfileRequest */
+        FreezeProfileRequest: {
+            /**
+             * Platform Target
+             * @default fanqie
+             * @enum {string}
+             */
+            platform_target: "fanqie" | "qidian" | "custom";
+            /** Preset Key */
+            preset_key?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Tone Anchor Samples */
+            tone_anchor_samples?: string[] | null;
+            /** Banned Phrases Top */
+            banned_phrases_top?: string[] | null;
+        };
+        /** GoldenChapterBeat */
+        GoldenChapterBeat: {
+            /**
+             * Chapter Num
+             * @enum {integer}
+             */
+            chapter_num: 1 | 2 | 3;
+            /** Must Hit */
+            must_hit: string;
+            /** Hook Type */
+            hook_type: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -593,6 +1472,52 @@ export interface components {
              * @default hard
              */
             strictness: string;
+        };
+        /** InstantiateBookRequest */
+        InstantiateBookRequest: {
+            /**
+             * Branch Mode
+             * @default A_gold_first
+             * @enum {string}
+             */
+            branch_mode: "A_gold_first" | "B_outline_first";
+            /** Title Override */
+            title_override?: string | null;
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** Trend Profile Id */
+            trend_profile_id?: string | null;
+            /** Platform Target */
+            platform_target?: ("fanqie" | "qidian" | "custom") | null;
+        };
+        /** InstantiateBookResponse */
+        InstantiateBookResponse: {
+            /** Book Id */
+            book_id: string;
+            /** Kit Id */
+            kit_id: string;
+            /**
+             * Branch Mode
+             * @enum {string}
+             */
+            branch_mode: "A_gold_first" | "B_outline_first";
+            /** Title */
+            title: string;
+            /** Lore Chunks Indexed */
+            lore_chunks_indexed: number;
+            /** Hard Constraints Count */
+            hard_constraints_count: number;
+            /** Custom Style Profile */
+            custom_style_profile: {
+                [key: string]: unknown;
+            };
+            /** Trend Profile Id */
+            trend_profile_id?: string | null;
+            /** Trend Profile Version */
+            trend_profile_version?: number | null;
         };
         /** LoreDocumentCreate */
         LoreDocumentCreate: {
@@ -622,6 +1547,28 @@ export interface components {
             preview: string;
             /** Uploaded At */
             uploaded_at: string;
+        };
+        /**
+         * MarketInsights
+         * @description Four-block structured commercial market analysis.
+         */
+        MarketInsights: {
+            /** Track And Tags */
+            track_and_tags: {
+                [key: string]: unknown;
+            };
+            /** Title Synopsis Formulas */
+            title_synopsis_formulas: {
+                [key: string]: unknown;
+            };
+            /** Reader Pain Points */
+            reader_pain_points: {
+                [key: string]: unknown;
+            };
+            /** Candidate Sparks */
+            candidate_sparks: {
+                [key: string]: unknown;
+            }[];
         };
         /** OpenLoopSummary */
         OpenLoopSummary: {
@@ -670,6 +1617,387 @@ export interface components {
             status?: string | null;
             /** Closed Chapter */
             closed_chapter?: number | null;
+        };
+        /** OutlineBookRequest */
+        OutlineBookRequest: {
+            /**
+             * Module
+             * @default all
+             * @enum {string}
+             */
+            module: "all" | "mainline" | "power_system" | "character_tree" | "faction_bonds";
+            /**
+             * Premise
+             * @default
+             */
+            premise: string;
+            /**
+             * Target Chapters
+             * @default 300
+             */
+            target_chapters: number;
+        };
+        /** OutlineBookResponse */
+        OutlineBookResponse: {
+            /**
+             * Book Id
+             * Format: uuid
+             */
+            book_id: string;
+            /**
+             * Module
+             * @enum {string}
+             */
+            module: "all" | "mainline" | "power_system" | "character_tree" | "faction_bonds";
+            /**
+             * Branch Mode
+             * @enum {string}
+             */
+            branch_mode: "A_gold_first" | "B_outline_first";
+            /** Anchor Injected */
+            anchor_injected: boolean;
+            /** Anchored Chapters */
+            anchored_chapters?: number[];
+            /** Book Outline */
+            book_outline: string;
+            character_tree?: components["schemas"]["CharacterTreeData"];
+            /** Faction Bonds */
+            faction_bonds?: components["schemas"]["FactionBond"][];
+            /** Outline Modules */
+            outline_modules?: {
+                [key: string]: string;
+            };
+            /** Version */
+            version: number;
+        };
+        /** OutlineChapterSummary */
+        OutlineChapterSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Book Id
+             * Format: uuid
+             */
+            book_id: string;
+            /** Num */
+            num: number;
+            /** Title */
+            title: string;
+            /** Status */
+            status: string;
+            /** Is Published */
+            is_published: boolean;
+            /** Word Count */
+            word_count: number;
+            /** Beats */
+            beats?: components["schemas"]["ChapterBeatItem"][];
+            /** Outline Word Count */
+            outline_word_count: number;
+            /** Version */
+            version: number;
+        };
+        /** OutlineTreeResponse */
+        OutlineTreeResponse: {
+            /**
+             * Book Id
+             * Format: uuid
+             */
+            book_id: string;
+            /** Title */
+            title: string;
+            /**
+             * Branch Mode
+             * @enum {string}
+             */
+            branch_mode: "A_gold_first" | "B_outline_first";
+            /** Custom Style Profile */
+            custom_style_profile?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Book Outline
+             * @default
+             */
+            book_outline: string;
+            character_tree?: components["schemas"]["CharacterTreeData"];
+            /** Volumes */
+            volumes?: components["schemas"]["VolumeSummary"][];
+            /** Chapters */
+            chapters?: components["schemas"]["OutlineChapterSummary"][];
+        };
+        /** PacingContract */
+        PacingContract: {
+            /** Golden 3 Chapters */
+            golden_3_chapters?: components["schemas"]["GoldenChapterBeat"][];
+            chapter_rhythm?: components["schemas"]["ChapterRhythm"];
+        };
+        /** PlanningKitSummary */
+        PlanningKitSummary: {
+            /** Id */
+            id: string;
+            /** Workspace Id */
+            workspace_id: string;
+            /** Book Id */
+            book_id?: string | null;
+            /** Created By */
+            created_by: string;
+            /** Version */
+            version: number;
+            /** Source Mode */
+            source_mode: string;
+            /** Status */
+            status: string;
+            /** Market Insights */
+            market_insights?: {
+                [key: string]: unknown;
+            };
+            /** Deconstruction Notes */
+            deconstruction_notes?: {
+                [key: string]: unknown;
+            };
+            /** Extracted Style */
+            extracted_style?: {
+                [key: string]: unknown;
+            };
+            /** Blueprint Data */
+            blueprint_data?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Book Outline
+             * @default
+             */
+            book_outline: string;
+            /**
+             * Created At
+             * @default
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * @default
+             */
+            updated_at: string;
+        };
+        /** PluginRecord */
+        PluginRecord: {
+            /** Id */
+            id: string;
+            /** Workspace Id */
+            workspace_id: string;
+            /** Plugin Id */
+            plugin_id: string;
+            /** Name */
+            name: string;
+            /** Category */
+            category: string;
+            /** Plugin Version */
+            plugin_version: string;
+            /** Execution Type */
+            execution_type: string;
+            /** Manifest */
+            manifest: {
+                [key: string]: unknown;
+            };
+            /** Endpoint Config */
+            endpoint_config: {
+                [key: string]: unknown;
+            };
+            /** Is Enabled */
+            is_enabled: boolean;
+            /** Version */
+            version: number;
+            /** Created By */
+            created_by: string;
+            /**
+             * Created At
+             * @default
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * @default
+             */
+            updated_at: string;
+        };
+        /** PluginUpdateRequest */
+        PluginUpdateRequest: {
+            /** Plugin Id */
+            plugin_id?: string | null;
+            /** Is Enabled */
+            is_enabled?: boolean | null;
+            /** Plugin Version */
+            plugin_version?: string | null;
+            /** Endpoint Config */
+            endpoint_config?: {
+                [key: string]: unknown;
+            } | null;
+            /** Expected Version */
+            expected_version?: number | null;
+        };
+        /** PremiseContract */
+        PremiseContract: {
+            /** Subgenre */
+            subgenre: string;
+            /** Core Hook */
+            core_hook: string;
+            /**
+             * Anti Trope Twist
+             * @default
+             */
+            anti_trope_twist: string;
+            /** Hard Taboos */
+            hard_taboos?: string[];
+        };
+        /**
+         * PrewritingIngestRequest
+         * @description Multi-source market board ingest payload (standard JSON / text-CSV / vision screenshot).
+         */
+        PrewritingIngestRequest: {
+            /**
+             * Source Platform
+             * @default fanqie_male
+             */
+            source_platform: string;
+            /**
+             * Board Name
+             * @default 男频新书榜
+             */
+            board_name: string;
+            /**
+             * Captured At
+             * @default
+             */
+            captured_at: string;
+            /**
+             * Ingest Plugin
+             * @default standard_json
+             */
+            ingest_plugin: string;
+            /** Items */
+            items?: components["schemas"]["BoardItem"][];
+            /** Categories */
+            categories?: {
+                [key: string]: unknown;
+            }[];
+            /** Raw Text */
+            raw_text?: string | null;
+            /** Csv Text */
+            csv_text?: string | null;
+            /** Image Base64 */
+            image_base64?: string | null;
+            /** Screenshot Note */
+            screenshot_note?: string | null;
+        };
+        /** PrewritingIngestResponse */
+        PrewritingIngestResponse: {
+            /** Kit Id */
+            kit_id: string;
+            /**
+             * Source Mode
+             * @default market_radar
+             */
+            source_mode: string;
+            /**
+             * Status
+             * @default draft
+             */
+            status: string;
+            /** Source Platform */
+            source_platform: string;
+            /** Board Name */
+            board_name: string;
+            /** Ingest Adapters Used */
+            ingest_adapters_used: string[];
+            /** Normalized Items */
+            normalized_items: components["schemas"]["BoardItem"][];
+            market_insights: components["schemas"]["MarketInsights"];
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
+            /** Pua Report */
+            pua_report?: {
+                [key: string]: unknown;
+            } | null;
+            /** Pua Warnings */
+            pua_warnings?: string[];
+        };
+        /**
+         * RegenerateIdeasRequest
+         * @description Request to regenerate only the 3 candidate sparks for an existing planning kit.
+         */
+        RegenerateIdeasRequest: {
+            /** Focus Combo */
+            focus_combo?: string | null;
+            /** Exclude Titles */
+            exclude_titles?: string[];
+            /** Avoid Tropes */
+            avoid_tropes?: string[];
+        };
+        /**
+         * RegenerateIdeasResponse
+         * @description Updated 3 candidate sparks while preserving panels 1-3 of market_insights.
+         */
+        RegenerateIdeasResponse: {
+            /** Kit Id */
+            kit_id: string;
+            /** Focus Combo */
+            focus_combo?: string | null;
+            /** Candidate Sparks */
+            candidate_sparks: {
+                [key: string]: unknown;
+            }[];
+            market_insights: components["schemas"]["MarketInsights"];
+            /** Version */
+            version: number;
+        };
+        /**
+         * RemixCandidate
+         * @description Unified benchmark candidate aggregated across deconstruct kits, board rank items, and blueprints.
+         */
+        RemixCandidate: {
+            /** Candidate Id */
+            candidate_id: string;
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "deconstruct" | "rank_item" | "blueprint";
+            /** Kit Id */
+            kit_id?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Genre
+             * @default
+             */
+            genre: string;
+            /** Tags */
+            tags?: string[];
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /** Heat Label */
+            heat_label?: string | null;
+            /** Board Label */
+            board_label?: string | null;
+            /**
+             * Has Style Fingerprint
+             * @default false
+             */
+            has_style_fingerprint: boolean;
+            /**
+             * Captured At
+             * @default
+             */
+            captured_at: string;
         };
         /** RetryRequest */
         RetryRequest: {
@@ -720,6 +2048,224 @@ export interface components {
             /** Is Dirty */
             is_dirty?: boolean | null;
         };
+        /** SparkCardDrawRequest */
+        SparkCardDrawRequest: {
+            /**
+             * Channel
+             * @default 男频
+             */
+            channel: string;
+            /**
+             * Genre
+             * @default 都市高武
+             */
+            genre: string;
+            /** Tags */
+            tags?: string[];
+            /** Seed */
+            seed?: number | null;
+            /** Dimensions */
+            dimensions?: string[] | null;
+            /** Locked */
+            locked?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                }[];
+            };
+        };
+        /** SparkCardDrawResponse */
+        SparkCardDrawResponse: {
+            /** Channel */
+            channel: string;
+            /** Genre */
+            genre: string;
+            /** Tags */
+            tags: string[];
+            /** World Cards */
+            world_cards: {
+                [key: string]: unknown;
+            }[];
+            /** Protagonist Cards */
+            protagonist_cards: {
+                [key: string]: unknown;
+            }[];
+            /** Golden Finger Cards */
+            golden_finger_cards: {
+                [key: string]: unknown;
+            }[];
+            /** Dimensions */
+            dimensions?: string[];
+            /** Extra Grids */
+            extra_grids?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                }[];
+            };
+        };
+        /** StyleLexicon */
+        StyleLexicon: {
+            /** Banned Phrases Top */
+            banned_phrases_top?: string[];
+            /**
+             * Banned Phrases Full Ref
+             * @default builtin:zh_webnovel_ai_slop_v1
+             */
+            banned_phrases_full_ref: string;
+            /** Tone Anchor Samples */
+            tone_anchor_samples?: string[];
+        };
+        /** TrendProfileCreate */
+        TrendProfileCreate: {
+            /** Name */
+            name: string;
+            /** Preset Key */
+            preset_key?: string | null;
+            /** Source Kit Id */
+            source_kit_id?: string | null;
+            /**
+             * Platform Target
+             * @default fanqie
+             * @enum {string}
+             */
+            platform_target: "fanqie" | "qidian" | "custom";
+            /**
+             * Status
+             * @default active
+             * @enum {string}
+             */
+            status: "draft" | "active" | "archived";
+            premise_contract?: components["schemas"]["PremiseContract"] | null;
+            pacing_contract?: components["schemas"]["PacingContract"] | null;
+            style_lexicon?: components["schemas"]["StyleLexicon"] | null;
+        };
+        /** TrendProfilePatch */
+        TrendProfilePatch: {
+            /** Name */
+            name?: string | null;
+            /** Platform Target */
+            platform_target?: ("fanqie" | "qidian" | "custom") | null;
+            /** Status */
+            status?: ("draft" | "active" | "archived") | null;
+            premise_contract?: components["schemas"]["PremiseContract"] | null;
+            pacing_contract?: components["schemas"]["PacingContract"] | null;
+            style_lexicon?: components["schemas"]["StyleLexicon"] | null;
+        };
+        /** TrendProfilePatchResponse */
+        TrendProfilePatchResponse: {
+            profile: components["schemas"]["TrendProfileSummary"];
+            /**
+             * Change Scope
+             * @enum {string}
+             */
+            change_scope: "initial" | "style_lexicon_only" | "premise_or_platform" | "mixed";
+            /**
+             * Synced Books Count
+             * @default 0
+             */
+            synced_books_count: number;
+            /**
+             * Marked Style Dirty Chapters
+             * @default 0
+             */
+            marked_style_dirty_chapters: number;
+            /**
+             * Historical Chapters Preserved
+             * @default true
+             */
+            historical_chapters_preserved: boolean;
+        };
+        /** TrendProfilePreset */
+        TrendProfilePreset: {
+            /** Preset Key */
+            preset_key: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /**
+             * Platform Target
+             * @enum {string}
+             */
+            platform_target: "fanqie" | "qidian" | "custom";
+            premise_contract: components["schemas"]["PremiseContract"];
+            pacing_contract: components["schemas"]["PacingContract"];
+            style_lexicon: components["schemas"]["StyleLexicon"];
+        };
+        /** TrendProfileRevisionSummary */
+        TrendProfileRevisionSummary: {
+            /** Id */
+            id: string;
+            /** Profile Id */
+            profile_id: string;
+            /** Version */
+            version: number;
+            /**
+             * Change Scope
+             * @enum {string}
+             */
+            change_scope: "initial" | "style_lexicon_only" | "premise_or_platform" | "mixed";
+            /** Created By */
+            created_by: string;
+            /** Snapshot */
+            snapshot: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * @default
+             */
+            created_at: string;
+        };
+        /** TrendProfileSummary */
+        TrendProfileSummary: {
+            /** Profile Id */
+            profile_id: string;
+            /** Workspace Id */
+            workspace_id: string;
+            /** Created By */
+            created_by: string;
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
+            /** Name */
+            name: string;
+            /** Preset Key */
+            preset_key?: string | null;
+            /** Source Kit Id */
+            source_kit_id?: string | null;
+            /**
+             * Platform Target
+             * @enum {string}
+             */
+            platform_target: "fanqie" | "qidian" | "custom";
+            /**
+             * Status
+             * @default active
+             * @enum {string}
+             */
+            status: "draft" | "active" | "archived";
+            /**
+             * Conflict Resolution Policy
+             * @default ledger_gt_profile
+             * @constant
+             */
+            conflict_resolution_policy: "ledger_gt_profile";
+            premise_contract: components["schemas"]["PremiseContract"];
+            pacing_contract: components["schemas"]["PacingContract"];
+            style_lexicon: components["schemas"]["StyleLexicon"];
+            /**
+             * Created At
+             * @default
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * @default
+             */
+            updated_at: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -732,6 +2278,72 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** VolumeGenerateRequest */
+        VolumeGenerateRequest: {
+            /**
+             * Volume Count
+             * @default 3
+             */
+            volume_count: number;
+            /**
+             * Chapters Per Volume
+             * @default 30
+             */
+            chapters_per_volume: number;
+            /**
+             * Premise
+             * @default
+             */
+            premise: string;
+        };
+        /** VolumeGenerateResponse */
+        VolumeGenerateResponse: {
+            /**
+             * Book Id
+             * Format: uuid
+             */
+            book_id: string;
+            /** Volume Count */
+            volume_count: number;
+            /** Volumes */
+            volumes?: components["schemas"]["VolumeSummary"][];
+        };
+        /** VolumeSummary */
+        VolumeSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Book Id
+             * Format: uuid
+             */
+            book_id: string;
+            /** Volume Num */
+            volume_num: number;
+            /** Title */
+            title: string;
+            /** Chapter Start */
+            chapter_start: number;
+            /** Chapter End */
+            chapter_end: number;
+            /** Summary */
+            summary: string;
+            /** Climax Design */
+            climax_design: string;
+            /** Planned Loops */
+            planned_loops?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Status
+             * @default planned
+             */
+            status: string;
+            /** Version */
+            version: number;
         };
         /** WorkflowStartResponse */
         WorkflowStartResponse: {
@@ -1240,6 +2852,40 @@ export interface operations {
             };
         };
     };
+    style_rewrite_chapter_endpoint_api_v1_books__book_id__chapters__num__style_rewrite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+                num: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_snapshot_api_v1_books__book_id__snapshots__num__patch: {
         parameters: {
             query?: never;
@@ -1543,6 +3189,968 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EvalCheckResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_outline_tree_api_v1_books__book_id__outline_tree_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutlineTreeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_book_outline_api_v1_books__book_id__outline_book_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutlineBookRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutlineBookResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_volumes_api_v1_books__book_id__volumes_generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VolumeGenerateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VolumeGenerateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    batch_generate_beats_api_v1_books__book_id__volumes__vol_num__beats_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+                vol_num: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchBeatsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchBeatsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_chapter_beats_api_v1_books__book_id__chapters__num__beats_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+                num: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChapterBeatsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutlineChapterSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    calibrate_outline_api_v1_books__book_id__outline_calibrate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalibrateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalibrateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    switch_branch_api_v1_books__book_id__branch_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchSwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchSwitchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_ingest_market_board_api_v1_prewriting_ingest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrewritingIngestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrewritingIngestResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_kits_api_v1_prewriting_kits_get: {
+        parameters: {
+            query?: {
+                source_mode?: string | null;
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanningKitSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_remix_candidates_api_v1_prewriting_remix_candidates_get: {
+        parameters: {
+            query?: {
+                source?: string | null;
+                q?: string | null;
+                tag?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemixCandidate"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_kit_detail_api_v1_prewriting_kits__kit_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanningKitSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_kit_endpoint_api_v1_prewriting_kits__kit_id__delete: {
+        parameters: {
+            query?: {
+                force?: boolean;
+            };
+            header?: never;
+            path: {
+                kit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletePlanningKitResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_batch_delete_kits_api_v1_prewriting_kits_batch_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchDeletePlanningKitsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchDeletePlanningKitsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_regenerate_kit_ideas_api_v1_prewriting_kits__kit_id__ideas_regenerate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RegenerateIdeasRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegenerateIdeasResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_plugins_api_v1_prewriting_plugins_get: {
+        parameters: {
+            query?: {
+                category?: string | null;
+                enabled_only?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginRecord"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_register_plugin_api_v1_prewriting_plugins_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_plugin_by_body_api_v1_prewriting_plugins_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_plugin_by_path_api_v1_prewriting_plugins__plugin_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_draw_spark_cards_api_v1_prewriting_spark_cards_draw_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SparkCardDrawRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SparkCardDrawResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_generate_blueprint_api_v1_prewriting_blueprints_generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlueprintGenerateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlueprintGenerateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_instantiate_book_api_v1_prewriting_blueprints__kit_id__instantiate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstantiateBookRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstantiateBookResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_trend_profile_presets_api_v1_trend_profiles_presets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendProfilePreset"][];
+                };
+            };
+        };
+    };
+    get_trend_profiles_api_v1_trend_profiles_get: {
+        parameters: {
+            query?: {
+                platform_target?: string | null;
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendProfileSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_trend_profile_api_v1_trend_profiles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrendProfileCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendProfileSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_trend_profile_api_v1_trend_profiles__profile_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendProfileSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_trend_profile_api_v1_trend_profiles__profile_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrendProfilePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendProfilePatchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_trend_profile_revisions_api_v1_trend_profiles__profile_id__revisions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendProfileRevisionSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_book_trend_profile_api_v1_books__book_id__trend_profile_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindBookProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookProfileBindingResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_freeze_kit_profile_api_v1_prewriting_kits__kit_id__freeze_profile_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FreezeProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendProfileSummary"];
                 };
             };
             /** @description Validation Error */

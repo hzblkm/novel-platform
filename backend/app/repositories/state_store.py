@@ -20,6 +20,7 @@ _ALLOWED_TABLES = {
     "planning_kits",
     "book_volumes",
     "planning_plugins",
+    "trend_style_profiles",
 }
 
 

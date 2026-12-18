@@ -6,6 +6,7 @@ from fastapi import APIRouter, Path
 from app.core.deps import QueueDep, StoreDep, TenantDep, VersionDep
 from app.core.errors import NotFoundError
 from app.modules.ledger.service import mark_downstream_dirty
+from app.modules.pipeline.style_rewrite import rewrite_chapter_style
 from app.schemas.api import ChapterUpdate, SnapshotUpdate, WorkflowStartResponse
 from app.workflows.state_machine import create_workflow
 
@@ -86,6 +87,26 @@ async def update_chapter(
         "downstream_marked_dirty": becoming_published and content_changed,
         "downstream_dirty_count": dirty_count,
     }
+
+
+@router.post("/books/{book_id}/chapters/{num}/style-rewrite")
+async def style_rewrite_chapter_endpoint(
+    book_id: UUID,
+    num: Annotated[int, Path(gt=0)],
+    store: StoreDep,
+    queue: QueueDep,
+    tenant: TenantDep,
+    version: VersionDep,
+) -> dict[str, Any]:
+    return await rewrite_chapter_style(
+        store,
+        queue,
+        workspace_id=tenant.workspace_id,
+        user_id=tenant.user_id,
+        book_id=str(book_id),
+        chapter_num=num,
+        expected_version=version,
+    )
 
 
 @router.patch("/books/{book_id}/snapshots/{num}")

@@ -33,6 +33,14 @@ export function SidecarReviewPanel() {
     (s) => s.exemptGateWarningAsHardRule
   )
   const focusIssueInEditor = useStudioStore((s) => s.focusIssueInEditor)
+  const volumes = useStudioStore((s) => s.volumes)
+  const activeChapterId = useStudioStore((s) => s.activeChapterId)
+  const isStyleRewriting = useStudioStore((s) => s.isStyleRewriting)
+  const styleRewriteActiveChapter = useStudioStore((s) => s.styleRewriteActiveChapter)
+
+  const activeChapter = volumes
+    .flatMap((v) => v.chapters)
+    .find((ch) => ch.id === activeChapterId)
 
   const [filter, setFilter] = useState<'all' | 'gate' | 'deslop'>('all')
 
@@ -98,7 +106,44 @@ export function SidecarReviewPanel() {
 
       {/* 卡片流 */}
       <div className="flex-1 space-y-2.5 overflow-y-auto pb-4 pr-0.5">
-        {totalCount === 0 && (
+        {/* style_dirty 定向去 AI 味风格润色警告横幅 */}
+        {activeChapter?.style_dirty && (
+          <div
+            id="card-style-dirty-alert"
+            className="rounded-lg border border-amber-400/80 bg-amber-50/80 p-3 shadow-xs"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <Badge variant="amber" className="text-[10px]">
+                <Wand2 className="h-3 w-3" />
+                style_dirty · 文风待润色
+              </Badge>
+              {activeChapter.applied_profile_version != null && (
+                <span className="font-mono text-[10px] text-amber-900">
+                  生成契约 v{activeChapter.applied_profile_version}
+                </span>
+              )}
+            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-amber-950">
+              {activeChapter.style_dirty_reason ||
+                '文风词库或去 AI 味规则已更新，建议执行 Ledger-Invariant 风格润色。'}
+            </p>
+            <div className="mt-2 flex justify-end">
+              <Button
+                id="btn-style-rewrite-chapter"
+                type="button"
+                variant="teal"
+                size="sm"
+                disabled={isStyleRewriting}
+                onClick={() => void styleRewriteActiveChapter()}
+              >
+                <Wand2 className="h-3 w-3" />
+                {isStyleRewriting ? '账本不变润色中…' : '去 AI 味风格润色（账本不变）'}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {totalCount === 0 && !activeChapter?.style_dirty && (
           <div className="rounded-lg border border-dashed border-border bg-background/60 px-3.5 py-6 text-center">
             <ShieldAlert className="mx-auto h-5 w-5 text-stone-400" />
             <p className="mt-2 text-xs font-medium text-stone-700">

@@ -27,12 +27,15 @@ from app.modules.ledger.service import (
     save_snapshot,
     sync_open_loops,
 )
-from app.modules.pipeline.deslop import scan_deslop
+from app.modules.pipeline.deslop import scan_deslop, scan_profile_style_metrics
 from app.modules.pipeline.gates import run_local_gates
 from app.modules.pipeline.semantic import MockLLM, run_sidecar
 from app.modules.rag.context_budget import build_chapter_context
 from app.modules.rag.embedding import build_embedding
 from app.modules.rag.service import index_document, search
+from app.modules.trend_profile.injector import render_draft_slice, render_outline_slice
+from app.modules.trend_profile.lexicons import resolve_full_banned_phrases
+from app.modules.trend_profile.service import load_book_active_profile
 from app.repositories.base import JobQueue, StateStore
 from app.workflows.state_machine import (
     DAG_STEPS,
@@ -178,6 +181,10 @@ class MockChapterLLM:
 class LiteLLMChapterLLM:
     def _outline_messages(self, ctx: PipelineContext) -> list[dict[str, str]]:
         context_prompt = ctx.artifacts.get("context_prompt") or ctx.artifacts.get("hint") or ""
+        outline_slice = str(ctx.artifacts.get("profile_outline_slice") or "").strip()
+        user_content = f"请为第 {ctx.chapter_num} 章生成细纲：\n\n{context_prompt}"
+        if outline_slice:
+            user_content += f"\n\n【风向与节拍契约（仅大纲阶段，优先级低于15维快照）】\n{outline_slice}"
         return [
             {
                 "role": "system",
@@ -187,12 +194,22 @@ class LiteLLMChapterLLM:
                     "（包含场景地点、核心冲突、伏笔呼应与章末钩子）。直接输出细纲正文，不要反问。"
                 ),
             },
-            {"role": "user", "content": f"请为第 {ctx.chapter_num} 章生成细纲：\n\n{context_prompt}"},
+            {"role": "user", "content": user_content},
         ]
 
     def _draft_messages(self, ctx: PipelineContext) -> list[dict[str, str]]:
         context_prompt = ctx.artifacts.get("context_prompt") or ""
         approved_outline = ctx.artifacts.get("confirm_note") or ctx.artifacts.get("outline") or ""
+        draft_slice = str(ctx.artifacts.get("profile_draft_slice") or "").strip()
+        user_content = (
+            f"【上下文记忆】\n{context_prompt}\n\n"
+            f"【已确认的第 {ctx.chapter_num} 章细纲】\n{approved_outline}\n\n"
+        )
+        if draft_slice:
+            user_content += (
+                f"【文风与去AI味约束（仅正文阶段，优先级低于15维快照）】\n{draft_slice}\n\n"
+            )
+        user_content += "请开始撰写本章正文："
         return [
             {
                 "role": "system",
@@ -220,11 +237,7 @@ class LiteLLMChapterLLM:
             },
             {
                 "role": "user",
-                "content": (
-                    f"【上下文记忆】\n{context_prompt}\n\n"
-                    f"【已确认的第 {ctx.chapter_num} 章细纲】\n{approved_outline}\n\n"
-                    "请开始撰写本章正文："
-                ),
+                "content": user_content,
             },
         ]
 
@@ -321,6 +334,29 @@ async def rag_retrieve_node(ctx: PipelineContext) -> None:
         else f"当前撰写第 {ctx.chapter_num} 章"
     )
     hint = str(ctx.artifacts.get("hint") or "").strip()
+    active_profile = await load_book_active_profile(
+        ctx.store, workspace_id=ctx.workspace_id, book_id=ctx.book_id
+    )
+    if active_profile is not None:
+        ctx.artifacts["profile_outline_slice"] = render_outline_slice(
+            active_profile, chapter_num=ctx.chapter_num
+        )
+        ctx.artifacts["profile_draft_slice"] = render_draft_slice(
+            active_profile, chapter_num=ctx.chapter_num
+        )
+        ctx.artifacts["trend_profile_meta"] = {
+            "profile_id": active_profile.profile_id,
+            "version": active_profile.version,
+            "platform_target": active_profile.platform_target,
+            "banned_phrases_full_ref": active_profile.style_lexicon.banned_phrases_full_ref,
+            "banned_phrases_top": list(active_profile.style_lexicon.banned_phrases_top),
+            "chapter_rhythm": active_profile.pacing_contract.chapter_rhythm.model_dump(),
+        }
+    else:
+        ctx.artifacts.pop("profile_outline_slice", None)
+        ctx.artifacts.pop("profile_draft_slice", None)
+        ctx.artifacts.pop("trend_profile_meta", None)
+
     bundle = build_chapter_context(
         style_preset=ctx.artifacts["style_preset"],
         chapter_outline=f"{book_header}\n本章写作指令：{hint}" if hint else book_header,
@@ -553,26 +589,51 @@ async def hard_gates_node(ctx: PipelineContext) -> None:
         max_unknown=15,
     )
     hits = scan_deslop(draft)
+    local_warnings = list(result.violations)
+    ctx.artifacts["style_dirty_flag"] = False
+    ctx.artifacts["style_dirty_reason"] = ""
+
+    profile_meta = ctx.artifacts.get("trend_profile_meta")
+    if isinstance(profile_meta, dict):
+        full_lex = resolve_full_banned_phrases(
+            profile_meta.get("banned_phrases_full_ref"),
+            profile_meta.get("banned_phrases_top"),
+        )
+        metrics = scan_profile_style_metrics(
+            _strip_clean_body(draft),
+            full_banned_phrases=full_lex,
+            chapter_rhythm=profile_meta.get("chapter_rhythm") or {},
+        )
+        ctx.artifacts["profile_style_metrics"] = {
+            "char_count": metrics.char_count,
+            "paragraph_count": metrics.paragraph_count,
+            "avg_paragraph_chars": metrics.avg_paragraph_chars,
+            "dialogue_ratio": metrics.dialogue_ratio,
+            "exposition_ratio": metrics.exposition_ratio,
+            "banned_hit_count": metrics.banned_hit_count,
+            "banned_hits": list(metrics.banned_hits),
+            "should_mark_style_dirty": metrics.should_mark_style_dirty,
+            "violations": list(metrics.violations),
+        }
+        if metrics.should_mark_style_dirty:
+            ctx.artifacts["style_dirty_flag"] = True
+            ctx.artifacts["style_dirty_reason"] = "；".join(metrics.violations[:3])
+            local_warnings.extend(metrics.violations)
+
     ctx.artifacts["local_gates"] = {
         "passed": result.passed,
-        "violations": result.violations,
+        "violations": local_warnings,
         "change_count": result.change_count,
     }
     ctx.artifacts["deslop_hits"] = [hit.__dict__ for hit in hits]
     ctx.emit(
         "gate_warning",
-        {"source": "local", "passed": result.passed, "warnings": result.violations},
+        {"source": "local", "passed": result.passed, "warnings": local_warnings},
     )
 
 
 def _build_sidecar_snapshot(ctx: PipelineContext) -> str:
-    """Compact reviewer context: hard constraints + active loops + chapter meta.
-
-    Previously the whole ~10k-char context_prompt (including the writing
-    instruction and full RAG chunks) was fed to the reviewer, which blew the
-    reasoning budget.  The reviewer only needs the current hard constraints,
-    active foreshadows and the chapter draft (passed separately).
-    """
+    """Compact reviewer context: hard constraints + active loops + chapter meta."""
     parts: list[str] = []
     summary = ctx.artifacts.get("context_summary") or {}
     if summary:
@@ -582,11 +643,18 @@ def _build_sidecar_snapshot(ctx: PipelineContext) -> str:
         f"当前章节：第 {ctx.chapter_num} 章",
     ):
         parts.append(line)
+    profile_meta = ctx.artifacts.get("trend_profile_meta")
+    if isinstance(profile_meta, dict):
+        plat = str(profile_meta.get("platform_target") or "")
+        if plat == "fanqie":
+            parts.append("平台审校焦点：番茄免费留存（前1500字冲突/情绪兑现/章尾钩子）")
+        elif plat == "qidian":
+            parts.append("平台审校焦点：起点付费长篇（伏笔呼应/战力与动机自洽）")
     # Pull only the world hard constraints / foreshadow summary when present in
     # the previous snapshot summary artifact, never the full context_prompt.
     snap_hint = ctx.artifacts.get("sidecar_snapshot_hint")
     if snap_hint:
-        parts.append(str(snap_hint)[:1500])
+        parts.append(str(snap_hint)[:1100])
     return "\n".join(parts)
 
 
@@ -687,11 +755,21 @@ async def ledger_commit_node(ctx: PipelineContext) -> None:
     )
     clean_body = _strip_clean_body(draft)
     word_count = len("".join(clean_body.split()))
+    profile_meta = ctx.artifacts.get("trend_profile_meta") or {}
+    applied_profile_version = (
+        int(profile_meta["version"])
+        if isinstance(profile_meta, dict) and profile_meta.get("version") is not None
+        else None
+    )
+    style_dirty_flag = bool(ctx.artifacts.get("style_dirty_flag", False))
+    style_dirty_reason = str(ctx.artifacts.get("style_dirty_reason") or "")
     await ctx.store.execute(
-        "INSERT INTO chapters (workspace_id, book_id, num, title, content, status, is_published, word_count, created_by) "
-        "VALUES (:ws, :book, :num, :title, :content, 'published', true, :wc, :uid) "
+        "INSERT INTO chapters (workspace_id, book_id, num, title, content, status, is_published, word_count, style_dirty, style_dirty_reason, applied_profile_version, created_by) "
+        "VALUES (:ws, :book, :num, :title, :content, 'published', true, :wc, :sdirty, :sreason, :applied_ver, :uid) "
         "ON CONFLICT (book_id, num) DO UPDATE SET "
         "content = EXCLUDED.content, status = 'published', is_published = true, word_count = EXCLUDED.word_count, "
+        "style_dirty = EXCLUDED.style_dirty, style_dirty_reason = EXCLUDED.style_dirty_reason, "
+        "applied_profile_version = EXCLUDED.applied_profile_version, "
         "version = chapters.version + 1, updated_at = now()",
         {
             "ws": ctx.workspace_id,
@@ -700,6 +778,9 @@ async def ledger_commit_node(ctx: PipelineContext) -> None:
             "title": f"第{ctx.chapter_num}章",
             "content": clean_body,
             "wc": word_count,
+            "sdirty": style_dirty_flag,
+            "sreason": style_dirty_reason,
+            "applied_ver": applied_profile_version,
             "uid": ctx.user_id,
         },
     )

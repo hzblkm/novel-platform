@@ -15,6 +15,7 @@ import {
   type BookBlueprint,
   type BranchMode,
 } from '@/api/prewriting'
+import type { PlatformTarget } from '@/api/trendProfile'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useStudioStore } from '@/store/useStudioStore'
@@ -37,6 +38,7 @@ export function InstantiateBookModal({
   const showToast = useStudioStore((s) => s.showToast)
 
   const [branchMode, setBranchMode] = useState<BranchMode>('A_gold_first')
+  const [platformChoice, setPlatformChoice] = useState<PlatformTarget | 'none'>('fanqie')
   const [titleOverride, setTitleOverride] = useState('')
   const [author, setAuthor] = useState('墨衡作者')
   const [submitting, setSubmitting] = useState(false)
@@ -59,6 +61,7 @@ export function InstantiateBookModal({
           branch_mode: branchMode,
           title_override: titleOverride.trim() || blueprint.title,
           author: author.trim() || undefined,
+          platform_target: platformChoice === 'none' ? undefined : platformChoice,
         },
         blueprint
       )
@@ -71,6 +74,8 @@ export function InstantiateBookModal({
           title: res.title,
         },
         openOutlineAfter: res.branch_mode === 'B_outline_first',
+        trendProfileId: res.trend_profile_id ?? null,
+        trendProfileVersion: res.trend_profile_version ?? null,
       })
       onClose()
     } catch (err) {
@@ -182,6 +187,61 @@ export function InstantiateBookModal({
           </div>
 
           {/* A/B 双分支清晰单选卡片 */}
+          <div>
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-stone-900">
+              <Sparkles className="h-3.5 w-3.5 text-teal-700" />
+              绑定目标平台风向与文风契约（TrendStyleProfile · ledger &gt; profile）
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {[
+                {
+                  key: 'fanqie' as const,
+                  title: '番茄免费留存契约',
+                  sub: 'fanqie_gaowu_v1',
+                  desc: '前3章必交核心外挂、2000–2500字高频对话、章尾强制断章钩子',
+                },
+                {
+                  key: 'qidian' as const,
+                  title: '起点付费长篇契约',
+                  sub: 'qidian_longform_v1',
+                  desc: '2800–4000字长篇蓄势、重远距离伏笔回收与战力/动机自洽',
+                },
+                {
+                  key: 'none' as const,
+                  title: '暂不绑定契约',
+                  sub: 'legacy_compatible',
+                  desc: '保持既有单章流水线完全向后兼容，建书后可随时绑定',
+                },
+              ].map((opt) => (
+                <button
+                  key={opt.key}
+                  id={`radio-platform-${opt.key}`}
+                  type="button"
+                  onClick={() => setPlatformChoice(opt.key)}
+                  className={cn(
+                    'flex flex-col rounded-lg border p-2.5 text-left transition-all',
+                    platformChoice === opt.key
+                      ? 'border-teal-600 bg-teal-50/70 ring-1 ring-teal-500/40'
+                      : 'border-border bg-card hover:border-teal-300'
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11.5px] font-semibold text-stone-900">
+                      {opt.title}
+                    </span>
+                    {platformChoice === opt.key && (
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-teal-700" />
+                    )}
+                  </div>
+                  <span className="mt-0.5 font-mono text-[9.5px] text-teal-800">{opt.sub}</span>
+                  <span className="mt-1 text-[10.5px] leading-snug text-stone-600">
+                    {opt.desc}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div>
             <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-stone-900">
               <GitBranch className="h-3.5 w-3.5 text-teal-700" />

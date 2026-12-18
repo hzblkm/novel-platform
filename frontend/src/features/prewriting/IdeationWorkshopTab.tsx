@@ -23,6 +23,11 @@ import {
   type PrewritingKitSummary,
   type SocraticCheckItem,
 } from '@/api/prewriting'
+import {
+  freezeKitToProfile,
+  type PlatformTarget,
+  type TrendProfileSummary,
+} from '@/api/trendProfile'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useStudioStore } from '@/store/useStudioStore'
@@ -71,6 +76,9 @@ export function IdeationWorkshopTab({
   // 苏格拉底拷问采纳状态
   const [socraticChecks, setSocraticChecks] = useState<SocraticCheckItem[]>([])
   const [showSocraticPanel, setShowSocraticPanel] = useState(true)
+  const [freezePlatform, setFreezePlatform] = useState<PlatformTarget>('fanqie')
+  const [freezingProfile, setFreezingProfile] = useState(false)
+  const [frozenProfile, setFrozenProfile] = useState<TrendProfileSummary | null>(null)
 
   useEffect(() => {
     setMode(initialMode)
@@ -102,6 +110,7 @@ export function IdeationWorkshopTab({
     setActiveKitId(res.kit_id)
     setBlueprint(res.blueprint)
     setExtra(res.extra ?? {})
+    setFrozenProfile(null)
     if (res.extra?.socratic_checks?.length) {
       setSocraticChecks(res.extra.socratic_checks.map((c) => ({ ...c, accepted: false })))
       setShowSocraticPanel(true)
@@ -512,20 +521,68 @@ export function IdeationWorkshopTab({
               <p className="mt-1 text-xs text-stone-600">{effectiveBlueprint.logline}</p>
             </div>
 
-            <Button
-              id="btn-open-instantiate-modal"
-              variant="teal"
-              size="lg"
-              onClick={() =>
-                onOpenInstantiate(
-                  activeKitId || `kit_${Date.now().toString(36)}`,
-                  effectiveBlueprint
-                )
-              }
-            >
-              <BookPlus className="h-4 w-4" />
-              拍板建书（选择 A/B 分支）
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {frozenProfile ? (
+                <Badge variant="amber" className="font-mono text-[10.5px]">
+                  已冻结：{frozenProfile.platform_target === 'fanqie' ? '番茄' : '起点'}契约 v{frozenProfile.version}
+                </Badge>
+              ) : (
+                <div className="flex items-center gap-1 rounded-lg border bg-background px-1.5 py-1">
+                  <select
+                    aria-label="选择风向契约平台模板"
+                    value={freezePlatform}
+                    onChange={(e) => setFreezePlatform(e.target.value as PlatformTarget)}
+                    className="bg-transparent text-[11px] font-medium text-stone-800 focus:outline-none"
+                  >
+                    <option value="fanqie">番茄留存契约</option>
+                    <option value="qidian">起点长篇契约</option>
+                  </select>
+                  <Button
+                    id="btn-freeze-trend-profile"
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={freezingProfile || !activeKitId}
+                    onClick={() => {
+                      if (!activeKitId) return
+                      setFreezingProfile(true)
+                      void freezeKitToProfile(activeKitId, { platform_target: freezePlatform })
+                        .then((prof) => {
+                          setFrozenProfile(prof)
+                          showToast(
+                            `已固化版本化风向契约《${prof.name}》(v${prof.version})`,
+                            'success'
+                          )
+                        })
+                        .catch((err) => {
+                          showToast(
+                            `固化风向契约失败：${err instanceof Error ? err.message : '未知错误'}`,
+                            'warning'
+                          )
+                        })
+                        .finally(() => setFreezingProfile(false))
+                    }}
+                  >
+                    {freezingProfile ? '固化中…' : '冻结风向契约'}
+                  </Button>
+                </div>
+              )}
+
+              <Button
+                id="btn-open-instantiate-modal"
+                variant="teal"
+                size="lg"
+                onClick={() =>
+                  onOpenInstantiate(
+                    activeKitId || `kit_${Date.now().toString(36)}`,
+                    effectiveBlueprint
+                  )
+                }
+              >
+                <BookPlus className="h-4 w-4" />
+                拍板建书（选择 A/B 分支）
+              </Button>
+            </div>
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
