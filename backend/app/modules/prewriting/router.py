@@ -10,8 +10,11 @@ from pydantic import ValidationError
 from app.core.deps import StoreDep, TenantDep
 from app.core.errors import ApiError
 from app.modules.prewriting.schemas import (
+    BatchDeletePlanningKitsRequest,
+    BatchDeletePlanningKitsResponse,
     BlueprintGenerateRequest,
     BlueprintGenerateResponse,
+    DeletePlanningKitResponse,
     InstantiateBookRequest,
     InstantiateBookResponse,
     PlanningKitSummary,
@@ -19,16 +22,23 @@ from app.modules.prewriting.schemas import (
     PluginUpdateRequest,
     PrewritingIngestRequest,
     PrewritingIngestResponse,
+    RegenerateIdeasRequest,
+    RegenerateIdeasResponse,
+    RemixCandidate,
     SparkCardDrawRequest,
     SparkCardDrawResponse,
 )
 from app.modules.prewriting.service import (
+    batch_delete_planning_kits,
+    delete_planning_kit,
     draw_spark_cards,
     generate_blueprint,
     get_planning_kit,
     ingest_market_board,
     instantiate_kit_to_book,
     list_planning_kits,
+    list_remix_candidates,
+    regenerate_kit_ideas,
 )
 from app.plugins.manifest import PluginManifest
 from app.plugins.registry import list_plugins, register_plugin, update_plugin
@@ -90,6 +100,25 @@ async def get_kits(
     )
 
 
+@router.get("/remix-candidates", response_model=list[RemixCandidate])
+async def get_remix_candidates(
+    store: StoreDep,
+    tenant: TenantDep,
+    source: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    tag: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[RemixCandidate]:
+    return await list_remix_candidates(
+        store,
+        workspace_id=tenant.workspace_id,
+        source=source,
+        q=q,
+        tag=tag,
+        limit=limit,
+    )
+
+
 @router.get("/kits/{kit_id}", response_model=PlanningKitSummary)
 async def get_kit_detail(
     kit_id: UUID,
@@ -100,6 +129,50 @@ async def get_kit_detail(
         store,
         workspace_id=tenant.workspace_id,
         kit_id=str(kit_id),
+    )
+
+
+@router.post("/kits/batch-delete", response_model=BatchDeletePlanningKitsResponse)
+async def post_batch_delete_kits(
+    payload: BatchDeletePlanningKitsRequest,
+    store: StoreDep,
+    tenant: TenantDep,
+) -> BatchDeletePlanningKitsResponse:
+    return await batch_delete_planning_kits(
+        store,
+        workspace_id=tenant.workspace_id,
+        req=payload,
+    )
+
+
+@router.delete("/kits/{kit_id}", response_model=DeletePlanningKitResponse)
+async def delete_kit_endpoint(
+    kit_id: UUID,
+    store: StoreDep,
+    tenant: TenantDep,
+    force: bool = Query(default=False),
+) -> DeletePlanningKitResponse:
+    return await delete_planning_kit(
+        store,
+        workspace_id=tenant.workspace_id,
+        kit_id=str(kit_id),
+        force=force,
+    )
+
+
+@router.post("/kits/{kit_id}/ideas/regenerate", response_model=RegenerateIdeasResponse)
+async def post_regenerate_kit_ideas(
+    kit_id: UUID,
+    store: StoreDep,
+    tenant: TenantDep,
+    payload: RegenerateIdeasRequest = Body(default_factory=RegenerateIdeasRequest),
+) -> RegenerateIdeasResponse:
+    return await regenerate_kit_ideas(
+        store,
+        workspace_id=tenant.workspace_id,
+        user_id=tenant.user_id,
+        kit_id=str(kit_id),
+        req=payload,
     )
 
 
@@ -199,7 +272,7 @@ async def post_draw_spark_cards(
     tenant: TenantDep,
 ) -> SparkCardDrawResponse:
     _ = tenant
-    return draw_spark_cards(payload)
+    return await draw_spark_cards(payload)
 
 
 @router.post("/blueprints/generate", response_model=BlueprintGenerateResponse, status_code=201)

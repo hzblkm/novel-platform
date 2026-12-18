@@ -60,6 +60,22 @@ export interface CandidateConcept {
   golden_finger: string
   opening_hook: string
   target_readers?: string
+  mechanism_dimension?: string
+  mechanism_label?: string
+}
+
+export interface RegenerateIdeasRequest {
+  focus_combo?: string
+  exclude_titles?: string[]
+  avoid_tropes?: string[]
+}
+
+export interface RegenerateIdeasResponse {
+  kit_id: string
+  focus_combo?: string | null
+  candidate_concepts: CandidateConcept[]
+  market_insights: MarketInsights
+  version?: number
 }
 
 export interface MarketInsights {
@@ -139,13 +155,127 @@ export interface BookBlueprint {
   }>
 }
 
+export type SparkDimensionKey =
+  | 'world'
+  | 'protagonist'
+  | 'golden_finger'
+  | 'conflict'
+  | 'nemesis'
+  | 'relationship'
+  | 'rhythm'
+
+export type RemixSourceType = 'deconstruct' | 'rank_item' | 'blueprint'
+
+export type RemixElementKey =
+  | 'world'
+  | 'protagonist'
+  | 'golden_finger'
+  | 'pacing'
+  | 'style'
+  | 'emotion'
+
+export const REMIX_ELEMENT_OPTIONS: Array<{ key: RemixElementKey; label: string }> = [
+  { key: 'world', label: '世界观' },
+  { key: 'protagonist', label: '主角人设' },
+  { key: 'golden_finger', label: '金手指机制' },
+  { key: 'pacing', label: '开篇节奏' },
+  { key: 'style', label: '文风指纹' },
+  { key: 'emotion', label: '情绪爽点' },
+]
+
+export const SPARK_DIMENSION_OPTIONS: Array<{
+  key: SparkDimensionKey
+  label: string
+  gridKey: string
+  required?: boolean
+  desc: string
+}> = [
+  { key: 'world', label: '世界观', gridKey: 'world_cards', required: true, desc: '舞台法则与核心秩序' },
+  { key: 'protagonist', label: '主角人设', gridKey: 'protagonist_cards', required: true, desc: '身份反差与开篇困境' },
+  { key: 'golden_finger', label: '金手指机制', gridKey: 'golden_finger_cards', required: true, desc: '核心底牌与代价边界' },
+  { key: 'conflict', label: '核心冲突', gridKey: 'conflict_cards', desc: '串联全书的主线矛盾与首卷目标' },
+  { key: 'nemesis', label: '宿敌反派', gridKey: 'nemesis_cards', desc: '高智商压迫靶心与利益筹码' },
+  { key: 'relationship', label: '关系张力', gridKey: 'relationship_cards', desc: '双强/搭档/情感拉扯主轴' },
+  { key: 'rhythm', label: '爽点节奏', gridKey: 'rhythm_cards', desc: '章节节拍密度与爽感闭环频率' },
+]
+
+export function defaultSparkDimensionsForChannel(channel: string): SparkDimensionKey[] {
+  if (channel.includes('女')) {
+    return ['world', 'protagonist', 'golden_finger', 'conflict', 'relationship']
+  }
+  return ['world', 'protagonist', 'golden_finger', 'conflict', 'nemesis']
+}
+
+export interface RemixCandidate {
+  candidate_id: string
+  source_type: RemixSourceType
+  kit_id?: string | null
+  title: string
+  genre: string
+  tags: string[]
+  summary: string
+  heat_label?: string | null
+  board_label?: string | null
+  has_style_fingerprint: boolean
+  captured_at: string
+}
+
+export interface RemixSlotPayload {
+  type: 'kit' | 'inline'
+  kit_id?: string
+  title?: string
+  genre?: string
+  tags?: string[]
+  summary?: string
+  selling_point?: string
+  weight: number
+  elements: RemixElementKey[]
+}
+
+export interface CollisionPairReport {
+  source_a: string
+  source_b: string
+  tag_jaccard: number
+  shared_tags: string[]
+  gf_overlap: number
+  risk_level: 'high' | 'medium' | 'low'
+  suggestion: string
+}
+
+export interface CollisionReport {
+  overall_risk: 'high' | 'medium' | 'low'
+  max_overlap_score: number
+  pairs: CollisionPairReport[]
+  warnings: string[]
+}
+
 export interface SparkCardItem {
   id: string
+  index?: number
   title: string
   subtitle?: string
   description: string
   tags: string[]
   hook_strength?: number
+  locked?: boolean
+  raw?: Record<string, unknown>
+}
+
+export interface SparkCardDrawRequest {
+  channel: string
+  genre: string
+  tags: string[]
+  seed?: number
+  dimensions?: SparkDimensionKey[]
+  locked?: Partial<Record<SparkDimensionKey, SparkCardItem[]>>
+}
+
+export interface SparkCardDrawResponse {
+  channel: string
+  genre: string
+  tags: string[]
+  dimensions: SparkDimensionKey[]
+  grids: Partial<Record<SparkDimensionKey, SparkCardItem[]>>
 }
 
 export interface SocraticCheckItem {
@@ -161,11 +291,27 @@ export interface BlueprintGenerateExtra {
   world_cards?: SparkCardItem[]
   protagonist_cards?: SparkCardItem[]
   golden_finger_cards?: SparkCardItem[]
+  conflict_cards?: SparkCardItem[]
+  nemesis_cards?: SparkCardItem[]
+  relationship_cards?: SparkCardItem[]
+  rhythm_cards?: SparkCardItem[]
   socratic_checks?: SocraticCheckItem[]
   opening_and_pacing_spec_md?: string
   style_fingerprint?: StyleFingerprintProfile
   remix_summary?: string
   anti_collision_checks?: string[]
+  collision_report?: CollisionReport
+  element_mapping?: Record<
+    string,
+    {
+      element: string
+      label: string
+      source_title: string
+      source_kit_id?: string
+      weight_percent: number
+      is_fallback: boolean
+    }
+  >
 }
 
 export interface PrewritingKitSummary {
@@ -174,6 +320,8 @@ export interface PrewritingKitSummary {
   source_platform: string
   board_name: string
   mode?: BlueprintGenerateMode | 'ingest'
+  status?: string
+  book_id?: string | null
   captured_at: string
   items_count: number
   has_blueprint: boolean
@@ -227,6 +375,20 @@ export interface InstantiateBookResponse {
   lore_chunks_indexed: number
   hard_constraints_count: number
   custom_style_profile?: StyleFingerprintProfile | Record<string, unknown>
+}
+
+export interface DeletePrewritingKitResponse {
+  kit_id: string
+  deleted: boolean
+  unlinked_book_id?: string | null
+  forced?: boolean
+}
+
+export interface BatchDeletePrewritingKitsResponse {
+  deleted_ids: string[]
+  skipped_instantiated_ids: string[]
+  not_found_ids: string[]
+  deleted_count: number
 }
 
 // ==================== 三级重型大纲树类型 ====================
@@ -435,6 +597,513 @@ function asStringArray(v: unknown): string[] {
     .filter(Boolean)
 }
 
+const FANQIE_PUA_START = 58344
+const FANQIE_PUA_END = 58715
+const FANQIE_PUA_CHARSET =
+  'D在主特家军然表场4要只v和?6别还g现儿岁??此象月3出战工相o男直失世F都平文什VO将真T那当?会立些u是十张学气大爱两命全后东性通被1它乐接而感车山公了常以何可话先pi叫轻M士w着变尔快l个说少色里安花远7难师放t报认面道S?克地度I好机U民写把万同水新没书电吃像斯5为y白几日教看但第加候作上拉住有法r事应位利你声身国问马女他Y比父xAHNsX边美对所金活回意到z从j知又内因点Q三定8Rb正或夫向德听更?得告并本q过记L让打f人就者去原满体做经K走如孩cG给使物?最笑部?员等受k行一条果动光门头见往自解成处天能于名其发总母的死手入路进心来h时力多开已许d至由很界n小与Z想代么分生口再妈望次西风种带J?实情才这?E我神格长觉间年眼无不亲关结0友信下却重己老2音字m呢明之前高PB目太e9起稜她也W用方子英每理便四数期中C外样a海们任'
+
+function containsPuaChars(input: string): boolean {
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i)
+    if (code >= 0xe000 && code <= 0xf8ff) return true
+  }
+  return false
+}
+
+export function decodeFanqiePuaText(input: string): string {
+  if (!input) return ''
+  if (!containsPuaChars(input)) return input
+  const out: string[] = []
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i)
+    if (code >= FANQIE_PUA_START && code <= FANQIE_PUA_END) {
+      const ch = FANQIE_PUA_CHARSET[code - FANQIE_PUA_START]
+      if (ch && ch !== '?') out.push(ch)
+    } else if (code < 0xe000 || code > 0xf8ff) {
+      out.push(input[i])
+    }
+  }
+  return out.join('')
+}
+
+export function extractInlineBracketTags(summaryText: string): string[] {
+  const decoded = decodeFanqiePuaText(summaryText)
+  if (!decoded) return []
+  const bracketRegex = /【([^【】]{2,80})】|\[([^\[\]]{2,80})\]/g
+  const collected: string[] = []
+  let match: RegExpExecArray | null
+  while ((match = bracketRegex.exec(decoded)) !== null) {
+    const inner = match[1] ?? match[2] ?? ''
+    if (!/[+＋/、|]/.test(inner)) continue
+    const parts = inner.split(/[+＋/、|，,\s]+/)
+    for (const part of parts) {
+      const clean = part.trim()
+      if (
+        clean.length >= 2 &&
+        clean.length <= 8 &&
+        !/[！？。：:0-9%]/.test(clean) &&
+        !/(评分|投资|刚出|压分|简介|读者|更新|欢迎|又名|选项|奖励)/.test(clean)
+      ) {
+        collected.push(clean)
+      }
+    }
+  }
+  return Array.from(new Set(collected)).slice(0, 8)
+}
+
+function parseChineseMetricNumber(raw: unknown, fallback: number): number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Math.max(0, Math.round(raw))
+  }
+  const text = String(raw ?? '').trim()
+  if (!text) return fallback
+  const match = text.match(/(\d+(?:\.\d+)?)\s*(亿|万|w|W|千|k|K)?/)
+  if (!match) return fallback
+  let val = parseFloat(match[1])
+  if (!Number.isFinite(val)) return fallback
+  const unit = (match[2] ?? '').toLowerCase()
+  if (unit === '亿') {
+    val *= 100_000_000
+  } else if (unit === '万' || unit === 'w') {
+    val *= 10_000
+  } else if (unit === '千' || unit === 'k') {
+    val *= 1_000
+  }
+  const rounded = Math.max(0, Math.round(val))
+  return rounded > 0 ? rounded : fallback
+}
+
+function formatHeatWan(val: number): string {
+  if (val >= 10000) {
+    return `${(val / 10000).toFixed(1).replace(/\.0$/, '')}万`
+  }
+  return String(Math.max(0, Math.round(val)))
+}
+
+export function buildInsightsForRankItems(
+  items: MarketRankItem[],
+  sourcePlatform: string,
+  boardName: string,
+  focusCategory?: string
+): MarketInsights {
+  const normalizedAll = items.map((item) => {
+    const title = decodeFanqiePuaText(item.title || '')
+    const blurb = decodeFanqiePuaText(item.blurb || '')
+    const genre = decodeFanqiePuaText(item.genre || '').trim() || undefined
+    const inlineTags = extractInlineBracketTags(blurb)
+    const rawTags = (item.tags ?? []).map((t) => decodeFanqiePuaText(t).trim()).filter(Boolean)
+    const tags = Array.from(new Set([...(genre ? [genre] : []), ...rawTags, ...inlineTags]))
+    return {
+      ...item,
+      title,
+      blurb,
+      genre,
+      tags,
+    }
+  })
+
+  const allCategoryNames = new Set(
+    normalizedAll.map((it) => (it.genre || '').trim()).filter(Boolean)
+  )
+
+  const focus = focusCategory && focusCategory !== 'ALL' ? focusCategory.trim() : undefined
+  const workingItems = focus
+    ? normalizedAll.filter((it) => ((it.genre || '').trim() || '未分类') === focus)
+    : normalizedAll
+  const activeItems = workingItems.length > 0 ? workingItems : normalizedAll
+
+  interface CatAgg {
+    name: string
+    items: MarketRankItem[]
+    count: number
+    maxHeat: number
+    totalHeat: number
+    subTagCounts: Map<string, number>
+  }
+
+  const catMap = new Map<string, CatAgg>()
+  const globalSubTagCounts = new Map<string, number>()
+
+  for (const item of activeItems) {
+    const catKey = (item.genre || '').trim() || '未分类'
+    const heat = parseChineseMetricNumber(item.heat_score, 0)
+    let agg = catMap.get(catKey)
+    if (!agg) {
+      agg = {
+        name: catKey,
+        items: [],
+        count: 0,
+        maxHeat: 0,
+        totalHeat: 0,
+        subTagCounts: new Map<string, number>(),
+      }
+      catMap.set(catKey, agg)
+    }
+    agg.items.push(item)
+    agg.count += 1
+    agg.maxHeat = Math.max(agg.maxHeat, heat)
+    agg.totalHeat += heat
+
+    const itemTags = item.tags ?? []
+    const itemSubTags = itemTags.filter((t) => t !== catKey && !allCategoryNames.has(t))
+    const effectiveTags = itemSubTags.length > 0 ? itemSubTags : itemTags
+    for (const tag of effectiveTags) {
+      agg.subTagCounts.set(tag, (agg.subTagCounts.get(tag) ?? 0) + 1)
+      if (!allCategoryNames.has(tag)) {
+        globalSubTagCounts.set(tag, (globalSubTagCounts.get(tag) ?? 0) + 1)
+      }
+    }
+  }
+
+  const topSubTags = Array.from(globalSubTagCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([tag]) => tag)
+
+  const sortedByHeat = [...activeItems].sort(
+    (a, b) => parseChineseMetricNumber(b.heat_score, 0) - parseChineseMetricNumber(a.heat_score, 0)
+  )
+  const topExamples = sortedByHeat
+    .slice(0, 3)
+    .map((it) => decodeFanqiePuaText(it.title).trim())
+    .filter(Boolean)
+
+  let summary = ''
+  let hot_tracks: HotTrackInsight[] = []
+  let primaryTrack = focus || '高热主赛道'
+  let secondaryTag = topSubTags[0] || '反套路'
+  let tertiaryTag = topSubTags[1] || '快节奏'
+
+  if (!focus && catMap.size > 1) {
+    const sortedCats = Array.from(catMap.values()).sort((a, b) => {
+      if (b.maxHeat !== a.maxHeat) return b.maxHeat - a.maxHeat
+      const avgDiff = b.totalHeat / Math.max(1, b.count) - a.totalHeat / Math.max(1, a.count)
+      if (avgDiff !== 0) return avgDiff
+      return b.count - a.count
+    })
+
+    primaryTrack = sortedCats[0].name
+    secondaryTag = topSubTags[0] || sortedCats[1]?.name || '强金手指'
+    tertiaryTag = topSubTags[1] || sortedCats[2]?.name || '高智商博弈'
+
+    const topCatNames = sortedCats.slice(0, 3).map((c) => c.name).join(' / ')
+    const topTagDisplay = (
+      topSubTags.length > 0 ? topSubTags.slice(0, 4) : sortedCats.slice(0, 4).map((c) => c.name)
+    ).join(' / ')
+
+    summary = `已汇总分析「${sourcePlatform} · ${boardName}」全部 ${catMap.size} 个分类、共 ${activeItems.length} 本上榜作品；热度领跑分类为「${topCatNames}」，高频爆款微标签集中在「${topTagDisplay}」。`
+
+    hot_tracks = sortedCats.slice(0, 4).map((cat) => {
+      const catSubTags = Array.from(cat.subTagCounts.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([t]) => t)
+        .filter((t) => t !== cat.name)
+      const tagCombo = Array.from(
+        new Set([cat.name, ...catSubTags.slice(0, 4), ...topSubTags.slice(0, 2)])
+      ).slice(0, 5)
+      const topBook = [...cat.items].sort(
+        (a, b) =>
+          parseChineseMetricNumber(b.heat_score, 0) - parseChineseMetricNumber(a.heat_score, 0)
+      )[0]
+      const topBookHeat = topBook ? formatHeatWan(parseChineseMetricNumber(topBook.heat_score, 0)) : ''
+      return {
+        track: cat.name,
+        heat_level: `${cat.count} 本 · 峰值 ${formatHeatWan(cat.maxHeat)}在读`,
+        tag_combinations: tagCombo,
+        rationale: topBook
+          ? `榜首代表作《${topBook.title}》（${topBookHeat}在读），高频元素：${
+              catSubTags.length > 0 ? catSubTags.slice(0, 3).join(' + ') : cat.name
+            }`
+          : `共 ${cat.count} 本在榜作品，具备稳定追读基本盘`,
+      }
+    })
+  } else {
+    const singleAgg = focus ? catMap.get(focus) : Array.from(catMap.values())[0]
+    primaryTrack = focus || singleAgg?.name || '高热主赛道'
+    const catSubTags = Array.from((singleAgg?.subTagCounts ?? globalSubTagCounts).entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([t]) => t)
+      .filter((t) => t !== primaryTrack)
+
+    secondaryTag = catSubTags[0] || topSubTags[0] || '强金手指'
+    tertiaryTag = catSubTags[1] || topSubTags[1] || '快节奏'
+    const fourthTag = catSubTags[2] || topSubTags[2] || '信息差'
+    const maxHeat = singleAgg?.maxHeat ?? parseChineseMetricNumber(sortedByHeat[0]?.heat_score, 0)
+    const tagSummaryList = (catSubTags.length > 0 ? catSubTags.slice(0, 4) : [primaryTrack]).join(
+      ' / '
+    )
+
+    summary = `已完成「${sourcePlatform} · ${boardName}」【${primaryTrack}】赛道 ${activeItems.length} 本样本拆解，核心高频元素为「${tagSummaryList}」，提炼爆款书名/简介公式与 3 组备选脑洞。`
+
+    hot_tracks = [
+      {
+        track: primaryTrack,
+        heat_level: `${activeItems.length} 本 · 峰值 ${formatHeatWan(maxHeat)}在读`,
+        tag_combinations:
+          catSubTags.length > 0
+            ? [primaryTrack, ...catSubTags.slice(0, 5)]
+            : [primaryTrack, secondaryTag, tertiaryTag],
+        rationale: topExamples[0]
+          ? `聚焦【${primaryTrack}】共 ${activeItems.length} 本在榜样本，头部代表《${topExamples[0]}》`
+          : `聚焦【${primaryTrack}】共 ${activeItems.length} 本在榜样本`,
+      },
+      {
+        track: `微创新组合 1：${primaryTrack} + ${secondaryTag}`,
+        heat_level: '上升趋势',
+        tag_combinations: [primaryTrack, secondaryTag, '开篇强钩子'],
+        rationale: `将「${primaryTrack}」基本盘与高频微标签「${secondaryTag}」强绑定，前 300 字见核心冲突`,
+      },
+      {
+        track: `微创新组合 2：${primaryTrack} + ${tertiaryTag}`,
+        heat_level: '高留存结构',
+        tag_combinations: [primaryTrack, tertiaryTag, fourthTag],
+        rationale: `用「${tertiaryTag} + ${fourthTag}」构建长线信息差与期待感，提升追读粘性`,
+      },
+    ]
+  }
+
+  const title_formulas: TitleBlurbFormula[] = [
+    {
+      formula_name: '头部书名转化结构',
+      pattern: '【强身份/世界反差】+【直给金手指机制】+【即时冲突或结果钩子】',
+      example:
+        topExamples[0] || `在${primaryTrack}当底层，我靠「${secondaryTag}情报差」反杀豪门`,
+      conversion_tip: `示例结构 A：在${primaryTrack}当底层，我靠「${secondaryTag}情报差」逆转死局；示例结构 B：${secondaryTag}降临：我能提前三分钟看见敌人底牌`,
+    },
+    {
+      formula_name: '简介前三行留存套路',
+      pattern:
+        '第 1 行（处境危机） → 第 2 行（外挂兑现） → 第 3 行（爽感预期）',
+      example: topExamples[1] || `开局濒临清算，我用${tertiaryTag}反控全局`,
+      conversion_tip: '前三行完成身份危机 + 金手指机制直出 + 越级打脸预期，切忌纯设定说明书开局',
+    },
+  ]
+
+  const reader_pain_points: ReaderPainPoint[] = [
+    {
+      pain_point: '反感憋屈受气超过两章才反击，要求首章见危机、次章有筹码、三章见爽感',
+      emotional_payoff: '第 1 章前 1000 字落地硬冲突与即时压迫，第 2 章展示外挂首次实战收益',
+      avoid_trap: '无脑圣母放过死敌导致后续反复被背刺',
+    },
+    {
+      pain_point: `在「${primaryTrack} + ${secondaryTag}」题材中渴望主角智商在线、利益诉求清晰`,
+      emotional_payoff: '用信息差与机制边界赢得博弈，配角各有算计不降智',
+      avoid_trap: '金手指无任何代价限制导致战力通胀、中期失去紧张感',
+    },
+    {
+      pain_point: '厌倦开篇大段世界观百科灌水，希望边推进事件边立设定',
+      emotional_payoff: `第 3 章完成小反派清算并抬升更大的【${primaryTrack}】舞台悬念`,
+      avoid_trap: '开篇超过三千字仍在回忆前世或堆砌地理名词',
+    },
+  ]
+
+  const candidate_concepts = buildMultiMechanismConcepts({
+    primaryTrack,
+    secondaryTag,
+    tertiaryTag,
+    batchSeed: 0,
+  })
+
+  return {
+    summary,
+    hot_tracks,
+    title_formulas,
+    reader_pain_points,
+    candidate_concepts,
+  }
+}
+
+interface MechanismTemplate {
+  dimension: string
+  label: string
+  title: (track: string, angle: string, comboLabel: string) => string
+  logline: (comboLabel: string) => string
+  tags: string[]
+  goldenFinger: string
+  openingHook: string
+}
+
+const FRONTEND_MECHANISM_POOL: MechanismTemplate[] = [
+  {
+    dimension: 'information_asymmetry',
+    label: '信息差推演',
+    title: (track, angle) => `${track}：我的情报日志每天提前刷新明日杀局（${angle}篇）`,
+    logline: (combo) =>
+      `切入「${combo}」，主角作为边缘人物每天子时能看到 3 条二十四小时内的隐秘事件预告，靠精准截胡与借刀布局反杀上位者。`,
+    tags: ['信息差', '高智商博弈'],
+    goldenFinger: '【明日密卷情报页】（每日刷新三条真实危机与机遇预告，每次改变节点消耗等量精神力）',
+    openingHook: '第1章预告暴露同僚暗杀图谋→第2章反手设局截胡密藏→第3章锁定幕后大势力破绽。',
+  },
+  {
+    dimension: 'resource_management',
+    label: '资源经营',
+    title: (track, angle) => `${track}：从零经营跨界供给工坊，用${angle}拿捏全局`,
+    logline: (combo) =>
+      `融合「${combo} + 资源经营」，主角盘活濒临破产的边缘据点，将低阶废料提纯重组为战略稀缺品并反向拿捏各方命脉。`,
+    tags: ['资源经营', '势力养成'],
+    goldenFinger: '【源质提纯与供给中枢】（将残破物资按比例提纯升阶，产能受限于据点版图与核心成员忠诚度）',
+    openingHook: '第1章债主上门查封据点→第2章提纯急缺物资救活核心战力反杀恶霸→第3章垄断本地稀缺通道。',
+  },
+  {
+    dimension: 'time_rewind',
+    label: '时间回溯',
+    title: (track, angle) => `三分钟回档：在${track}的${angle}杀局无限试错`,
+    logline: (combo) =>
+      `主打「${combo} + 时间回溯」，主角每次陷入绝境可触发有限时长的短时回档，在刀尖上反复校验最优解法后一击必杀。`,
+    tags: ['时间回溯', '悬疑反转'],
+    goldenFinger: '【三分钟沙盘回溯怀表】（致命危机或主动激活可回溯三分钟，每日限次且需稀缺源质修补时间裂痕）',
+    openingHook: '第1章惨死于内鬼陷阱触发首轮回档→第2章精准反制并反抓内鬼→第3章发现更高层追杀名单。',
+  },
+  {
+    dimension: 'rule_contract',
+    label: '规则契约',
+    title: (track, angle) => `${track}：等价天平契约书，靠${angle}让违约者生死自负`,
+    logline: (combo) =>
+      `切入「${combo} + 规则契约」，主角手持可签订强制因果契约的古老法典，借他人之手与规则漏洞反制凌驾律法之上的强敌。`,
+    tags: ['规则契约', '智斗反套路'],
+    goldenFinger: '【等价因果契约法典】（双方达成条件即可缔结不可违背的契约，违约方代价自动转为己方收益）',
+    openingHook: '第1章被强逼签下不平等死契→第2章反利用文字漏洞合法反杀→第3章以契约网收编核心盟友。',
+  },
+  {
+    dimension: 'entity_modification',
+    label: '实体改造',
+    title: (track, angle) => `${track}：我的万物重构炉把废铁改成了${angle}杀器`,
+    logline: (combo) =>
+      `结合「${combo} + 实体改造」，主角掌握跨界图纸推演与器物/躯体重构技术，把众人嫌弃的残次品改造成超规战力。`,
+    tags: ['实体改造', '技术流'],
+    goldenFinger: '【万物图纸重构熔炉】（拆解残缺器物或异化素材并重铸升阶，跨阶改造须匹配稀有催化核心）',
+    openingHook: '第1章领到全队报废装备去送死→第2章当场重铸出超规杀器逆袭突围→第3章震慑各大派系。',
+  },
+  {
+    dimension: 'spatial_anchor',
+    label: '空间锚点',
+    title: (track, angle) => `${track}：我有一座连接${angle}禁区的折叠避难所`,
+    logline: (combo) =>
+      `主打「${combo} + 空间锚点」，主角拥有可在危险现实与失落秘境间自由锚定的随身空间基地，实现跨界搬运与绝境脱身。`,
+    tags: ['空间锚点', '双界穿梭'],
+    goldenFinger: '【双界折跃星门钥匙】（绑定最多三个坐标并维持安全庇护空间，传送受空间乱流冷却限制）',
+    openingHook: '第1章追杀绝境开启折叠空间门→第2章利用双界物资差反杀追兵→第3章建立隐秘前哨站。',
+  },
+]
+
+function buildMultiMechanismConcepts(params: {
+  primaryTrack: string
+  secondaryTag: string
+  tertiaryTag: string
+  focusCombo?: string
+  excludeTitles?: string[]
+  avoidTropes?: string[]
+  batchSeed?: number
+}): CandidateConcept[] {
+  const cleanedCombo = (params.focusCombo ?? '')
+    .replace(/^微创新组合\s*\d*\s*[:：]\s*/, '')
+    .trim()
+  const comboParts = cleanedCombo
+    ? cleanedCombo.split(/[+＋/×·,，|]+/).map((s) => s.trim()).filter(Boolean)
+    : []
+
+  const defaultAvoid = ['词条', '审计', '审计面板', '因果词条']
+  const comboPartsLower = comboParts.map((s) => s.toLowerCase())
+  const avoidList = Array.from(new Set([...defaultAvoid, ...(params.avoidTropes ?? [])]))
+    .map((t) => t.trim().toLowerCase())
+    .filter((t) => t && !comboPartsLower.some((p) => p.includes(t) || t.includes(p)))
+
+  const sanitizeScrapedTag = (raw: string | undefined, fallback: string): string => {
+    const val = (raw ?? '').trim()
+    if (!val) return fallback
+    const low = val.toLowerCase()
+    if (avoidList.some((kw) => low.includes(kw))) {
+      return fallback
+    }
+    return val
+  }
+
+  const safePrimary = sanitizeScrapedTag(params.primaryTrack, '都市高武')
+  const safeSecondary = sanitizeScrapedTag(params.secondaryTag, '高智商博弈')
+  const safeTertiary = sanitizeScrapedTag(params.tertiaryTag, '快节奏')
+
+  const effTrack = comboParts[0] || safePrimary
+  const effAngle =
+    comboParts[1] || (safeSecondary !== effTrack ? safeSecondary : safeTertiary) || '高智商博弈'
+  const comboLabel = comboParts.length > 0 ? comboParts.join(' + ') : `${effTrack} + ${effAngle}`
+
+  const excludeSet = new Set(
+    (params.excludeTitles ?? []).map((t) => t.replace(/^《|》$/g, '').trim().toLowerCase()).filter(Boolean)
+  )
+
+  const seed = params.batchSeed ?? 0
+  const n = FRONTEND_MECHANISM_POOL.length
+  const ordered = Array.from({ length: n }, (_, i) => FRONTEND_MECHANISM_POOL[(seed * 3 + i) % n])
+  const results: CandidateConcept[] = []
+
+  for (let i = 0; i < ordered.length && results.length < 3; i += 1) {
+    const tpl = ordered[i]
+    let title = tpl.title(effTrack, effAngle, comboLabel)
+    if (excludeSet.has(title.replace(/^《|》$/g, '').trim().toLowerCase())) {
+      title = `${title} · 方案${seed + results.length + 1}`
+    }
+    const concept: CandidateConcept = {
+      id: `concept_${tpl.dimension}_${seed}_${results.length + 1}`,
+      mechanism_dimension: tpl.dimension,
+      mechanism_label: tpl.label,
+      title,
+      genre: effTrack,
+      tags: Array.from(new Set([...comboParts, effTrack, effAngle, ...tpl.tags])).slice(0, 4),
+      logline: tpl.logline(comboLabel),
+      golden_finger: tpl.goldenFinger,
+      opening_hook: tpl.openingHook,
+    }
+    const fullText = `${concept.title} ${concept.logline} ${concept.golden_finger} ${concept.opening_hook}`.toLowerCase()
+    if (avoidList.some((kw) => fullText.includes(kw))) {
+      continue
+    }
+    results.push(concept)
+  }
+
+  return results
+}
+
+function normalizeLoadedRankItems(rawList: unknown[]): MarketRankItem[] {
+  return rawList.map((entry, idx) => {
+    const it = asRecord(entry)
+    const hm = asRecord(it.heat_metric)
+    const ex = asRecord(it.extra)
+    const title = decodeFanqiePuaText(String(it.title ?? '')).trim()
+    const summary = decodeFanqiePuaText(String(it.summary ?? it.blurb ?? '')).trim()
+    const genre =
+      decodeFanqiePuaText(
+        String(ex.genre ?? it.genre ?? asStringArray(it.tags)[0] ?? '')
+      ).trim() || undefined
+    const author = decodeFanqiePuaText(String(ex.author ?? it.author ?? '')).trim() || undefined
+    const rawTags = asStringArray(it.tags)
+      .map((t) => decodeFanqiePuaText(t).trim())
+      .filter(Boolean)
+    const bracketTags = extractInlineBracketTags(summary)
+    const tags = Array.from(new Set([...(genre ? [genre] : []), ...rawTags, ...bracketTags]))
+    const heatScore =
+      hm.value != null
+        ? `${hm.value} ${decodeFanqiePuaText(String(hm.label ?? '在读'))}`
+        : it.heat_score != null
+          ? decodeFanqiePuaText(String(it.heat_score))
+          : undefined
+
+    return {
+      rank: Number(it.rank ?? idx + 1) || idx + 1,
+      title,
+      author,
+      genre,
+      tags,
+      status: decodeFanqiePuaText(String(ex.status ?? it.status ?? '')).trim() || undefined,
+      word_count:
+        typeof it.word_count === 'number' || typeof it.word_count === 'string'
+          ? it.word_count
+          : undefined,
+      heat_score: heatScore,
+      blurb: summary,
+      hook: decodeFanqiePuaText(String(ex.hook ?? it.hook ?? '')).trim() || undefined,
+    }
+  })
+}
+
 function normalizeMarketInsights(raw: unknown): MarketInsights {
   const obj = asRecord(raw)
   const rawTracks = (obj.hot_tracks ?? obj.hot_tracks_and_tags ?? obj.tracks ?? []) as unknown[]
@@ -559,6 +1228,8 @@ function normalizeMarketInsights(raw: unknown): MarketInsights {
           golden_finger: String(r.golden_finger ?? r.cheat ?? r.hook_mechanic ?? ''),
           opening_hook: String(r.opening_hook ?? r.opening_three_chapters ?? r.hook ?? ''),
           target_readers: r.target_readers ? String(r.target_readers) : undefined,
+          mechanism_dimension: r.mechanism_dimension ? String(r.mechanism_dimension) : undefined,
+          mechanism_label: r.mechanism_label ? String(r.mechanism_label) : undefined,
         }
       })
     : []
@@ -926,13 +1597,13 @@ export const SAMPLE_TOMATO_RANK_JSON = JSON.stringify(
 
 const MOCK_INSIGHTS_DEFAULT: MarketInsights = {
   summary:
-    '本期番茄男频新书榜呈现「高概念机制 + 首章强屈辱反杀 + 民俗/工业反差」三大流量主轴，前 3000 字内必须完成金手指可视化兑现，切忌长篇世界观科普。',
+    '本期男频新书榜呈现「多元金手指机制 + 首章强屈辱反杀 + 民俗/规则/经营反差」三大流量主轴，前 3000 字内必须完成金手指可视化兑现，切忌长篇世界观科普。',
   hot_tracks: [
     {
-      track: '高武词条掠夺 / 数据化成长',
+      track: '高武都市 × 信息差反杀',
       heat_level: 'S+ 爆款主赛道',
-      tag_combinations: ['高武', '词条掠夺', '考场/宗门反转', '杀伐果断'],
-      rationale: '反馈颗粒度极细，每一次击杀或事件都能弹出明确数值/词条收益，留存率高出均值 24%。',
+      tag_combinations: ['高武', '信息差', '考场/宗门反转', '杀伐果断'],
+      rationale: '反馈颗粒度清晰，每次靠先知情报截胡都能制造强烈心理优势，留存率高出均值 24%。',
     },
     {
       track: '中式民俗诡异 × 职业技能金手指',
@@ -941,10 +1612,10 @@ const MOCK_INSIGHTS_DEFAULT: MarketInsights = {
       rationale: '冷门古职业提供天然画面感与信息差，兼具猎奇氛围与稳健发育爽感。',
     },
     {
-      track: '规则怪谈 × 反套路智斗',
+      track: '规则怪谈 × 反套路契约博弈',
       heat_level: 'A+ 稳定高粘性',
-      tag_combinations: ['规则怪谈', '漏洞利用', '反客为主', '直播弹幕'],
-      rationale: '读者审美已厌倦纯恐怖被动逃生，更偏爱主角利用逻辑 Bug 反杀怪谈主宰。',
+      tag_combinations: ['规则怪谈', '漏洞利用', '等价契约', '直播弹幕'],
+      rationale: '读者审美已厌倦纯恐怖被动逃生，更偏爱主角利用规则契约反杀怪谈主宰。',
     },
   ],
   title_formulas: [
@@ -955,10 +1626,10 @@ const MOCK_INSIGHTS_DEFAULT: MarketInsights = {
       conversion_tip: '书名控制在 14–18 字，冒号前锚定精准流量池，冒号后给出可脑补的强画面动作。',
     },
     {
-      formula_name: '机制外显 + 极致量化型',
-      pattern: '【高概念系统】：我把【核心资源】练成了【跨维收割机】',
-      example: '《高武：我把气血练成了词条收割机》',
-      conversion_tip: '简介前两行直接展示 1 次具体词条合成示例，点击率提升最显著。',
+      formula_name: '机制外显 + 极致反差型',
+      pattern: '【高概念机制】：我能【跨维重构/预知杀局】，【反杀上位者】',
+      example: '《三分钟情报差：在禁区杀局无限反杀》',
+      conversion_tip: '简介前两行直接展示 1 次具体机制破局示例，点击率提升最显著。',
     },
     {
       formula_name: '反套路宣言 + 身份错位型',
@@ -987,32 +1658,38 @@ const MOCK_INSIGHTS_DEFAULT: MarketInsights = {
   candidate_concepts: [
     {
       id: 'concept_coffin_ledger',
-      title: '民俗诡仙：我给古神修棺，顺手抄了祂的命格',
+      mechanism_dimension: 'entity_modification',
+      mechanism_label: '实体改造',
+      title: '民俗诡仙：我给古神修棺，顺手重塑了祂的法器',
       genre: '民俗仙侠 / 诡异悬疑',
-      tags: ['民俗修仙', '修棺匠', '命格词条', '杀伐果断'],
-      logline: '大荒诡雾降世，凡修仙者皆会寿尽尸变；底层守陵木匠凭一把「镇魂墨斗」，每修补一口凶棺即可剥离棺主生前绝学与一道命格词条。',
-      golden_finger: '【镇魂墨斗】：量棺尺可显化亡者执念与金色词条，镇压凶棺即永久收录，但每日需以阴沉木屑镇压自身煞气。',
+      tags: ['民俗修仙', '修棺匠', '实体改造', '杀伐果断'],
+      logline: '大荒诡雾降世，凡修仙者皆会寿尽尸变；底层守陵木匠凭一把「镇魂墨斗」，每修补一口凶棺即可剥离杂质、重铸棺内遗宝与古法阵纹。',
+      golden_finger: '【镇魂墨斗】：可对破损古棺与残器进行榫卯重构赋灵，但每日需以阴沉木屑镇压自身煞气。',
       opening_hook: '师父死后头七，宗门长老强逼主角连夜钉死一口渗血的活人金棺——墨斗弹下，棺内竟传出他失踪三年的姐姐的声音。',
       target_readers: '喜爱《道诡异仙》《长生修仙》的男频高留存读者',
     },
     {
-      id: 'concept_trait_blade',
-      title: '高武：我的斩妖刀能把敌人的破绽焊死成弱点',
+      id: 'concept_info_blade',
+      mechanism_dimension: 'information_asymmetry',
+      mechanism_label: '信息差推演',
+      title: '高武：我的明日密卷每天提前剧透强敌破绽',
       genre: '高武都市 / 杀伐爽文',
-      tags: ['高武', '弱点显化', '边军崛起', '快节奏'],
-      logline: '灾变纪元武道倾轧，寒门少年觉醒「赤瞳标尺」，能看见一切强敌功法与妖王躯壳上的绝对死穴，一刀钉死即剥夺对方十年修为。',
-      golden_finger: '【赤瞳标尺】：透视敌方气血断点，破点必暴击并吸收残余武意，连续破点会累积目盲反噬。',
-      opening_hook: '武考体测现场，权贵子弟买通考官废他经脉，他却在考官护体罡气眉心处看见了一道发亮的红线。',
+      tags: ['高武', '信息差', '边军崛起', '快节奏'],
+      logline: '灾变纪元武道倾轧，寒门少年觉醒「破妄密卷」，每夜子时可见未来 24 小时三条绝密变故与敌方功法死穴，步步截胡逆天改命。',
+      golden_finger: '【破妄密卷】：预知短期危机与敌人真气运行盲点，强行改写节点需付出等量体能与冷却反噬。',
+      opening_hook: '武考体测现场，权贵子弟买通考官废他经脉，他却凭昨晚密卷提前布下反制证物让对方当场身败名裂。',
       target_readers: '番茄高武/都市异能主力读者',
     },
     {
-      id: 'concept_rule_auditor',
-      title: '规则怪谈：我是怪谈合规审计员，违章鬼怪原地销毁',
+      id: 'concept_rule_contract',
+      mechanism_dimension: 'rule_contract',
+      mechanism_label: '规则契约',
+      title: '规则怪谈：等价契约法典，违约鬼怪当场反噬',
       genre: '规则怪谈 / 智斗反套路',
-      tags: ['规则怪谈', '反套路', '职场黑幽默', '智斗'],
-      logline: '当全球被卷入致命怪谈副本，唯有他带着《诡异世界行政处罚法》进入考场——凡是不按规则执行的鬼怪，一律开具罚单没收鬼器。',
-      golden_finger: '【猩红审计章】：判定诡异行为违反本副本明文条款后，可冻结其 30 秒能力并强行征收其规则权柄。',
-      opening_hook: '午夜公交守则第 4 条写着“司机不会回头”，当无头司机猛地扭头恐吓全车人时，他默默亮出了违规举证相机。',
+      tags: ['规则怪谈', '规则契约', '反套路', '智斗'],
+      logline: '当全球被卷入致命怪谈副本，唯有他携《等价因果契约法典》入局——抓准怪谈自身条款漏洞缔结反向契约，违约诡异自动抵押权柄。',
+      golden_finger: '【等价因果契约法典】：双方触发条件即成强制契约，违约者代价折算为己方筹码，禁止单方强逼签字。',
+      opening_hook: '午夜公交守则第 4 条写着“司机不会回头”，当无头司机猛地扭头恐吓全车人时，他亮出早已生效的违约索赔契约。',
       target_readers: '悬疑脑洞 / 轻喜反套路核心受众',
     },
   ],
@@ -1029,29 +1706,247 @@ const MOCK_SPARK_CARDS = {
     { id: 'w7', title: '神明退休后的现代', subtitle: '都市反差奇幻', description: '神话诸神因信仰枯竭被迫再就业，凡人典当行悄悄回收神格碎片与过期神谕。', tags: ['都市奇幻', '典当行', '反差'], hook_strength: 86 },
     { id: 'w8', title: '剑冢纪元', subtitle: '古典热血剑修', description: '天下九州由九座太古剑冢镇压，剑修养剑即养命，断剑则人亡，剑气可斩因果。', tags: ['剑修', '古典热血', '群像'], hook_strength: 90 },
     { id: 'w9', title: '书界窃文录', subtitle: '东方志怪智斗', description: '凡人写就的志怪小说会在子夜具现成真，捉笔人以朱砂改字重写妖邪命运。', tags: ['志怪', '改字成真', '强创意'], hook_strength: 92 },
+    { id: 'w10', title: '朱墙暗阁密档', subtitle: '古风朝堂权谋', description: '盛世皇城之下暗设三司密档，一纸婚书牵动半朝兵权更迭与廿年旧案。', tags: ['古风权谋', '宅斗宫斗', '强强联手'], hook_strength: 91 },
+    { id: 'w11', title: '时空邮局回廊', subtitle: '悬疑时间循环', description: '凌晨四点零四分开启的复古邮局，能把信件寄给十年前或平行世界的自己。', tags: ['时空循环', '悬疑烧脑', '规则博弈'], hook_strength: 90 },
+    { id: 'w12', title: '药谷毒经天下', subtitle: '医道江湖博弈', description: '疫病与蛊毒割据九州诸国，一剂千金方足以令边境大军停戈易帜。', tags: ['医毒双绝', '女强', '江湖权谋'], hook_strength: 89 },
+    { id: 'w13', title: '万海浮岛舰队', subtitle: '蒸汽奇幻航海', description: '大陆沉没后的无尽雾海之上，浮空城邦靠捕获巨兽结晶与失落海图维持航行。', tags: ['蒸汽奇幻', '冒险种田', '势力争霸'], hook_strength: 88 },
+    { id: 'w14', title: '宗门仙朝税赋', subtitle: '反套路宗门经营', description: '修仙界全面进入功德绩效时代，散修连呼吸灵气都要缴税，破产宗门危在旦夕。', tags: ['凡人流', '宗门经营', '反套路'], hook_strength: 90 },
+    { id: 'w15', title: '双界当铺商路', subtitle: '跨界倒爷致富', description: '老旧当铺后门直通高武王朝，一袋精盐可换百年淬体宝药与失传古卷。', tags: ['双穿门', '信息差', '经营流'], hook_strength: 89 },
   ] as SparkCardItem[],
   protagonist_cards: [
     { id: 'p1', title: '守陵断指木匠', subtitle: '沈砚 · 沉稳狠辣', description: '出身低微的棺材铺学徒，通晓机关榫卯与丧葬禁忌，表面唯唯诺诺，遇杀局毫不留活口。', tags: ['底层逆袭', '智商在线', '反差狠人'], hook_strength: 96 },
     { id: 'p2', title: '被顶替状元的边卒', subtitle: '顾长夜 · 铁血记仇', description: '本是武院第一却遭权贵构陷发配死士营，习惯用最省力的杀招解决最嚣张的敌人。', tags: ['复仇主线', '杀伐果断', '铁血'], hook_strength: 93 },
-    { id: 'p3', title: '怪谈合规审计员', subtitle: '周执 · 毒舌冷静', description: '极度守序的强迫症患者，把一切不可名状之物都当成违章建筑来拆解评估。', tags: ['反套路', '冷静智斗', '高人设记忆点'], hook_strength: 92 },
+    { id: 'p3', title: '怪谈规则拆解师', subtitle: '周执 · 毒舌冷静', description: '极度守序的细节控，把一切不可名状之物都当成违章条款来反向拆解。', tags: ['反套路', '冷静智斗', '高人设记忆点'], hook_strength: 92 },
     { id: 'p4', title: '假冒魔教圣子的卧底', subtitle: '陆沉 · 步步惊心', description: '正道派入魔宗的暗子，偏偏魔宗长老全员误认他是绝世魔胎，被迫一路演成魔尊。', tags: ['迪化', '双重身份', '强张力'], hook_strength: 94 },
     { id: 'p5', title: '寿元仅剩三月的剑奴', subtitle: '林烬 · 向死而生', description: '身中寒毒注定早夭，因毫无退路反而炼成世间最决绝的搏命剑意。', tags: ['倒计时压迫', '燃向', '宿命感'], hook_strength: 90 },
     { id: 'p6', title: '旧书摊瞎眼说书人', subtitle: '白青衫 · 洞察人心', description: '双目失明却能听见人心善恶与气运流动，擅长布局借刀杀人。', tags: ['幕后布局', '残缺美学', '悬疑'], hook_strength: 89 },
     { id: 'p7', title: '废丹房烧火杂役', subtitle: '陈默 · 苟道老六', description: '从不主动出风头，却把宗门废弃残渣提纯成绝世底牌，关键时刻一鸣惊人。', tags: ['苟道', '扮猪吃虎', '爽感稳'], hook_strength: 91 },
     { id: 'p8', title: '验尸房法医穿越者', subtitle: '许微之 · 专业碾压', description: '以现代法医与刑侦思维勘破仙侠诡案，用解剖刀对抗邪祟。', tags: ['专业流', '探案', '强逻辑'], hook_strength: 88 },
     { id: 'p9', title: '欠债三万灵石的宗主', subtitle: '宋不归 · 痞气护短', description: '接手濒临破产的破落仙门，靠坑蒙拐骗加铁血护犊把废柴弟子带成天下第一宗。', tags: ['宗门经营', '护短', '群像'], hook_strength: 90 },
+    { id: 'p10', title: '重生护族的嫡女幕僚', subtitle: '沈清晏 · 笑面藏锋', description: '一睁眼回到被诬陷退婚前夜，把世家利益与人心算计精确到毫厘。', tags: ['重生布局', '古风权谋', '信息差'], hook_strength: 93 },
+    { id: 'p11', title: '破产妖怪当铺新店主', subtitle: '姜岁晚 · 财迷护短', description: '接手负债累累的神秘当铺，在奇葩客户间收割珍宝与三界核心线报。', tags: ['轻松治愈', '经营流', '都市奇幻'], hook_strength: 89 },
+    { id: 'p12', title: '农学院穿书逃荒姑娘', subtitle: '苏棠 · 实干基建', description: '遇荒地先测土质、遇蛮族先画防线，带全村流民在边疆筑起钢铁堡垒。', tags: ['种田基建', '女强', '爽感稳'], hook_strength: 91 },
+    { id: 'p13', title: '退婚夜反签契约的医毒传人', subtitle: '林昭 · 绝不内耗', description: '嘴毒心稳，先救重伤大人物再收十倍筹码，医毒双绝反杀旧门阀。', tags: ['爽文大女主', '强强联手', '医毒双绝'], hook_strength: 92 },
+    { id: 'p14', title: '预见三日分支的侧写师', subtitle: '楚辞 · 冷静破局', description: '能看穿搭档与嫌犯未来三天的命运死线，借微小变量撬动连环奇案。', tags: ['悬疑推理', '信息差', '智斗'], hook_strength: 90 },
+    { id: 'p15', title: '捡战利品的边军斥候', subtitle: '周烬 · 狠辣求生', description: '退路被监军截断却反端敌营粮仓，用实打实军功砸碎门阀世袭壁垒。', tags: ['铁血军旅', '杀伐果断', '草根逆袭'], hook_strength: 91 },
   ] as SparkCardItem[],
   golden_finger_cards: [
-    { id: 'g1', title: '镇魂墨斗 · 命格剥离', subtitle: '修棺镇凶即夺词条', description: '每封镇一口凶棺或镇压一头诡物，即可剥离其金色词条融入己身，但需以古木煞气平衡反噬。', tags: ['词条收集', '代价清晰', '长线可进阶'], hook_strength: 97 },
+    { id: 'g1', title: '镇魂墨斗 · 榫卯赋灵', subtitle: '封镇凶棺重构本命器', description: '对破损凶棺与古兵进行榫卯重构与镇魂封缄，使其蜕变为附带奇诡特性的本命重宝，但需以阴沉木镇压煞气。', tags: ['实体改造', '代价清晰', '长线可进阶'], hook_strength: 97 },
     { id: 'g2', title: '赤瞳标尺 · 弱点焊死', subtitle: '透视破绽一击必杀', description: '将敌人 0.1 秒的动作瑕疵锁定为永久破绽，击中即触发真实伤害并掠夺部分修为。', tags: ['战斗爽感', '画面感强', '越级反杀'], hook_strength: 94 },
     { id: 'g3', title: '因果典当账本', subtitle: '等价置换万物宿命', description: '可向活人或古尸收购寿命、技艺、霉运乃至杀机，放贷收取高额修为复利。', tags: ['交易流', '强剧情驱动', '高延展'], hook_strength: 93 },
-    { id: 'g4', title: '三息回档铜钱', subtitle: '实战局部时间回溯', description: '消耗气血抛掷古钱，将局部战局回溯三息，在生死瞬间预判所有杀招。', tags: ['高智商战斗', '强紧张感', '不无敌'], hook_strength: 92 },
-    { id: 'g5', title: '万法拆解工作台', subtitle: '工业化魔改功法', description: '将残缺秘籍拆解为底层符文模块，自由拼装出无副作用的高效流水线法器。', tags: ['种田魔改', '脑洞', '爽点密'], hook_strength: 90 },
-    { id: 'g6', title: '猩红违规审计章', subtitle: '规则漏洞强制执法', description: '只要证明敌方违背当前领域/誓言条款，即可冻结其神通并没收核心法宝。', tags: ['规则智斗', '反套路', '爽点独特'], hook_strength: 91 },
-    { id: 'g7', title: '百世模拟残镜', subtitle: '推演分支规避死局', description: '每月可消耗灵髓开启一次未来推演，带回关键情报或一项临死前领悟的武意。', tags: ['模拟器', '防翻车', '稳健'], hook_strength: 89 },
-    { id: 'g8', title: '杀意熔炉', subtitle: '敌意越重增幅越狂', description: '感知方圆百丈针对自身的杀意并转化为锻体真火，仇家越多升级越快。', tags: ['热血打脸', '仇恨变现', '节奏快'], hook_strength: 91 },
-    { id: 'g9', title: '山海图鉴 · 异兽驯养', subtitle: '收容畸变凶兽', description: '用血契收服被世人恐惧的诡异异兽，解锁跨物种羁绊与合击技。', tags: ['御兽', '收集癖', '萌猛反差'], hook_strength: 88 },
+    { id: 'g4', title: '三息回档铜钱', subtitle: '实战局部时间回溯', description: '消耗气血抛掷古钱，将局部战局回溯三息，在生死瞬间预判所有杀招。', tags: ['高智商战斗', '强紧张感', '时间回溯'], hook_strength: 92 },
+    { id: 'g5', title: '万法拆解工作台', subtitle: '工业化魔改功法', description: '将残缺秘籍拆解为底层符文模块，自由拼装出无副作用的高效流水线法器。', tags: ['种田魔改', '残篇推演', '爽点密'], hook_strength: 90 },
+    { id: 'g6', title: '等价因果契约法典', subtitle: '规则漏洞强制反制', description: '只要证明敌方违背当前领域/誓言条款，即可冻结其神通并收缴核心法宝筹码。', tags: ['规则契约', '反套路', '爽点独特'], hook_strength: 91 },
+    { id: 'g7', title: '百世模拟残镜', subtitle: '推演分支规避死局', description: '每月可消耗灵髓开启一次未来推演，带回关键情报或一项临死前领悟的武意。', tags: ['沙盘模拟', '防翻车', '稳健'], hook_strength: 89 },
+    { id: 'g8', title: '情绪共振星盘', subtitle: '敌意折服化作顿悟', description: '收集对手震惊、敬畏与懊悔的情绪波动，转化为顿悟火种与保命底牌，需不断挑战更高舞台。', tags: ['热血打脸', '情绪变现', '节奏快'], hook_strength: 91 },
+    { id: 'g9', title: '山海图鉴 · 异兽驯养', subtitle: '收容畸变凶兽', description: '用血契收服被世人恐惧的诡异异兽，解锁跨物种羁绊与合击技。', tags: ['山海御兽', '收集癖', '萌猛反差'], hook_strength: 88 },
+    { id: 'g10', title: '跨界信息差情报卷', subtitle: '每日剧透机缘坐标', description: '每日刷新三条高价值先知线报，标记宝物坐标与竞争者死穴，截胡必引原主反扑。', tags: ['信息差推演', '截胡爽感', '快节奏'], hook_strength: 94 },
+    { id: 'g11', title: '万物熟练度破限炉', subtitle: '肝满技艺强制质变', description: '将功法武技火候具象为可突破瓶颈，每次满级破限必须经历高烈度实战方能蜕变。', tags: ['技艺破限', '稳健发育', '热血成长'], hook_strength: 92 },
+    { id: 'g12', title: '家族气运共鸣族谱', subtitle: '族人崛起反哺家主', description: '族人每破境立功皆反哺底蕴，但族人陨落亦会气运反噬，逼迫主角严控全族风险。', tags: ['资源经营', '家族群像', '长线稳健'], hook_strength: 90 },
+    { id: 'g13', title: '双界时空行囊', subtitle: '跨界搬运与灵田温养', description: '随身静滞空间支持两界物资调拨并加速灵植成熟，活物禁入且超重锁定传送。', tags: ['空间锚点', '基建囤货', '双穿门'], hook_strength: 89 },
+    { id: 'g14', title: '旧物回响鉴真瞳', subtitle: '触物重现最后三息', description: '轻触旧物遗痕即可回放现场最后三息声影，深挖幕后凶手与千年秘辛。', tags: ['遗音共鸣', '悬疑探案', '细节流'], hook_strength: 91 },
+    { id: 'g15', title: '灵材提纯坩埚', subtitle: '废渣重炼极品丹器', description: '剥离废丹劣矿中的杂质重写稳定配比，极低成本产出稀缺精品却受制于火候与黑市风声。', tags: ['丹器重构', '性价比流', '技术革新'], hook_strength: 88 },
   ] as SparkCardItem[],
+}
+
+function stableHashInt(text: string): number {
+  let h = 2166136261
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return h >>> 0
+}
+
+const MOCK_EXTRA_SPARK_POOLS: Record<
+  'conflict' | 'nemesis' | 'relationship' | 'rhythm',
+  SparkCardItem[]
+> = {
+  conflict: [
+    { id: 'cf1', title: '三十日债务清算倒计时', subtitle: '逾期以血脉/祖产抵债', description: '宗门或豪门借高利灵贷强吞底层资产，前 30 章拆穿账目并在公审当场反杀幕后债主。', tags: ['倒计时压迫', '阶层反转', '快节奏'], hook_strength: 95 },
+    { id: 'cf2', title: '名额顶替与公开清算', subtitle: '大考现场当众翻案', description: '拼命赢下的晋升名额被权贵子弟暗箱顶替反遭灭口，黑马杀回终榜让幕后考官身败名裂。', tags: ['打脸复仇', '公开处刑', '杀伐果断'], hook_strength: 94 },
+    { id: 'cf3', title: '禁物内藏亲人旧物', subtitle: '寻亲线牵出庞大秘祭阴谋', description: '日常差事意外发现失踪多年的至亲与大势力活祭案绑定，伪装潜入截获核心密档。', tags: ['悬疑主线', '寻亲复仇', '民俗诡异'], hook_strength: 93 },
+    { id: 'cf4', title: '三年后屠城劫数预警', subtitle: '提前截胡机缘改写终局', description: '凭借先知或重生提前知晓城邦覆灭节点，抢在仇敌之前掌控关键粮道与秘境班底。', tags: ['重生布局', '权谋经营', '信息差'], hook_strength: 92 },
+    { id: 'cf5', title: '婚约背后牵动半朝兵权', subtitle: '退婚局里反客为主', description: '一纸羞辱退婚诏书实为世家夺兵符棋局，当众拆穿栽赃毒计并拿捏权贵软肋。', tags: ['古风权谋', '大女主', '强强博弈'], hook_strength: 92 },
+    { id: 'cf6', title: '怪谈规则异变失控危机', subtitle: '卡漏洞反制幕后主宰', description: '城市怪谈条款突然自行篡改，连破三场高危规则杀局夺取局部规则改写权。', tags: ['规则怪谈', '智斗求生', '悬疑反转'], hook_strength: 91 },
+    { id: 'cf7', title: '破产宗门百日复兴赌约', subtitle: '降维工艺打穿行业垄断', description: '濒临查封拍卖的破落宗门/商号百日对赌扭亏为盈，凭独家工艺撕开老牌盟会封锁。', tags: ['经营基建', '技术革新', '爽感稳'], hook_strength: 90 },
+    { id: 'cf8', title: '被误认绝世大能的骑虎难下局', subtitle: '边演戏边将虚名炼成真底牌', description: '阴差阳错顶替高危身份，全势力坚信他深不可测，借敌人内讧立威稳住七大长老。', tags: ['迪化反差', '悬疑喜剧', '反套路'], hook_strength: 91 },
+    { id: 'cf9', title: '两界走私引发双重追缉', subtitle: '在两界夹缝建独立武装', description: '跨界倒卖暴利惊动现实隐秘局与异界皇室暗卫，借异界秘药与现代科技双向破局。', tags: ['双穿门', '跨界倒爷', '信息差'], hook_strength: 89 },
+    { id: 'cf10', title: '全城疫毒与秘方垄断战', subtitle: '低成本解药击穿药霸垄断', description: '奇诡瘟疫席卷边城，世家医馆趁火打劫，自研解药救城并揪出背后投毒内鬼。', tags: ['医毒双绝', '江湖权谋', '护短救世'], hook_strength: 90 },
+    { id: 'cf11', title: '被抹去七天记忆的身份迷局', subtitle: '在执法与黑手围剿中拼出真相', description: '苏醒于案发现场却被全员认定叛变，顺着随身遗物反杀栽赃自己的顶头上司。', tags: ['悬疑推理', '记忆迷局', '高能反转'], hook_strength: 91 },
+  ],
+  nemesis: [
+    { id: 'nm1', title: '笑面藏刀的执法堂副座', subtitle: '严墨川 · 权力合规压迫', description: '手握刑罚与名额生杀大权，掌握主角出身黑档与亲人线索，屡次借公差设死局。', tags: ['权力压迫', '老谋深算', '高阶反派'], hook_strength: 95 },
+    { id: 'nm2', title: '顶替功勋的世家天骄', subtitle: '赵景珩 · 宿命打脸靶心', description: '表面光风霁月实则暗养死士清扫知情者，夺走本属主角的秘境名额与剑骨。', tags: ['宿命对立', '打脸靶心', '世家垄断'], hook_strength: 94 },
+    { id: 'nm3', title: '以天下为棋的摄政皇叔', subtitle: '谢沉舟 · 顶级权谋压制', description: '兵权在握洞悉人心，握有主角家族旧案铁证，每步退让都藏着更毒后手。', tags: ['顶级权谋', '智商压制', '强强对峙'], hook_strength: 93 },
+    { id: 'nm4', title: '操控规则漏洞的诡市司主', subtitle: '鬼面司主 · 幕后执掌者', description: '从不亲自现身却能篡改局部规则条款，在主角首次激活底牌时便盯上这枚稀有猎物。', tags: ['幕后黑手', '规则怪谈', '压迫感'], hook_strength: 92 },
+    { id: 'nm5', title: '高利贷仙门财阀长老', subtitle: '陆伯庸 · 资本断供绞杀', description: '用灵脉抵押与专利封锁绞杀新兴势力，手握逾期借据随时带队强拍资产。', tags: ['资本压迫', '商战博弈', '利益链条'], hook_strength: 91 },
+    { id: 'nm6', title: '伪装温婉的嫡系白莲表姐', subtitle: '沈玉琅 · 舆论与后宅构陷', description: '把毒计包装成苦情戏，前世联手外人将主角推入绝境，今生仍占先手名分。', tags: ['宅斗交锋', '舆论反杀', '前世宿怨'], hook_strength: 90 },
+    { id: 'nm7', title: '克扣军饷的铁面监军', subtitle: '裴岳 · 借敌刀杀人', description: '掌控粮道与军功核验，截断主角先锋队退路并污蔑通敌，逼主角两军夹击下杀出血路。', tags: ['铁血冲突', '军旅权谋', '杀伐果断'], hook_strength: 91 },
+    { id: 'nm8', title: '复刻记忆的零号收容体', subtitle: '镜渊 · 进化型宿敌', description: '窃取主角失落七天记忆碎片，以熟人面孔现身试探，每次逃脱都会进化抗性。', tags: ['科幻惊悚', '进化宿敌', '悬疑拉满'], hook_strength: 92 },
+    { id: 'nm9', title: '活人炼丹的伪善医道泰斗', subtitle: '曲无涯 · 灭门幕后真凶', description: '表面受万人敬仰暗地以疫病试药收割生机，对主角身怀秘术志在必得。', tags: ['伪善反派', '医毒对决', '深仇大恨'], hook_strength: 90 },
+    { id: 'nm10', title: '绝对秩序铁血仲裁者', subtitle: '司徒明 · 理念猫鼠博弈', description: '笃信超纲外挂必毁世界，持有追踪异常因果波动的秘宝，主角一越界便如影随形。', tags: ['理念碰撞', '猫鼠博弈', '高张力'], hook_strength: 91 },
+    { id: 'nm11', title: '千年血契古妖之主', subtitle: '青璃 · 百年索债终极BOSS', description: '善以人心贪念立契，与主角祖上留有百年未了血债，每逢月圆派妖众上门索命。', tags: ['民俗妖邪', '百年宿债', '终极BOSS'], hook_strength: 89 },
+  ],
+  relationship: [
+    { id: 'rl1', title: '各怀鬼胎的契约盟友', subtitle: '防备试探 → 绝境托付后背', description: '双强利益绑定，人前默契联手掀翻政敌，人后互相试探底牌绝不轻易交心。', tags: ['强强联手', '利益同盟', '极限拉扯'], hook_strength: 95 },
+    { id: 'rl2', title: '猫鼠博弈的宿敌搭档', subtitle: '步步设套 → 联手掀翻幕后黑手', description: '立场天然对立却在连环诡案里被迫共享线索，彼此都是唯一跟得上对方思路的人。', tags: ['相爱相杀', '双商在线', '悬疑张力'], hook_strength: 94 },
+    { id: 'rl3', title: '前世错付今生反转的权臣旧识', subtitle: '疏离搞事业 → 势均力敌重盟', description: '今生主角冷静抽身专注破局，反倒引得前世错位的权臣步步追随暗中护航。', tags: ['重生拉扯', '古风权谋', '克制深情'], hook_strength: 93 },
+    { id: 'rl4', title: '毒舌互怼的过命副手', subtitle: '临时拼团 → 不可替代生死搭档', description: '嘴上互相嫌弃算账分明，真到生死关头第一时间替对方挡刀兜底。', tags: ['轻松互怼', '护短', '群像化学反应'], hook_strength: 91 },
+    { id: 'rl5', title: '假戏真做的身份掩护线', subtitle: '立规矩演戏 → 假契约成真靠山', description: '为混入核心势力假扮未婚夫妻/师徒，任何破绽都会双双暴露，高危环境催化信任。', tags: ['双重身份', '契约搭档', '高危张力'], hook_strength: 92 },
+    { id: 'rl6', title: '失势皇子与市井野心家', subtitle: '互相利用 → 共渡围城重写规矩', description: '一个有正统名分缺银缺人，一个寒门精算破局，暗签共治契约打破门阀。', tags: ['古风双强', '阶层反差', '事业共振'], hook_strength: 92 },
+    { id: 'rl7', title: '亦师亦友的神秘幕后引路人', subtitle: '等价交易 → 揭开身世平起平坐', description: '身份成谜的残魂/旧阁主只给点拨不白送战力，既是恩师又暗藏未知图谋。', tags: ['悬念羁绊', '师徒博弈', '长线伏笔'], hook_strength: 90 },
+    { id: 'rl8', title: '高冷护短的财阀/宗门靠山', subtitle: '冷眼旁观 → 公开站台撑腰', description: '对旁人按规矩冷酷无情，唯独在主角遇险时屡屡用硬核资源交易掩饰护短。', tags: ['反差萌', '护短撑腰', '双向奔赴'], hook_strength: 91 },
+    { id: 'rl9', title: '草根奇兵创业班底', subtitle: '乌合之众 → 各自独当一面', description: '落魄账房、退伍斥候与怪脾气炼器师因主角聚成奇兵，外敌围剿下淬成铁板一块。', tags: ['群像养成', '草根逆袭', '热血羁绊'], hook_strength: 90 },
+    { id: 'rl10', title: '死对头阵营的双向卧底', subtitle: '互握把柄 → 联合倒卖情报翻盘', description: '两人潜伏对方阵营却在联络点撞个正着，被迫结成情报黑市把两边蠢上司耍团团转。', tags: ['双向卧底', '喜剧张力', '反套路'], hook_strength: 92 },
+    { id: 'rl11', title: '失忆搭档与沉默守护旧友', subtitle: '戒备试探 → 拼合旧日真相', description: '主角遗忘关键七天，身边最沉默的搭档却背负两人共同秘密，每次恢复记忆皆是反转。', tags: ['记忆悬疑', '深埋羁绊', '高能反转'], hook_strength: 90 },
+  ],
+  rhythm: [
+    { id: 'rh1', title: '三章一个小反杀 · 极速打脸流', subtitle: '每 1500 字微爽点 / 每 3 章闭环', description: '第1章抛死局与屈辱 → 第2章亮底牌抓漏洞 → 第3章当众反杀收战利品并抛更大悬念。', tags: ['极速节奏', '打脸爽感', '高留存'], hook_strength: 95 },
+    { id: 'rh2', title: '长线铺垫总清算 · 权谋反转流', subtitle: '每章信息差微钩 / 每 10 章大翻盘', description: '前 5 章暗中落子藏拙 → 中段借刀引发内耗 → 卷末多线伏笔齐炸一举翻盘。', tags: ['权谋反转', '智商在线', '草蛇灰线'], hook_strength: 93 },
+    { id: 'rh3', title: '阶梯量化突破 · 升级成长流', subtitle: '每 2–3 章成长反馈 / 每 15 章跨阶', description: '明确下一档资源缺口 → 高危实战兑现外挂 → 破境质变立威解锁新地图。', tags: ['稳健升级', '量化正反馈', '热血成长'], hook_strength: 92 },
+    { id: 'rh4', title: '资产翻倍扩张 · 种田基建经营流', subtitle: '每 3 章资产/势力扩张节点', description: '接手烂摊子识别痛点 → 降维技术试产爆单 → 击退垄断打压扩充版图。', tags: ['经营基建', '资产翻倍', '强安全感'], hook_strength: 91 },
+    { id: 'rh5', title: '一案套一案 · 单元悬疑解谜流', subtitle: '每 5–8 章完结高能单元案', description: '诡异现场入局 → 抽丝剥茧排除伪线索 → 反常识真相揭晓引出主线大阴谋。', tags: ['单元探案', '悬疑烧脑', '强钩子'], hook_strength: 92 },
+    { id: 'rh6', title: '旁观者震惊视角 · 迪化反差轻喜流', subtitle: '每章至少 1 次错位反差笑点', description: '主角按常识做小事 → 各路大佬过度脑补惊为天人 → 误打误撞收割巨额红利。', tags: ['迪化搞笑', '反差爽文', '轻松减压'], hook_strength: 90 },
+    { id: 'rh7', title: '生死倒计时 · 规则博弈求生流', subtitle: '每 4 章一次反客为主规则反杀', description: '亮明致命规则条款 → 路人触雷立威 → 主角反向卡规则漏洞反杀怪谈主宰。', tags: ['规则博弈', '高危紧张感', '反客为主'], hook_strength: 92 },
+    { id: 'rh8', title: '先抑后扬 · 事业情感双线博弈流', subtitle: '每 2 章事业爽点与情感张力交错', description: '事业交锋中暗藏私下试探 → 绝境并肩催化信任裂变 → 关键节点情绪爆发逆转局势。', tags: ['情感拉扯', '双线推进', '高粘性'], hook_strength: 93 },
+    { id: 'rh9', title: '底牌叠满再掀桌 · 稳健苟道流', subtitle: '每 8 章一次压倒性底牌碾压', description: '人前低调蛰伏避锋芒 → 暗中刷满底牌与退路 → 敌人自以为稳赢时雷霆秒杀。', tags: ['苟道发育', '扮猪吃虎', '安全感拉满'], hook_strength: 91 },
+    { id: 'rh10', title: '跨界差价暴击 · 双穿倒爷流', subtitle: '每 2–3 章双线交替套利爽点', description: '现实低价筹备奇货 → 异界降维换取稀世秘宝 → 两界实力与财富双向滚雪球。', tags: ['双穿倒爷', '信息差套利', '双线爽感'], hook_strength: 90 },
+    { id: 'rh11', title: '群像接力高燃 · 多视角群像流', subtitle: '每 4 章伙伴高光 / 每卷全员合战', description: '主角定战略框架 → 核心伙伴分线大放异彩 → 决战时刻全员集结逆转绝境。', tags: ['群像高燃', '人物立体', '大场面'], hook_strength: 89 },
+  ],
+}
+
+function mergeMockLockedAndCandidates(
+  lockedCards: SparkCardItem[] | undefined,
+  candidates: SparkCardItem[],
+  prefix: string
+): SparkCardItem[] {
+  const slots: Array<SparkCardItem | null> = Array(9).fill(null)
+  const seenTitles = new Set<string>()
+  const unplaced: SparkCardItem[] = []
+
+  for (const card of lockedCards ?? []) {
+    const title = card.title.trim()
+    if (!title || seenTitles.has(title)) continue
+    const cloned: SparkCardItem = { ...card, locked: true }
+    if (typeof card.index === 'number' && card.index >= 0 && card.index < 9 && !slots[card.index]) {
+      slots[card.index] = { ...cloned, index: card.index }
+      seenTitles.add(title)
+    } else {
+      unplaced.push(cloned)
+      seenTitles.add(title)
+    }
+  }
+  for (const card of unplaced) {
+    const freeIdx = slots.findIndex((s) => s === null)
+    if (freeIdx >= 0) slots[freeIdx] = { ...card, index: freeIdx }
+  }
+  let candIdx = 0
+  for (let i = 0; i < 9; i += 1) {
+    if (slots[i]) continue
+    while (candIdx < candidates.length && seenTitles.has(candidates[candIdx].title.trim())) {
+      candIdx += 1
+    }
+    if (candIdx < candidates.length) {
+      const c = candidates[candIdx]
+      candIdx += 1
+      seenTitles.add(c.title.trim())
+      slots[i] = { ...c, id: `${prefix}_${i + 1}`, index: i, locked: false }
+    }
+  }
+  return slots.filter((s): s is SparkCardItem => s !== null).slice(0, 9)
+}
+
+function buildDynamicSparkCards(params: {
+  channel: string
+  genre: string
+  tags: string[]
+  seed?: number
+  dimensions?: SparkDimensionKey[]
+  locked?: Partial<Record<SparkDimensionKey, SparkCardItem[]>>
+}): {
+  dimensions: SparkDimensionKey[]
+  grids: Partial<Record<SparkDimensionKey, SparkCardItem[]>>
+} {
+  const avoid = ['词条', '词条剥离', '因果词条', '审计面板', '违规审计']
+  const effChannel = params.channel.trim() || '男频'
+  const effGenre = params.genre.trim() || '都市高武'
+  const cleanTags = Array.from(
+    new Set(
+      params.tags
+        .map((t) => t.trim())
+        .filter((t) => t && !avoid.some((kw) => t.toLowerCase().includes(kw)))
+    )
+  )
+  const finalTags = cleanTags.length > 0 ? cleanTags : [effGenre, '高智商博弈', '快节奏']
+  const seed = Number.isFinite(params.seed) ? Number(params.seed) : 1
+  const requestedDims =
+    params.dimensions && params.dimensions.length > 0
+      ? params.dimensions
+      : defaultSparkDimensionsForChannel(effChannel)
+  const activeDims = Array.from(
+    new Set<SparkDimensionKey>(['world', 'protagonist', 'golden_finger', ...requestedDims])
+  ).slice(0, 6)
+
+  const rankPool = (items: SparkCardItem[], salt: string): SparkCardItem[] => {
+    const scored = items.map((card) => {
+      const hay = `${card.title} ${card.subtitle ?? ''} ${card.description} ${card.tags.join(' ')}`.toLowerCase()
+      let rel = 0
+      if (effChannel.includes('女') && /(女强|权谋|宅斗|重生|医毒|典当|治愈|情感|双强|婚约)/.test(hay)) rel += 3
+      if (effChannel.includes('男') && /(高武|剑|边军|苟道|宗门|规则|仙侠|穿越|打脸|升级)/.test(hay)) rel += 2
+      for (const token of `${effGenre} ${finalTags.join(' ')}`.split(/[/、，,\s·|+]+/)) {
+        const tok = token.trim().toLowerCase()
+        if (tok.length >= 2 && hay.includes(tok)) rel += 4
+      }
+      const jitter = (stableHashInt(`${effChannel}|${effGenre}|${finalTags.join(',')}|${seed}|${salt}|${card.id}`) % 1000) / 1000
+      return { card, score: rel * 0.45 + jitter * 2.5 }
+    })
+    scored.sort((a, b) => b.score - a.score)
+    return scored.map((s) => s.card)
+  }
+
+  const grids: Partial<Record<SparkDimensionKey, SparkCardItem[]>> = {}
+
+  const worldCands = rankPool(MOCK_SPARK_CARDS.world_cards, 'w').map((c, idx) => ({
+    ...c,
+    id: `world_${idx + 1}`,
+    index: idx,
+    description: `[${effChannel} · ${effGenre}] 聚焦「${finalTags[idx % finalTags.length]}」冲突：${c.description}`,
+    tags: Array.from(new Set([...finalTags.slice(0, 2), effGenre, ...c.tags])).slice(0, 4),
+  }))
+  grids.world = mergeMockLockedAndCandidates(params.locked?.world, worldCands, 'world')
+
+  const protCands = rankPool(MOCK_SPARK_CARDS.protagonist_cards, 'p').map((c, idx) => ({
+    ...c,
+    id: `protag_${idx + 1}`,
+    index: idx,
+    description: `适配${effChannel}「${effGenre}」与「${finalTags[(idx + 1) % finalTags.length]}」期待：${c.description}`,
+    tags: Array.from(new Set([...finalTags.slice(0, 2), ...c.tags, effChannel])).slice(0, 4),
+  }))
+  grids.protagonist = mergeMockLockedAndCandidates(params.locked?.protagonist, protCands, 'protag')
+
+  const gfCands = rankPool(MOCK_SPARK_CARDS.golden_finger_cards, 'g').map((c, idx) => ({
+    ...c,
+    id: `gf_${idx + 1}`,
+    index: idx,
+    description: `面向「${effGenre} / ${finalTags[0]}」：${c.description}`,
+    tags: Array.from(new Set([...c.tags, ...finalTags.slice(0, 2)])).slice(0, 4),
+  }))
+  grids.golden_finger = mergeMockLockedAndCandidates(params.locked?.golden_finger, gfCands, 'gf')
+
+  for (const dim of ['conflict', 'nemesis', 'relationship', 'rhythm'] as const) {
+    if (!activeDims.includes(dim)) continue
+    const prefix = dim === 'relationship' ? 'rel' : dim
+    const cands = rankPool(MOCK_EXTRA_SPARK_POOLS[dim], dim).map((c, idx) => ({
+      ...c,
+      id: `${prefix}_${idx + 1}`,
+      index: idx,
+      tags: Array.from(new Set([...finalTags.slice(0, 2), ...c.tags])).slice(0, 4),
+    }))
+    grids[dim] = mergeMockLockedAndCandidates(params.locked?.[dim], cands, prefix)
+  }
+
+  return { dimensions: activeDims, grids }
 }
 
 const MOCK_SOCRATIC_CHECKS: SocraticCheckItem[] = [
@@ -1190,6 +2085,8 @@ let mockKits: PrewritingKitDetail[] = [
     source_platform: '番茄小说',
     board_name: '男频新书巅峰榜 TOP 10',
     mode: 'market_radar',
+    status: 'draft',
+    book_id: null,
     captured_at: '2026-12-17 09:30',
     items_count: 5,
     has_blueprint: true,
@@ -1652,6 +2549,8 @@ export async function ingestMarketRadar(
       source_platform: platform,
       board_name: board,
       mode: 'market_radar',
+      status: 'draft',
+      book_id: null,
       captured_at: req.captured_at || nowTimeString(),
       items_count: normalized.length,
       has_blueprint: false,
@@ -1675,21 +2574,15 @@ export async function ingestMarketRadar(
   }
 
   const liveItems = (req.items ?? []).map((item, idx) => ({
-    rank: Number(item.rank ?? idx + 1),
-    title: item.title,
+    rank: Number(item.rank ?? idx + 1) || idx + 1,
+    title: String(item.title || `榜单作品#${idx + 1}`).trim() || `榜单作品#${idx + 1}`,
     tags: item.tags ?? (item.genre ? [item.genre] : []),
     heat_metric:
       (item as unknown as Record<string, unknown>).heat_metric ?? {
         label: '在读',
-        value:
-          typeof item.heat_score === 'number'
-            ? item.heat_score
-            : parseInt(String(item.heat_score ?? '80000').replace(/[^\d]/g, ''), 10) || 80000,
+        value: parseChineseMetricNumber(item.heat_score, 80000),
       },
-    word_count:
-      typeof item.word_count === 'number'
-        ? item.word_count
-        : parseInt(String(item.word_count ?? '300000').replace(/[^\d]/g, ''), 10) || 300000,
+    word_count: parseChineseMetricNumber(item.word_count, 300000),
     summary: String((item as unknown as Record<string, unknown>).summary ?? item.blurb ?? ''),
     extra: {
       author: item.author ?? '',
@@ -1715,27 +2608,29 @@ export async function ingestMarketRadar(
     body: JSON.stringify(livePayload),
   })
   const normalizedItems = Array.isArray(raw.normalized_items)
-    ? (raw.normalized_items as Array<Record<string, unknown>>).map((it, idx) => {
-        const hm = asRecord(it.heat_metric)
-        const ex = asRecord(it.extra)
-        return {
-          rank: Number(it.rank ?? idx + 1),
-          title: String(it.title ?? ''),
-          author: ex.author ? String(ex.author) : undefined,
-          genre: ex.genre ? String(ex.genre) : asStringArray(it.tags)[0],
-          tags: asStringArray(it.tags),
-          word_count: typeof it.word_count === 'number' ? it.word_count : undefined,
-          heat_score: hm.value != null ? `${hm.value} ${String(hm.label ?? '在读')}` : undefined,
-          blurb: String(it.summary ?? it.blurb ?? ''),
-        } as MarketRankItem
-      })
+    ? normalizeLoadedRankItems(raw.normalized_items)
     : []
+  const sourcePlatform = decodeFanqiePuaText(
+    String(raw.source_platform ?? req.source_platform ?? '未知平台')
+  )
+  const boardName = decodeFanqiePuaText(String(raw.board_name ?? req.board_name ?? '榜单'))
+  const rawInsightsObj = asRecord(raw.market_insights)
+  const distinctGenres = new Set(
+    normalizedItems.map((it) => (it.genre || '').trim()).filter(Boolean)
+  )
+  const hasSubTags = normalizedItems.some((it) => (it.tags ?? []).some((t) => t !== it.genre))
+  const rawInsightsHasPua = containsPuaChars(JSON.stringify(rawInsightsObj))
+  const shouldRebuildInsights =
+    normalizedItems.length > 0 && (distinctGenres.size > 1 || rawInsightsHasPua || hasSubTags)
+
   return {
     kit_id: String(raw.kit_id ?? ''),
-    source_platform: String(raw.source_platform ?? req.source_platform ?? '未知平台'),
-    board_name: String(raw.board_name ?? req.board_name ?? '榜单'),
+    source_platform: sourcePlatform,
+    board_name: boardName,
     normalized_items: normalizedItems,
-    market_insights: normalizeMarketInsights(raw.market_insights),
+    market_insights: shouldRebuildInsights
+      ? buildInsightsForRankItems(normalizedItems, sourcePlatform, boardName)
+      : normalizeMarketInsights(raw.market_insights),
   }
 }
 
@@ -1750,22 +2645,37 @@ export async function listPrewritingKits(): Promise<PrewritingKitSummary[]> {
     const r = asRecord(item)
     const bp = asRecord(r.blueprint_data ?? r.blueprint)
     const mi = asRecord(r.market_insights)
+    const meta = asRecord(mi.ingest_meta)
     const track = asRecord(mi.track_and_tags)
     const risingTags = Array.isArray(track.rising_tags)
-      ? (track.rising_tags as Array<Record<string, unknown>>).map((t) => String(t.tag ?? '')).filter(Boolean)
+      ? (track.rising_tags as Array<Record<string, unknown>>)
+          .map((t) => decodeFanqiePuaText(String(t.tag ?? '')).trim())
+          .filter(Boolean)
       : []
     const rawItems = Array.isArray(r.normalized_items)
       ? r.normalized_items
-      : Array.isArray(mi.normalized_items)
-        ? mi.normalized_items
-        : []
+      : Array.isArray(mi.raw_items)
+        ? mi.raw_items
+        : Array.isArray(mi.normalized_items)
+          ? mi.normalized_items
+          : []
+    const sourcePlatform = decodeFanqiePuaText(
+      String(r.source_platform ?? meta.source_platform ?? track.source_platform ?? r.source_mode ?? '工作区')
+    )
+    const boardName = decodeFanqiePuaText(
+      String(r.board_name ?? meta.board_name ?? track.board_name ?? r.source_mode ?? '选题灵感')
+    )
     return {
       kit_id: String(r.kit_id ?? r.id ?? `kit_${idx + 1}`),
-      title: String(bp.title ?? r.title ?? track.board_name ?? r.board_name ?? `立项档案 #${idx + 1}`),
-      source_platform: String(r.source_platform ?? track.source_platform ?? r.source_mode ?? '工作区'),
-      board_name: String(r.board_name ?? track.board_name ?? r.source_mode ?? '选题灵感'),
+      title: decodeFanqiePuaText(
+        String(bp.title ?? r.title ?? meta.board_name ?? track.board_name ?? r.board_name ?? `立项档案 #${idx + 1}`)
+      ),
+      source_platform: sourcePlatform,
+      board_name: boardName,
       mode: (r.mode ?? r.source_mode ?? 'market_radar') as PrewritingKitSummary['mode'],
-      captured_at: String(r.captured_at ?? r.created_at ?? '').slice(0, 16).replace('T', ' ') || '最近',
+      status: r.status ? String(r.status) : undefined,
+      book_id: r.book_id ? String(r.book_id) : null,
+      captured_at: String(r.captured_at ?? meta.captured_at ?? r.created_at ?? '').slice(0, 16).replace('T', ' ') || '最近',
       items_count: Number(r.items_count ?? track.sample_size ?? rawItems.length ?? 0),
       has_blueprint: Boolean(r.has_blueprint ?? (Object.keys(bp).length > 0 && bp.title)),
       tags: asStringArray(r.tags).length > 0 ? asStringArray(r.tags) : asStringArray(bp.tags).length > 0 ? asStringArray(bp.tags) : risingTags,
@@ -1784,6 +2694,7 @@ export async function getPrewritingKit(kitId: string): Promise<PrewritingKitDeta
   )
   const bpRaw = asRecord(raw.blueprint_data ?? raw.blueprint)
   const mi = asRecord(raw.market_insights)
+  const meta = asRecord(mi.ingest_meta)
   const track = asRecord(mi.track_and_tags)
   const notes = asRecord(raw.deconstruction_notes)
   const style = asRecord(raw.extracted_style)
@@ -1801,25 +2712,216 @@ export async function getPrewritingKit(kitId: string): Promise<PrewritingKitDeta
               : normalizedBlueprint?.custom_style_profile,
         }
       : null
+
+  const sourcePlatform = decodeFanqiePuaText(
+    String(raw.source_platform ?? meta.source_platform ?? track.source_platform ?? raw.source_mode ?? '工作区')
+  )
+  const boardName = decodeFanqiePuaText(
+    String(raw.board_name ?? meta.board_name ?? track.board_name ?? raw.source_mode ?? '选题灵感')
+  )
+  const rawItemsSource = Array.isArray(raw.normalized_items)
+    ? raw.normalized_items
+    : Array.isArray(mi.raw_items)
+      ? mi.raw_items
+      : Array.isArray(mi.normalized_items)
+        ? mi.normalized_items
+        : []
+  const normalizedItems = normalizeLoadedRankItems(rawItemsSource)
+  const distinctGenres = new Set(
+    normalizedItems.map((it) => (it.genre || '').trim()).filter(Boolean)
+  )
+  const hasSubTags = normalizedItems.some((it) => (it.tags ?? []).some((t) => t !== it.genre))
+  const rawInsightsHasPua = Object.keys(mi).length > 0 && containsPuaChars(JSON.stringify(mi))
+  const shouldRebuildInsights =
+    normalizedItems.length > 0 && (distinctGenres.size > 1 || rawInsightsHasPua || hasSubTags)
+
+  const hasRegenerated = Number(mi.regen_count ?? 0) > 0 && Array.isArray(mi.candidate_sparks)
+  let marketInsights: MarketInsights | null = null
+  if (Object.keys(mi).length > 0) {
+    if (shouldRebuildInsights) {
+      const rebuilt = buildInsightsForRankItems(normalizedItems, sourcePlatform, boardName)
+      const normalizedStored = normalizeMarketInsights(mi)
+      marketInsights =
+        hasRegenerated && normalizedStored.candidate_concepts.length > 0 && !containsPuaChars(JSON.stringify(mi.candidate_sparks))
+          ? { ...rebuilt, candidate_concepts: normalizedStored.candidate_concepts }
+          : rebuilt
+    } else {
+      marketInsights = normalizeMarketInsights(mi)
+    }
+  }
+
   return {
     kit_id: String(raw.kit_id ?? raw.id ?? kitId),
-    title: String(bpRaw.title ?? raw.title ?? track.board_name ?? raw.board_name ?? '立项档案'),
-    source_platform: String(raw.source_platform ?? track.source_platform ?? raw.source_mode ?? '工作区'),
-    board_name: String(raw.board_name ?? track.board_name ?? raw.source_mode ?? '选题灵感'),
+    title: decodeFanqiePuaText(
+      String(bpRaw.title ?? raw.title ?? meta.board_name ?? track.board_name ?? raw.board_name ?? '立项档案')
+    ),
+    source_platform: sourcePlatform,
+    board_name: boardName,
     mode: (raw.mode ?? raw.source_mode ?? 'market_radar') as PrewritingKitDetail['mode'],
-    captured_at: String(raw.captured_at ?? raw.created_at ?? '').slice(0, 16).replace('T', ' '),
-    items_count: Array.isArray(raw.normalized_items)
-      ? raw.normalized_items.length
-      : Number(raw.items_count ?? track.sample_size ?? 0),
+    status: raw.status ? String(raw.status) : undefined,
+    book_id: raw.book_id ? String(raw.book_id) : null,
+    captured_at: String(raw.captured_at ?? meta.captured_at ?? raw.created_at ?? '').slice(0, 16).replace('T', ' '),
+    items_count:
+      normalizedItems.length > 0
+        ? normalizedItems.length
+        : Number(raw.items_count ?? track.sample_size ?? 0),
     has_blueprint: hasBlueprint,
     tags: asStringArray(bpRaw.tags ?? raw.tags),
-    normalized_items: Array.isArray(raw.normalized_items)
-      ? (raw.normalized_items as MarketRankItem[])
-      : [],
-    market_insights: Object.keys(mi).length > 0 ? normalizeMarketInsights(mi) : null,
+    normalized_items: normalizedItems,
+    market_insights: marketInsights,
     blueprint: normalizedBlueprint,
     extra,
   }
+}
+
+let mockRegenBatchCounter = 1
+
+export async function regenerateMarketIdeas(
+  kitId: string,
+  req: RegenerateIdeasRequest = {}
+): Promise<RegenerateIdeasResponse> {
+  if (IS_MOCK_MODE) {
+    await sleep(320)
+    mockRegenBatchCounter += 1
+    const targetKit = mockKits.find((k) => k.kit_id === kitId) ?? mockKits[0]
+    const insights = targetKit?.market_insights ?? MOCK_INSIGHTS_DEFAULT
+    const firstTrack = insights.hot_tracks[0]
+    const primaryTrack = firstTrack?.track || targetKit?.tags[0] || '都市高武'
+    const secondaryTag = firstTrack?.tag_combinations?.[1] || targetKit?.tags[1] || '信息差'
+    const tertiaryTag = firstTrack?.tag_combinations?.[2] || targetKit?.tags[2] || '快节奏'
+
+    const nextConcepts = buildMultiMechanismConcepts({
+      primaryTrack,
+      secondaryTag,
+      tertiaryTag,
+      focusCombo: req.focus_combo,
+      excludeTitles: req.exclude_titles,
+      avoidTropes: req.avoid_tropes,
+      batchSeed: mockRegenBatchCounter,
+    })
+
+    const nextInsights: MarketInsights = {
+      ...insights,
+      candidate_concepts: nextConcepts,
+    }
+    if (targetKit) {
+      mockKits = mockKits.map((k) =>
+        k.kit_id === targetKit.kit_id ? { ...k, market_insights: nextInsights } : k
+      )
+    }
+    return {
+      kit_id: kitId || targetKit?.kit_id || 'mock_kit',
+      focus_combo: req.focus_combo ?? null,
+      candidate_concepts: nextConcepts,
+      market_insights: nextInsights,
+      version: mockRegenBatchCounter,
+    }
+  }
+
+  const raw = await prewritingFetch<Record<string, unknown>>(
+    `/api/v1/prewriting/kits/${encodeURIComponent(kitId)}/ideas/regenerate`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        focus_combo: req.focus_combo || null,
+        exclude_titles: req.exclude_titles ?? [],
+        avoid_tropes: req.avoid_tropes ?? [],
+      }),
+    }
+  )
+  const normalizedInsights = normalizeMarketInsights(raw.market_insights)
+  const rawSparks = Array.isArray(raw.candidate_sparks) ? raw.candidate_sparks : []
+  const candidateConcepts =
+    rawSparks.length > 0
+      ? normalizeMarketInsights({ candidate_sparks: rawSparks }).candidate_concepts
+      : normalizedInsights.candidate_concepts
+
+  return {
+    kit_id: String(raw.kit_id ?? kitId),
+    focus_combo: raw.focus_combo ? String(raw.focus_combo) : null,
+    candidate_concepts: candidateConcepts,
+    market_insights: {
+      ...normalizedInsights,
+      candidate_concepts: candidateConcepts,
+    },
+    version: raw.version != null ? Number(raw.version) : undefined,
+  }
+}
+
+export async function deletePrewritingKit(
+  kitId: string,
+  options?: { force?: boolean }
+): Promise<DeletePrewritingKitResponse> {
+  const force = Boolean(options?.force)
+  if (IS_MOCK_MODE) {
+    await sleep(160)
+    const target = mockKits.find((k) => k.kit_id === kitId)
+    if (!target) {
+      throw new Error('HTTP 404: planning kit not found')
+    }
+    const isInstantiated = target.status === 'instantiated' || Boolean(target.book_id)
+    if (isInstantiated && !force) {
+      throw new Error(
+        'HTTP 409: 该档案已关联作品，如需移除请传入 ?force=true 仅解除关联并归档/删除策划档案'
+      )
+    }
+    mockKits = mockKits.filter((k) => k.kit_id !== kitId)
+    return {
+      kit_id: kitId,
+      deleted: true,
+      unlinked_book_id: target.book_id ?? null,
+      forced: Boolean(force && isInstantiated),
+    }
+  }
+
+  const query = force ? '?force=true' : ''
+  return prewritingFetch<DeletePrewritingKitResponse>(
+    `/api/v1/prewriting/kits/${encodeURIComponent(kitId)}${query}`,
+    { method: 'DELETE' }
+  )
+}
+
+export async function batchDeletePrewritingKits(
+  kitIds: string[],
+  options?: { force?: boolean }
+): Promise<BatchDeletePrewritingKitsResponse> {
+  const force = Boolean(options?.force)
+  if (IS_MOCK_MODE) {
+    await sleep(200)
+    const deletedIds: string[] = []
+    const skippedInstantiatedIds: string[] = []
+    const notFoundIds: string[] = []
+    const deletedSet = new Set<string>()
+    for (const id of Array.from(new Set(kitIds.map((x) => x.trim()).filter(Boolean)))) {
+      const target = mockKits.find((k) => k.kit_id === id)
+      if (!target) {
+        notFoundIds.push(id)
+        continue
+      }
+      const isInstantiated = target.status === 'instantiated' || Boolean(target.book_id)
+      if (isInstantiated && !force) {
+        skippedInstantiatedIds.push(id)
+        continue
+      }
+      deletedSet.add(id)
+      deletedIds.push(id)
+    }
+    mockKits = mockKits.filter((k) => !deletedSet.has(k.kit_id))
+    return {
+      deleted_ids: deletedIds,
+      skipped_instantiated_ids: skippedInstantiatedIds,
+      not_found_ids: notFoundIds,
+      deleted_count: deletedIds.length,
+    }
+  }
+
+  return prewritingFetch<BatchDeletePrewritingKitsResponse>(
+    '/api/v1/prewriting/kits/batch-delete',
+    {
+      method: 'POST',
+      body: JSON.stringify({ kit_ids: kitIds, force }),
+    }
+  )
 }
 
 export async function listPrewritingPlugins(): Promise<PrewritingPlugin[]> {
@@ -2050,33 +3152,147 @@ export async function generateBlueprint(
     }
 
     if (req.mode === 'forge_remix') {
-      const refs = Array.isArray(p.references)
-        ? (p.references as Array<{ title?: string; weight?: number; selling_point?: string }>)
+      const slots = Array.isArray(p.slots)
+        ? (p.slots as RemixSlotPayload[])
         : []
-      const microInnovation = String(p.micro_innovation ?? '引入工匠实操机制与代价反噬约束，杜绝与原书世界观撞车')
-      const summary = refs
-        .map((r) => `《${r.title || '对标书'}》(${r.weight ?? 0}%)`)
+      const refs = Array.isArray(p.references)
+        ? (p.references as Array<{ title?: string; weight?: number; selling_point?: string; tags?: string[]; elements?: RemixElementKey[] }>)
+        : []
+      const normalizedSlots =
+        slots.length > 0
+          ? slots.map((s) => {
+              const kit = s.type === 'kit' && s.kit_id ? mockKits.find((k) => k.kit_id === s.kit_id) : undefined
+              return {
+                title: s.title || kit?.blueprint?.title || kit?.title || '对标书',
+                weight: Number(s.weight ?? 0),
+                selling_point: s.selling_point || s.summary || kit?.blueprint?.logline || '',
+                tags: s.tags && s.tags.length > 0 ? s.tags : kit?.tags ?? [],
+                elements: s.elements ?? [],
+                kit_id: s.kit_id,
+              }
+            })
+          : refs.map((r) => ({
+              title: r.title || '对标书',
+              weight: Number(r.weight ?? 0),
+              selling_point: r.selling_point || '',
+              tags: r.tags ?? [],
+              elements: r.elements ?? [],
+              kit_id: undefined,
+            }))
+
+      const elemLabelMap = Object.fromEntries(REMIX_ELEMENT_OPTIONS.map((o) => [o.key, o.label]))
+      const antiRules = Array.isArray(p.anti_collision_rules)
+        ? (p.anti_collision_rules as string[]).map((x) => String(x).trim()).filter(Boolean)
+        : []
+      const microInnovation =
+        antiRules.join('；') ||
+        String(p.micro_innovation ?? '引入差异化代价边界与原创势力架构，杜绝与对标书撞车')
+      const summary = normalizedSlots
+        .map((r) => {
+          const elText = r.elements.length > 0 ? `[${r.elements.map((e) => elemLabelMap[e] ?? e).join('/')}]` : ''
+          return `《${r.title}》${elText}(${r.weight}%)`
+        })
         .join(' + ')
-      const customTitle = String(p.working_title ?? '').trim() || '九幽炼器师：我用三界禁忌熔出镇世词条'
+      const pickFor = (el: RemixElementKey) => {
+        const matched = normalizedSlots.filter((s) => s.elements.includes(el)).sort((a, b) => b.weight - a.weight)
+        if (matched.length > 0) return { slot: matched[0], fallback: false }
+        const top = [...normalizedSlots].sort((a, b) => b.weight - a.weight)[0]
+        return { slot: top, fallback: true }
+      }
+      const elementMapping: BlueprintGenerateExtra['element_mapping'] = {}
+      for (const opt of REMIX_ELEMENT_OPTIONS) {
+        const picked = pickFor(opt.key)
+        if (picked.slot) {
+          elementMapping[opt.key] = {
+            element: opt.key,
+            label: opt.label,
+            source_title: picked.slot.title,
+            source_kit_id: picked.slot.kit_id,
+            weight_percent: picked.slot.weight,
+            is_fallback: picked.fallback,
+          }
+        }
+      }
+      const pairs: CollisionPairReport[] = []
+      const warnings: string[] = []
+      let maxOverlap = 0
+      for (let i = 0; i < normalizedSlots.length; i += 1) {
+        for (let j = i + 1; j < normalizedSlots.length; j += 1) {
+          const a = normalizedSlots[i]
+          const b = normalizedSlots[j]
+          const setA = new Set(a.tags.map((t) => t.toLowerCase()))
+          const setB = new Set(b.tags.map((t) => t.toLowerCase()))
+          const shared = Array.from(setA).filter((t) => setB.has(t))
+          const unionSize = new Set([...setA, ...setB]).size
+          const jaccard = unionSize > 0 ? Number((shared.length / unionSize).toFixed(3)) : 0
+          maxOverlap = Math.max(maxOverlap, jaccard)
+          const risk: 'high' | 'medium' | 'low' = jaccard >= 0.55 ? 'high' : jaccard >= 0.3 ? 'medium' : 'low'
+          const suggestion =
+            risk === 'high'
+              ? `《${a.title}》与《${b.title}》标签重合度偏高，建议替换跨赛道对标。`
+              : risk === 'medium'
+                ? `《${a.title}》与《${b.title}》存在中度元素重叠，建议强化微创新区隔。`
+                : '跨元素互补性良好，撞车风险低。'
+          if (risk !== 'low') warnings.push(suggestion)
+          pairs.push({
+            source_a: a.title,
+            source_b: b.title,
+            tag_jaccard: jaccard,
+            shared_tags: shared,
+            gf_overlap: jaccard,
+            risk_level: risk,
+            suggestion,
+          })
+        }
+      }
+      const collisionReport: CollisionReport = {
+        overall_risk: maxOverlap >= 0.55 ? 'high' : maxOverlap >= 0.3 ? 'medium' : 'low',
+        max_overlap_score: maxOverlap,
+        pairs,
+        warnings,
+      }
+
+      const customTitle = String(p.title ?? p.working_title ?? '').trim() || '熔炉破界：双轨微创新立项书'
+      const mergedTags = Array.from(
+        new Set([...normalizedSlots.flatMap((s) => s.tags), '三书熔炉', '防撞车微创新'])
+      ).slice(0, 6)
+      const worldSrc = pickFor('world').slot
+      const protSrc = pickFor('protagonist').slot
+      const gfSrc = pickFor('golden_finger').slot
       const blueprint: BookBlueprint = {
         ...MOCK_DEFAULT_BLUEPRINT,
         title: customTitle,
         genre: String(p.genre ?? '玄幻高武 · 多书熔炉融合'),
-        tags: ['三书熔炉', '机制反转', '高燃节奏', '微创新防撞车'],
-        logline: `融合 ${summary || '三本头部爆款核心爽感基因'}，叠加微创新「${microInnovation}」，打造高转化高留存全新长篇。`,
+        tags: mergedTags,
+        world_setting: worldSrc
+          ? `承接《${worldSrc.title}》世界观张力并 100% 重构势力地标：${worldSrc.selling_point || MOCK_DEFAULT_BLUEPRINT.world_setting}`
+          : MOCK_DEFAULT_BLUEPRINT.world_setting,
+        protagonist: {
+          ...MOCK_DEFAULT_BLUEPRINT.protagonist,
+          identity: protSrc ? `融合《${protSrc.title}》主角弧光的原创主角` : MOCK_DEFAULT_BLUEPRINT.protagonist.identity,
+          golden_finger: gfSrc
+            ? `重构自《${gfSrc.title}》的核心机制（${gfSrc.selling_point || '差异化代价机制'}）`
+            : MOCK_DEFAULT_BLUEPRINT.protagonist.golden_finger,
+        },
+        logline: `融合 ${summary || '多本爆款核心基因'}，叠加防撞车约束「${microInnovation}」，打造差异化长篇立项。`,
         core_selling_points: [
-          `结构基因融合：${summary || '40% 强世界观 + 40% 高频爽点节奏 + 20% 悬疑反转'}`,
+          `元素配方：${summary || '多书权重配比'}`,
           `防撞车微创新：${microInnovation}`,
           '开篇黄金三章已完成节奏锚定，确保前万字追读留存拉满',
         ],
       }
       const extra: BlueprintGenerateExtra = {
         remix_summary: summary,
-        anti_collision_checks: [
-          '核心金手指触发载体与对标书完全区隔（原创职业仪轨）',
-          '主要势力命名、力量境界与世界地理 100% 重构去重',
-          `已将微创新要求注入世界观硬约束：${microInnovation}`,
-        ],
+        element_mapping: elementMapping,
+        collision_report: collisionReport,
+        anti_collision_checks:
+          antiRules.length > 0
+            ? antiRules
+            : [
+                '核心金手指触发载体与对标书完全区隔（原创代价规则）',
+                '主要势力命名、力量境界与世界地理 100% 重构去重',
+                `已将微创新要求注入世界观硬约束：${microInnovation}`,
+              ],
         socratic_checks: MOCK_SOCRATIC_CHECKS,
       }
       upsertMockKit(kitId, blueprint, req.mode, extra)
@@ -2084,44 +3300,97 @@ export async function generateBlueprint(
     }
 
     if (req.mode === 'spark_card') {
-      const selectedWorld = String(p.selected_world_card ?? '')
-      const selectedProt = String(p.selected_protagonist_card ?? '')
-      const selectedGf = String(p.selected_golden_finger_card ?? '')
       const channel = String(p.channel ?? '男频')
       const genre = String(p.genre ?? '民俗仙侠 / 玄幻脑洞')
       const tags = Array.isArray(p.tags) ? (p.tags as string[]) : ['高概念', '杀伐果断']
+      const seed = p.seed != null ? Number(p.seed) : 1
+      const dims = Array.isArray(p.dimensions) ? (p.dimensions as SparkDimensionKey[]) : undefined
+      const selections = (p.selections && typeof p.selections === 'object' ? p.selections : {}) as Record<string, number>
 
-      const wCard = MOCK_SPARK_CARDS.world_cards.find((c) => c.id === selectedWorld)
-      const pCard = MOCK_SPARK_CARDS.protagonist_cards.find((c) => c.id === selectedProt)
-      const gCard = MOCK_SPARK_CARDS.golden_finger_cards.find((c) => c.id === selectedGf)
+      const drawn = buildDynamicSparkCards({ channel, genre, tags, seed, dimensions: dims })
+      const passedSpark = asRecord(p.spark_grids)
+      const passedExtra = asRecord(p.extra_grids)
+      const worldList = Array.isArray(passedSpark.world_cards) ? (passedSpark.world_cards as SparkCardItem[]) : drawn.grids.world ?? []
+      const protList = Array.isArray(passedSpark.protagonist_cards) ? (passedSpark.protagonist_cards as SparkCardItem[]) : drawn.grids.protagonist ?? []
+      const gfList = Array.isArray(passedSpark.golden_finger_cards) ? (passedSpark.golden_finger_cards as SparkCardItem[]) : drawn.grids.golden_finger ?? []
+      const conflictList = Array.isArray(passedExtra.conflict_cards) ? (passedExtra.conflict_cards as SparkCardItem[]) : drawn.grids.conflict ?? []
+      const nemesisList = Array.isArray(passedExtra.nemesis_cards) ? (passedExtra.nemesis_cards as SparkCardItem[]) : drawn.grids.nemesis ?? []
+      const relList = Array.isArray(passedExtra.relationship_cards) ? (passedExtra.relationship_cards as SparkCardItem[]) : drawn.grids.relationship ?? []
+      const rhythmList = Array.isArray(passedExtra.rhythm_cards) ? (passedExtra.rhythm_cards as SparkCardItem[]) : drawn.grids.rhythm ?? []
+
+      const wCard = worldList[selections.world ?? 0] ?? worldList.find((c) => c.id === String(p.selected_world_card ?? '')) ?? worldList[0]
+      const pCard = protList[selections.protagonist ?? 0] ?? protList.find((c) => c.id === String(p.selected_protagonist_card ?? '')) ?? protList[0]
+      const gCard = gfList[selections.golden_finger ?? 0] ?? gfList.find((c) => c.id === String(p.selected_golden_finger_card ?? '')) ?? gfList[0]
+      const cCard = selections.conflict != null ? conflictList[selections.conflict] : undefined
+      const nCard = selections.nemesis != null ? nemesisList[selections.nemesis] : undefined
+      const rCard = selections.relationship != null ? relList[selections.relationship] : undefined
+      const rhCard = selections.rhythm != null ? rhythmList[selections.rhythm] : undefined
 
       const generatedTitle =
         wCard && pCard && gCard
-          ? `${wCard.title.slice(0, 4)}：从${pCard.title}开始，靠${gCard.title.split('·')[0].trim()}杀穿诸天`
+          ? `${wCard.title.slice(0, 4)}：从${pCard.title}开始，靠${gCard.title.split('·')[0].trim()}破局`
           : MOCK_DEFAULT_BLUEPRINT.title
+
+      const extraConstraints: BlueprintHardConstraint[] = []
+      if (nCard) {
+        extraConstraints.push({
+          id: 'hc_spark_nemesis_redline',
+          category: '角色红线',
+          title: `宿敌压迫红线：${nCard.title}`,
+          rule: `宿敌「${nCard.subtitle || nCard.title}」智商全程在线：${nCard.description}`,
+          strictness: 'hard',
+        })
+      }
+      if (rCard) {
+        extraConstraints.push({
+          id: 'hc_spark_rel_redline',
+          category: '角色红线',
+          title: `关系张力红线：${rCard.title}`,
+          rule: `关系主轴保持「${rCard.subtitle || rCard.title}」拉扯节奏：${rCard.description}`,
+          strictness: 'hard',
+        })
+      }
 
       const blueprint: BookBlueprint = {
         ...MOCK_DEFAULT_BLUEPRINT,
         title: generatedTitle,
         channel,
         genre,
-        tags: Array.from(new Set([...tags, ...(wCard?.tags ?? []), ...(gCard?.tags ?? [])])).slice(0, 6),
+        tags: Array.from(
+          new Set([
+            ...tags,
+            ...(wCard?.tags ?? []),
+            ...(gCard?.tags ?? []),
+            ...(cCard?.tags ?? []),
+          ])
+        ).slice(0, 6),
         world_setting: wCard ? `${wCard.title}：${wCard.description}` : MOCK_DEFAULT_BLUEPRINT.world_setting,
         protagonist: {
           ...MOCK_DEFAULT_BLUEPRINT.protagonist,
           identity: pCard ? `${pCard.title}（${pCard.subtitle ?? ''}）` : MOCK_DEFAULT_BLUEPRINT.protagonist.identity,
           golden_finger: gCard ? `${gCard.title}：${gCard.description}` : MOCK_DEFAULT_BLUEPRINT.protagonist.golden_finger,
         },
+        hard_constraints: [...MOCK_DEFAULT_BLUEPRINT.hard_constraints, ...extraConstraints],
+        custom_style_profile: rhCard
+          ? {
+              ...(MOCK_DEFAULT_BLUEPRINT.custom_style_profile as StyleFingerprintProfile),
+              pacing_curve: `${rhCard.title}：${rhCard.description}`,
+            }
+          : MOCK_DEFAULT_BLUEPRINT.custom_style_profile,
         golden_blurb:
           wCard && pCard && gCard
-            ? `在「${wCard.title}」的铁律下，${wCard.description}\n主角身为「${pCard.title}」，${pCard.description}\n绝境中他觉醒「${gCard.title}」——${gCard.description}\n从底层小卒到掀翻棋盘，这一世，他只靠手里的规则说话！`
+            ? `${cCard ? `【核心冲突 · ${cCard.title}】${cCard.description}\n` : ''}在「${wCard.title}」的铁律下，${wCard.description}\n主角身为「${pCard.title}」，${pCard.description}\n绝境中他觉醒「${gCard.title}」——${gCard.description}${nCard ? `\n宿敌「${nCard.title}」虎视眈眈：${nCard.description}` : ''}${rCard ? `\n关系张力「${rCard.title}」：${rCard.description}` : ''}`
             : MOCK_DEFAULT_BLUEPRINT.golden_blurb,
       }
 
       const extra: BlueprintGenerateExtra = {
-        world_cards: MOCK_SPARK_CARDS.world_cards,
-        protagonist_cards: MOCK_SPARK_CARDS.protagonist_cards,
-        golden_finger_cards: MOCK_SPARK_CARDS.golden_finger_cards,
+        world_cards: worldList,
+        protagonist_cards: protList,
+        golden_finger_cards: gfList,
+        conflict_cards: conflictList.length > 0 ? conflictList : undefined,
+        nemesis_cards: nemesisList.length > 0 ? nemesisList : undefined,
+        relationship_cards: relList.length > 0 ? relList : undefined,
+        rhythm_cards: rhythmList.length > 0 ? rhythmList : undefined,
         socratic_checks: MOCK_SOCRATIC_CHECKS,
       }
       upsertMockKit(kitId, blueprint, req.mode, extra)
@@ -2130,12 +3399,40 @@ export async function generateBlueprint(
 
     // market_radar direct blueprint
     const conceptTitle = String(p.title ?? '').trim()
+    const gfOverride = String(p.golden_finger ?? '').trim()
+    const hookOverride = String(p.opening_hook ?? '').trim()
+    const focusCombo = String(p.focus_combo ?? '').trim()
+    const extraPainConstraints = Array.isArray(p.extra_constraints)
+      ? (p.extra_constraints as string[])
+          .map((c) => String(c).trim())
+          .filter(Boolean)
+          .map((rule, idx) => ({
+            id: `hc_radar_custom_${idx + 1}`,
+            category: '禁忌铁律' as const,
+            title: `读者痛点定制约束 #${idx + 1}`,
+            rule,
+            strictness: 'hard' as const,
+          }))
+      : []
     const blueprint: BookBlueprint = {
       ...MOCK_DEFAULT_BLUEPRINT,
       title: conceptTitle || MOCK_DEFAULT_BLUEPRINT.title,
       genre: String(p.genre ?? MOCK_DEFAULT_BLUEPRINT.genre),
       logline: String(p.logline ?? MOCK_DEFAULT_BLUEPRINT.logline),
       tags: Array.isArray(p.tags) && p.tags.length > 0 ? (p.tags as string[]) : MOCK_DEFAULT_BLUEPRINT.tags,
+      protagonist: {
+        ...MOCK_DEFAULT_BLUEPRINT.protagonist,
+        golden_finger: gfOverride || MOCK_DEFAULT_BLUEPRINT.protagonist.golden_finger,
+      },
+      golden_blurb: [
+        focusCombo ? `【微创新组合：${focusCombo}】` : '',
+        String(p.logline ?? MOCK_DEFAULT_BLUEPRINT.logline),
+        gfOverride ? `核心底牌：${gfOverride}` : '',
+        hookOverride ? `开篇钩子：${hookOverride}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      hard_constraints: [...MOCK_DEFAULT_BLUEPRINT.hard_constraints, ...extraPainConstraints],
     }
     const extra: BlueprintGenerateExtra = {
       socratic_checks: MOCK_SOCRATIC_CHECKS,
@@ -2147,17 +3444,22 @@ export async function generateBlueprint(
   }
 
   const adaptedPayload: Record<string, unknown> = { ...req.payload }
-  if (req.mode === 'forge_remix' && Array.isArray(req.payload.references) && !req.payload.sources) {
-    const refs = req.payload.references as Array<Record<string, unknown>>
-    adaptedPayload.title = req.payload.working_title || req.payload.title
-    adaptedPayload.sources = refs.map((r) => ({
-      title: String(r.title ?? '参考样章'),
-      genre: String(req.payload.genre ?? '都市高武'),
-      summary: String(r.selling_point ?? ''),
-      element_focus: String(r.selling_point ?? ''),
-    }))
-    adaptedPayload.weights = refs.map((r) => Number(r.weight ?? 0))
-    if (req.payload.micro_innovation) {
+  if (req.mode === 'forge_remix') {
+    if (Array.isArray(req.payload.slots) && req.payload.slots.length > 0) {
+      adaptedPayload.title = req.payload.title || req.payload.working_title
+      adaptedPayload.slots = req.payload.slots
+    } else if (Array.isArray(req.payload.references) && !req.payload.sources) {
+      const refs = req.payload.references as Array<Record<string, unknown>>
+      adaptedPayload.title = req.payload.working_title || req.payload.title
+      adaptedPayload.sources = refs.map((r) => ({
+        title: String(r.title ?? '参考样章'),
+        genre: String(req.payload.genre ?? '都市高武'),
+        summary: String(r.selling_point ?? ''),
+        element_focus: String(r.selling_point ?? ''),
+      }))
+      adaptedPayload.weights = refs.map((r) => Number(r.weight ?? 0))
+    }
+    if (req.payload.micro_innovation && !Array.isArray(adaptedPayload.anti_collision_rules)) {
       adaptedPayload.anti_collision_rules = [String(req.payload.micro_innovation)]
     }
   } else if (req.mode === 'spark_card') {
@@ -2186,35 +3488,36 @@ export async function generateBlueprint(
   const rawGrids = asRecord(raw.spark_grids)
   const bpRaw = asRecord(raw.blueprint)
   const rawSocratic = Array.isArray(bpRaw.socratic_checks) ? bpRaw.socratic_checks : []
-  const mapCardList = (arr: unknown, kind: 'world' | 'prot' | 'gf'): SparkCardItem[] | undefined => {
-    if (!Array.isArray(arr)) return undefined
-    return arr.map((item, idx) => {
-      const c = asRecord(item)
-      return {
-        id: String(c.id ?? `${kind}_${idx + 1}`),
-        title: String(c.title ?? c.name ?? `卡片 #${idx + 1}`),
-        subtitle: c.tagline
-          ? String(c.tagline)
-          : c.name
-            ? String(c.name)
-            : c.cost_or_limit
-              ? `代价：${String(c.cost_or_limit)}`
-              : undefined,
-        description: String(c.detail ?? c.persona ?? c.mechanism ?? c.description ?? ''),
-        tags: asStringArray(c.tags),
-        hook_strength: 5 - (idx % 2),
-      }
-    })
-  }
   const rawExtra = asRecord(raw.extra)
+  const rawRecipeList = Array.isArray(rawNotes.recipe)
+    ? (rawNotes.recipe as Array<Record<string, unknown>>)
+    : Array.isArray(rawNotes.remix_recipe)
+      ? (rawNotes.remix_recipe as Array<Record<string, unknown>>)
+      : []
+
   const mergedExtra: BlueprintGenerateExtra = {
     ...(rawExtra as BlueprintGenerateExtra),
-    world_cards: (rawExtra.world_cards as SparkCardItem[] | undefined) ?? mapCardList(rawGrids.world_cards, 'world'),
+    world_cards:
+      (rawExtra.world_cards as SparkCardItem[] | undefined) ??
+      normalizeSparkCardList(rawGrids.world_cards, 'world'),
     protagonist_cards:
-      (rawExtra.protagonist_cards as SparkCardItem[] | undefined) ?? mapCardList(rawGrids.protagonist_cards, 'prot'),
+      (rawExtra.protagonist_cards as SparkCardItem[] | undefined) ??
+      normalizeSparkCardList(rawGrids.protagonist_cards, 'protagonist'),
     golden_finger_cards:
       (rawExtra.golden_finger_cards as SparkCardItem[] | undefined) ??
-      mapCardList(rawGrids.golden_finger_cards, 'gf'),
+      normalizeSparkCardList(rawGrids.golden_finger_cards, 'golden_finger'),
+    conflict_cards:
+      (rawExtra.conflict_cards as SparkCardItem[] | undefined) ??
+      normalizeSparkCardList(rawGrids.conflict_cards, 'conflict'),
+    nemesis_cards:
+      (rawExtra.nemesis_cards as SparkCardItem[] | undefined) ??
+      normalizeSparkCardList(rawGrids.nemesis_cards, 'nemesis'),
+    relationship_cards:
+      (rawExtra.relationship_cards as SparkCardItem[] | undefined) ??
+      normalizeSparkCardList(rawGrids.relationship_cards, 'relationship'),
+    rhythm_cards:
+      (rawExtra.rhythm_cards as SparkCardItem[] | undefined) ??
+      normalizeSparkCardList(rawGrids.rhythm_cards, 'rhythm'),
     socratic_checks:
       (rawExtra.socratic_checks as SocraticCheckItem[] | undefined) ??
       rawSocratic.map((item, idx) => {
@@ -2237,19 +3540,257 @@ export async function generateBlueprint(
         : blueprint.custom_style_profile),
     remix_summary:
       (rawExtra.remix_summary as string | undefined) ??
-      (Array.isArray(rawNotes.recipe)
-        ? (rawNotes.recipe as Array<Record<string, unknown>>)
-            .map((r) => `《${String(r.title ?? '')}》(${Number(r.weight ?? 0)}%)`)
+      (rawRecipeList.length > 0
+        ? rawRecipeList
+            .map((r) => {
+              const t = String(r.title ?? r.source_title ?? '')
+              const w = Number(r.weight ?? r.weight_percent ?? 0)
+              const f = r.element_focus ? `[${String(r.element_focus)}]` : ''
+              return `《${t}》${f}(${w}%)`
+            })
             .join(' + ')
         : undefined),
     anti_collision_checks:
       (rawExtra.anti_collision_checks as string[] | undefined) ??
-      asStringArray(rawNotes.anti_collision_rules),
+      asStringArray(rawNotes.anti_collision_rules ?? rawNotes.anti_collision_strategy),
+    collision_report:
+      (rawExtra.collision_report as CollisionReport | undefined) ??
+      (rawNotes.collision_report && typeof rawNotes.collision_report === 'object'
+        ? (rawNotes.collision_report as CollisionReport)
+        : undefined),
+    element_mapping:
+      (rawExtra.element_mapping as BlueprintGenerateExtra['element_mapping']) ??
+      (rawNotes.element_mapping && typeof rawNotes.element_mapping === 'object'
+        ? (rawNotes.element_mapping as BlueprintGenerateExtra['element_mapping'])
+        : undefined),
   }
   return {
     kit_id: String(raw.kit_id ?? req.kit_id ?? ''),
     blueprint,
     extra: mergedExtra,
+  }
+}
+
+function normalizeSparkCardList(arr: unknown, dim: SparkDimensionKey): SparkCardItem[] | undefined {
+  if (!Array.isArray(arr)) return undefined
+  const prefix = dim === 'protagonist' ? 'protag' : dim === 'golden_finger' ? 'gf' : dim === 'relationship' ? 'rel' : dim
+  return arr.map((item, idx) => {
+    const c = asRecord(item)
+    let subtitle: string | undefined
+    let description = ''
+    if (dim === 'world') {
+      subtitle = c.tagline ? String(c.tagline) : undefined
+      description = String(c.detail ?? c.description ?? '')
+    } else if (dim === 'protagonist') {
+      subtitle = c.name ? String(c.name) : undefined
+      description = String(c.persona ?? c.description ?? '')
+    } else if (dim === 'golden_finger') {
+      subtitle = c.cost_or_limit ? `代价：${String(c.cost_or_limit)}` : undefined
+      description = String(c.mechanism ?? c.description ?? '')
+    } else if (dim === 'conflict') {
+      subtitle = c.stakes ? String(c.stakes) : undefined
+      description = String(c.premise ?? c.description ?? '')
+    } else if (dim === 'nemesis') {
+      subtitle = c.name ? `${String(c.name)} · 宿敌` : undefined
+      description = String(c.threat ?? c.description ?? '')
+    } else if (dim === 'relationship') {
+      subtitle = c.arc ? String(c.arc) : undefined
+      description = String(c.dynamic ?? c.description ?? '')
+    } else {
+      subtitle = c.payoff_frequency ? String(c.payoff_frequency) : undefined
+      description = String(c.beat_pattern ?? c.description ?? '')
+    }
+    const rawTags = asStringArray(c.tags)
+    return {
+      id: String(c.id ?? `${prefix}_${idx + 1}`),
+      index: typeof c.index === 'number' ? c.index : idx,
+      title: String(c.title ?? c.name ?? `卡片 #${idx + 1}`),
+      subtitle,
+      description,
+      tags:
+        rawTags.length > 0
+          ? rawTags
+          : dim === 'golden_finger'
+            ? [
+                String(c.growth_path ?? '阶段进化')
+                  .split('→')[0]
+                  .trim() || '机制外挂',
+                '代价清晰',
+              ]
+            : [],
+      hook_strength: typeof c.hook_strength === 'number' ? c.hook_strength : 94 - (idx % 6),
+      locked: Boolean(c.locked),
+      raw: c,
+    }
+  })
+}
+
+export async function listRemixCandidates(params?: {
+  source?: RemixSourceType
+  q?: string
+  tag?: string
+  limit?: number
+}): Promise<RemixCandidate[]> {
+  if (IS_MOCK_MODE) {
+    await sleep(120)
+    const out: RemixCandidate[] = []
+    for (const kit of mockKits) {
+      if (kit.mode === 'single_deconstruct' && kit.blueprint) {
+        out.push({
+          candidate_id: kit.kit_id,
+          source_type: 'deconstruct',
+          kit_id: kit.kit_id,
+          title: kit.blueprint.title || kit.title,
+          genre: kit.blueprint.genre || '拆书样本',
+          tags: kit.blueprint.tags || kit.tags,
+          summary: kit.blueprint.logline || kit.blueprint.golden_blurb || '',
+          board_label: '单本爆款拆书档案',
+          has_style_fingerprint: Boolean(kit.extra?.style_fingerprint || kit.blueprint.custom_style_profile),
+          captured_at: kit.captured_at,
+        })
+      } else if (kit.has_blueprint && kit.blueprint) {
+        out.push({
+          candidate_id: kit.kit_id,
+          source_type: 'blueprint',
+          kit_id: kit.kit_id,
+          title: kit.blueprint.title || kit.title,
+          genre: kit.blueprint.genre || '立项蓝图',
+          tags: kit.blueprint.tags || kit.tags,
+          summary: kit.blueprint.logline || kit.blueprint.golden_blurb || '',
+          board_label: '已有立项蓝图',
+          has_style_fingerprint: Boolean(kit.extra?.style_fingerprint || kit.blueprint.custom_style_profile),
+          captured_at: kit.captured_at,
+        })
+      }
+      for (let i = 0; i < (kit.normalized_items ?? []).length; i += 1) {
+        const it = kit.normalized_items[i]
+        out.push({
+          candidate_id: `${kit.kit_id}#rank${it.rank ?? i + 1}`,
+          source_type: 'rank_item',
+          kit_id: kit.kit_id,
+          title: it.title,
+          genre: it.genre || (it.tags?.[0] ?? ''),
+          tags: it.tags ?? [],
+          summary: it.blurb || it.hook || '',
+          heat_label: it.heat_score ? String(it.heat_score) : null,
+          board_label: `${kit.source_platform} · ${kit.board_name}`,
+          has_style_fingerprint: false,
+          captured_at: kit.captured_at,
+        })
+      }
+    }
+    const q = (params?.q ?? '').trim().toLowerCase()
+    const tag = (params?.tag ?? '').trim().toLowerCase()
+    return out
+      .filter((c) => (!params?.source ? true : c.source_type === params.source))
+      .filter((c) => (!q ? true : `${c.title} ${c.genre} ${c.summary} ${c.tags.join(' ')}`.toLowerCase().includes(q)))
+      .filter((c) => (!tag ? true : c.tags.some((t) => t.toLowerCase().includes(tag)) || c.genre.toLowerCase().includes(tag)))
+      .slice(0, params?.limit ?? 50)
+  }
+
+  const sp = new URLSearchParams()
+  if (params?.source) sp.set('source', params.source)
+  if (params?.q?.trim()) sp.set('q', params.q.trim())
+  if (params?.tag?.trim()) sp.set('tag', params.tag.trim())
+  if (params?.limit) sp.set('limit', String(params.limit))
+  const qs = sp.toString() ? `?${sp.toString()}` : ''
+  const raw = await prewritingFetch<unknown>(`/api/v1/prewriting/remix-candidates${qs}`)
+  const rows = Array.isArray(raw) ? raw : []
+  return rows.map((item) => {
+    const r = asRecord(item)
+    return {
+      candidate_id: String(r.candidate_id ?? ''),
+      source_type: (r.source_type === 'deconstruct' || r.source_type === 'rank_item' ? r.source_type : 'blueprint') as RemixSourceType,
+      kit_id: r.kit_id ? String(r.kit_id) : null,
+      title: decodeFanqiePuaText(String(r.title ?? '')),
+      genre: decodeFanqiePuaText(String(r.genre ?? '')),
+      tags: asStringArray(r.tags).map((t) => decodeFanqiePuaText(t)),
+      summary: decodeFanqiePuaText(String(r.summary ?? '')),
+      heat_label: r.heat_label ? decodeFanqiePuaText(String(r.heat_label)) : null,
+      board_label: r.board_label ? decodeFanqiePuaText(String(r.board_label)) : null,
+      has_style_fingerprint: Boolean(r.has_style_fingerprint),
+      captured_at: String(r.captured_at ?? '').slice(0, 16).replace('T', ' '),
+    }
+  })
+}
+
+export async function drawSparkCards(req: SparkCardDrawRequest): Promise<SparkCardDrawResponse> {
+  if (IS_MOCK_MODE) {
+    await sleep(260)
+    const built = buildDynamicSparkCards({
+      channel: req.channel,
+      genre: req.genre,
+      tags: req.tags,
+      seed: req.seed,
+      dimensions: req.dimensions,
+      locked: req.locked,
+    })
+    return {
+      channel: req.channel,
+      genre: req.genre,
+      tags: req.tags,
+      dimensions: built.dimensions,
+      grids: built.grids,
+    }
+  }
+
+  const serializedLocked: Record<string, Array<Record<string, unknown>>> = {}
+  if (req.locked) {
+    for (const [dim, cards] of Object.entries(req.locked)) {
+      if (!Array.isArray(cards) || cards.length === 0) continue
+      serializedLocked[dim] = cards.map((c) => ({
+        ...(c.raw ?? {
+          id: c.id,
+          title: c.title,
+          tagline: c.subtitle,
+          detail: c.description,
+          mechanism: c.description,
+          persona: c.description,
+          premise: c.description,
+          threat: c.description,
+          dynamic: c.description,
+          beat_pattern: c.description,
+          tags: c.tags,
+        }),
+        index: c.index,
+        locked: true,
+      }))
+    }
+  }
+
+  const raw = await prewritingFetch<Record<string, unknown>>('/api/v1/prewriting/spark-cards/draw', {
+    method: 'POST',
+    body: JSON.stringify({
+      channel: req.channel,
+      genre: req.genre,
+      tags: req.tags,
+      seed: req.seed,
+      dimensions: req.dimensions,
+      locked: serializedLocked,
+    }),
+  })
+  const extraGrids = asRecord(raw.extra_grids)
+  const dims = Array.isArray(raw.dimensions)
+    ? (raw.dimensions as SparkDimensionKey[])
+    : defaultSparkDimensionsForChannel(req.channel)
+  const grids: Partial<Record<SparkDimensionKey, SparkCardItem[]>> = {
+    world: normalizeSparkCardList(raw.world_cards, 'world'),
+    protagonist: normalizeSparkCardList(raw.protagonist_cards, 'protagonist'),
+    golden_finger: normalizeSparkCardList(raw.golden_finger_cards, 'golden_finger'),
+  }
+  for (const dim of ['conflict', 'nemesis', 'relationship', 'rhythm'] as const) {
+    const gk = `${dim}_cards`
+    const list = normalizeSparkCardList(extraGrids[gk] ?? raw[gk], dim)
+    if (list && list.length > 0) {
+      grids[dim] = list
+    }
+  }
+  return {
+    channel: String(raw.channel ?? req.channel),
+    genre: String(raw.genre ?? req.genre),
+    tags: asStringArray(raw.tags),
+    dimensions: dims,
+    grids,
   }
 }
 

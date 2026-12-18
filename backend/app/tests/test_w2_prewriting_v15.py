@@ -618,3 +618,409 @@ async def test_mcp_prewriting_tools_direct_and_registration():
 
     register_prewriting_tools(_FakeMCPServer())
     assert registered == ["generate_blueprint", "instantiate_book"]
+
+
+@pytest.mark.asyncio
+async def test_market_radar_diversified_mechanisms_and_regenerate(client, headers):
+    # 1) Ingest non-trait ranking data -> verify zero "词条"/"审计" tropes & 3 distinct mechanism dimensions
+    ingest_res = await client.post(
+        "/api/v1/prewriting/ingest",
+        headers=headers,
+        json={
+            "source_platform": "fanqie_male",
+            "board_name": "科幻末世飙升榜",
+            "items": [
+                {
+                    "rank": 1,
+                    "title": "星穹堡垒：我在冰封纪元种田造舰",
+                    "tags": ["科幻末世", "基建囤货", "系统"],
+                    "heat_metric": {"label": "在读", "value": 210000},
+                    "word_count": 380000,
+                    "summary": "极寒降临，主角依靠折叠避难所把废土车队改造成移动要塞。",
+                },
+                {
+                    "rank": 2,
+                    "title": "深空回响：我能提前十分钟看见轨道轰炸",
+                    "tags": ["科幻末世", "信息差", "求生"],
+                    "heat_metric": {"label": "在读", "value": 165000},
+                    "word_count": 290000,
+                    "summary": "每次危机来临前十分钟，脑海都会收到来自轨道卫星的未来预警。",
+                },
+            ],
+        },
+    )
+    assert ingest_res.status_code == 201, ingest_res.text
+    ingest_body = ingest_res.json()
+    kit_id = ingest_body["kit_id"]
+    initial_insights = ingest_body["market_insights"]
+    serialized_initial = json.dumps(initial_insights, ensure_ascii=False)
+    assert "词条" not in serialized_initial
+    assert "审计" not in serialized_initial
+
+    initial_sparks = initial_insights["candidate_sparks"]
+    assert len(initial_sparks) == 3
+    initial_dims = {s["mechanism_dimension"] for s in initial_sparks}
+    assert len(initial_dims) == 3
+    initial_titles = [s["title"] for s in initial_sparks]
+
+    # 2) Regenerate candidate sparks with focus_combo, exclude_titles, and avoid_tropes
+    regen_res = await client.post(
+        f"/api/v1/prewriting/kits/{kit_id}/ideas/regenerate",
+        headers=headers,
+        json={
+            "focus_combo": "科幻末世 + 系统",
+            "exclude_titles": initial_titles,
+            "avoid_tropes": ["词条", "审计", "直播"],
+        },
+    )
+    assert regen_res.status_code == 200, regen_res.text
+    regen_body = regen_res.json()
+    assert regen_body["kit_id"] == kit_id
+    assert regen_body["focus_combo"] == "科幻末世 + 系统"
+    assert regen_body["version"] == 2
+
+    # Panels 1-3 MUST remain completely preserved
+    new_insights = regen_body["market_insights"]
+    assert new_insights["track_and_tags"] == initial_insights["track_and_tags"]
+    assert new_insights["title_synopsis_formulas"] == initial_insights["title_synopsis_formulas"]
+    assert new_insights["reader_pain_points"] == initial_insights["reader_pain_points"]
+
+    # New 3 sparks cover 3 distinct mechanism dimensions, exclude old titles, honor focus_combo & avoid_tropes
+    new_sparks = regen_body["candidate_sparks"]
+    assert len(new_sparks) == 3
+    assert len({s["mechanism_dimension"] for s in new_sparks}) == 3
+    new_titles = [s["title"] for s in new_sparks]
+    assert set(new_titles).isdisjoint(set(initial_titles))
+    for sp in new_sparks:
+        combined = json.dumps(sp, ensure_ascii=False)
+        assert "词条" not in combined
+        assert "审计" not in combined
+        assert "直播" not in combined
+        assert "科幻末世" in combined
+        assert "系统" in combined
+
+    # 3) Verify persisted in planning_kits and second regeneration produces yet another batch
+    kit_res = await client.get(f"/api/v1/prewriting/kits/{kit_id}", headers=headers)
+    assert kit_res.status_code == 200
+    assert kit_res.json()["market_insights"]["candidate_sparks"] == new_sparks
+
+    regen_res_2 = await client.post(
+        f"/api/v1/prewriting/kits/{kit_id}/ideas/regenerate",
+        headers=headers,
+        json={
+            "focus_combo": "科幻末世 + 系统",
+            "exclude_titles": [*initial_titles, *new_titles],
+        },
+    )
+    assert regen_res_2.status_code == 200
+    third_titles = [s["title"] for s in regen_res_2.json()["candidate_sparks"]]
+    assert set(third_titles).isdisjoint(set(new_titles))
+
+
+@pytest.mark.asyncio
+async def test_planning_kit_delete_guards_and_batch_cleanup(client, headers):
+    store = get_store()
+
+    # 1) Create and delete a draft planning kit directly
+    draft_res = await client.post(
+        "/api/v1/prewriting/ingest",
+        headers=headers,
+        json={
+            "source_platform": "fanqie_male",
+            "board_name": "测试草稿榜",
+            "items": [{"rank": 1, "title": "测试样本", "tags": ["都市", "系统"], "summary": "test"}],
+        },
+    )
+    assert draft_res.status_code == 201, draft_res.text
+    draft_kit_id = draft_res.json()["kit_id"]
+
+    del_draft = await client.delete(f"/api/v1/prewriting/kits/{draft_kit_id}", headers=headers)
+    assert del_draft.status_code == 200, del_draft.text
+    del_draft_body = del_draft.json()
+    assert del_draft_body["kit_id"] == draft_kit_id
+    assert del_draft_body["deleted"] is True
+    assert del_draft_body["forced"] is False
+    assert del_draft_body["unlinked_book_id"] is None
+
+    get_deleted = await client.get(f"/api/v1/prewriting/kits/{draft_kit_id}", headers=headers)
+    assert get_deleted.status_code == 404
+
+    # 2) Create an instantiated kit linked to a real book
+    gen_res = await client.post(
+        "/api/v1/prewriting/blueprints/generate",
+        headers=headers,
+        json={
+            "mode": "spark_card",
+            "payload": {"channel": "男频", "genre": "都市脑洞", "tags": ["系统", "经营"]},
+        },
+    )
+    assert gen_res.status_code == 201, gen_res.text
+    inst_kit_id = gen_res.json()["kit_id"]
+
+    inst_res = await client.post(
+        f"/api/v1/prewriting/blueprints/{inst_kit_id}/instantiate",
+        headers=headers,
+        json={"branch_mode": "A_gold_first", "title_override": "安全删除验证新书", "author": "测试作者"},
+    )
+    assert inst_res.status_code == 201, inst_res.text
+    book_id = inst_res.json()["book_id"]
+
+    # Cross-workspace deletion must fail with 404 and leave kit intact
+    other_headers = {
+        "X-Workspace-ID": "00000000-0000-0000-0000-000000000999",
+        "X-User-ID": USER_ID,
+    }
+    cross_del = await client.delete(
+        f"/api/v1/prewriting/kits/{inst_kit_id}?force=true",
+        headers=other_headers,
+    )
+    assert cross_del.status_code == 404
+    still_there = await client.get(f"/api/v1/prewriting/kits/{inst_kit_id}", headers=headers)
+    assert still_there.status_code == 200
+
+    cross_batch = await client.post(
+        "/api/v1/prewriting/kits/batch-delete",
+        headers=other_headers,
+        json={"kit_ids": [inst_kit_id], "force": True},
+    )
+    assert cross_batch.status_code == 200
+    assert cross_batch.json()["deleted_count"] == 0
+    assert inst_kit_id in cross_batch.json()["not_found_ids"]
+
+    # Default DELETE on instantiated kit must return 409 Conflict
+    blocked_del = await client.delete(f"/api/v1/prewriting/kits/{inst_kit_id}", headers=headers)
+    assert blocked_del.status_code == 409
+    assert "该档案已关联作品" in blocked_del.text
+
+    # Force DELETE unlinks book_id and deletes planning kit while keeping books row intact
+    force_del = await client.delete(
+        f"/api/v1/prewriting/kits/{inst_kit_id}?force=true",
+        headers=headers,
+    )
+    assert force_del.status_code == 200, force_del.text
+    force_body = force_del.json()
+    assert force_body["kit_id"] == inst_kit_id
+    assert force_body["deleted"] is True
+    assert force_body["forced"] is True
+    assert force_body["unlinked_book_id"] == book_id
+
+    kit_after = await client.get(f"/api/v1/prewriting/kits/{inst_kit_id}", headers=headers)
+    assert kit_after.status_code == 404
+
+    book_after = await store.fetch_one(
+        "SELECT id, title FROM books WHERE id = :id AND workspace_id = :ws",
+        {"id": book_id, "ws": WORKSPACE_ID},
+    )
+    assert book_after is not None
+    assert book_after["title"] == "安全删除验证新书"
+
+    # 3) Batch delete cleans draft kits while skipping instantiated kits when force=false
+    d1 = (
+        await client.post(
+            "/api/v1/prewriting/ingest",
+            headers=headers,
+            json={
+                "source_platform": "qidian",
+                "board_name": "重复测试1",
+                "items": [{"rank": 1, "title": "书A", "tags": ["玄幻"], "summary": "a"}],
+            },
+        )
+    ).json()["kit_id"]
+    d2 = (
+        await client.post(
+            "/api/v1/prewriting/ingest",
+            headers=headers,
+            json={
+                "source_platform": "qidian",
+                "board_name": "重复测试2",
+                "items": [{"rank": 1, "title": "书B", "tags": ["仙侠"], "summary": "b"}],
+            },
+        )
+    ).json()["kit_id"]
+    protected_kit_id = (
+        await client.post(
+            "/api/v1/prewriting/blueprints/generate",
+            headers=headers,
+            json={
+                "mode": "spark_card",
+                "payload": {"channel": "男频", "genre": "仙侠", "tags": ["炼器"]},
+            },
+        )
+    ).json()["kit_id"]
+    await client.post(
+        f"/api/v1/prewriting/blueprints/{protected_kit_id}/instantiate",
+        headers=headers,
+        json={"branch_mode": "B_outline_first", "title_override": "批量跳过测试书", "author": "甲"},
+    )
+
+    batch_res = await client.post(
+        "/api/v1/prewriting/kits/batch-delete",
+        headers=headers,
+        json={"kit_ids": [d1, d2, protected_kit_id], "force": False},
+    )
+    assert batch_res.status_code == 200, batch_res.text
+    batch_body = batch_res.json()
+    assert batch_body["deleted_count"] == 2
+    assert set(batch_body["deleted_ids"]) == {d1, d2}
+    assert batch_body["skipped_instantiated_ids"] == [protected_kit_id]
+    assert (await client.get(f"/api/v1/prewriting/kits/{protected_kit_id}", headers=headers)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_spark_card_dynamic_redraw_and_llm_fallback(client, headers, monkeypatch):
+    from types import SimpleNamespace
+    from app.plugins.skills.spark_card import maybe_draw_spark_grids_with_llm
+
+    # 1) Endpoint /spark-cards/draw dynamically adapts to channel/genre/tags & avoids fixed "词条"/"审计面板" tropes
+    req_common = {
+        "channel": "女频",
+        "genre": "古风权谋",
+        "tags": ["重生布局", "信息差", "词条剥离"],
+    }
+    res_seed1 = await client.post(
+        "/api/v1/prewriting/spark-cards/draw",
+        headers=headers,
+        json={**req_common, "seed": 1},
+    )
+    res_seed2 = await client.post(
+        "/api/v1/prewriting/spark-cards/draw",
+        headers=headers,
+        json={**req_common, "seed": 2},
+    )
+    assert res_seed1.status_code == 200, res_seed1.text
+    assert res_seed2.status_code == 200, res_seed2.text
+    grids1 = res_seed1.json()
+    grids2 = res_seed2.json()
+
+    for grids in (grids1, grids2):
+        assert len(grids["world_cards"]) == 9
+        assert len(grids["protagonist_cards"]) == 9
+        assert len(grids["golden_finger_cards"]) == 9
+        body_no_req_tags = json.dumps(
+            {
+                "w": grids["world_cards"],
+                "p": grids["protagonist_cards"],
+                "g": grids["golden_finger_cards"],
+            },
+            ensure_ascii=False,
+        )
+        assert "词条" not in body_no_req_tags
+        assert "审计面板" not in body_no_req_tags
+        assert "古风权谋" in body_no_req_tags
+        assert "重生布局" in body_no_req_tags
+
+    w_titles_1 = [c["title"] for c in grids1["world_cards"]]
+    w_titles_2 = [c["title"] for c in grids2["world_cards"]]
+    gf_titles_1 = [c["title"] for c in grids1["golden_finger_cards"]]
+    gf_titles_2 = [c["title"] for c in grids2["golden_finger_cards"]]
+    assert (w_titles_1 != w_titles_2) or (gf_titles_1 != gf_titles_2)
+
+    # 2) blueprints/generate with seed=1 -> redraw seed=2 -> finalize preserves drawn grid
+    bp_draw = await client.post(
+        "/api/v1/prewriting/blueprints/generate",
+        headers=headers,
+        json={"mode": "spark_card", "payload": {**req_common, "seed": 2, "finalize": False}},
+    )
+    assert bp_draw.status_code == 201, bp_draw.text
+    bp_body = bp_draw.json()
+    kit_id = bp_body["kit_id"]
+    assert [c["title"] for c in bp_body["spark_grids"]["world_cards"]] == w_titles_2
+
+    bp_final = await client.post(
+        "/api/v1/prewriting/blueprints/generate",
+        headers=headers,
+        json={
+            "mode": "spark_card",
+            "kit_id": kit_id,
+            "payload": {
+                **req_common,
+                "seed": 3,  # even with a different seed param, finalize preserves the drawn grid on the kit
+                "world_index": 2,
+                "protagonist_index": 1,
+                "golden_finger_index": 3,
+                "finalize": True,
+            },
+        },
+    )
+    assert bp_final.status_code == 201, bp_final.text
+    assert [c["title"] for c in bp_final.json()["spark_grids"]["world_cards"]] == w_titles_2
+    assert w_titles_2[2][:4] in bp_final.json()["blueprint"]["title"]
+
+    # 3) Live mode (llm_mock_mode=False + API key) parses LLM 3x9 JSON and avoids forbidden tropes
+    monkeypatch.setattr(
+        "app.plugins.skills.spark_card.get_settings",
+        lambda: SimpleNamespace(llm_mock_mode=False, default_llm_api_key="sk-test-live"),
+    )
+
+    llm_payload = {
+        "world_cards": [
+            {
+                "title": f"LLM定制古风世界{i}",
+                "tagline": "锦衣夜行九重阙",
+                "detail": f"围绕古风权谋的第{i}幕格局",
+                "tags": ["古风权谋", "重生布局"],
+            }
+            for i in range(1, 10)
+        ],
+        "protagonist_cards": [
+            {
+                "name": f"沈第{i}",
+                "title": f"LLM女强幕僚{i}",
+                "persona": "冷静布局",
+                "motivation": "重整宗族",
+                "initial_crisis": "大婚前夜被栽赃",
+                "tags": ["重生布局", "信息差"],
+            }
+            for i in range(1, 10)
+        ],
+        "golden_finger_cards": [
+            {
+                "title": f"LLM机制外挂{i}" if i != 9 else "禁忌词条面板",
+                "mechanism": "提前半柱香看见对方底牌",
+                "cost_or_limit": "每次推演折损三日精力",
+                "growth_path": "局部先知 → 全局反制",
+                "tags": ["信息差", "代价清晰"],
+            }
+            for i in range(1, 10)
+        ],
+    }
+
+    async def _fake_llm_complete(messages, **kwargs):
+        _ = (messages, kwargs)
+        return json.dumps(llm_payload, ensure_ascii=False)
+
+    monkeypatch.setattr("app.modules.llm_gateway.gateway.gateway.complete", _fake_llm_complete)
+    llm_grids = await maybe_draw_spark_grids_with_llm(
+        channel="女频",
+        genre="古风权谋",
+        tags=["重生布局", "信息差"],
+        seed=5,
+        llm_mock_mode=False,
+    )
+    assert len(llm_grids["world_cards"]) == 9
+    assert llm_grids["world_cards"][0]["title"] == "LLM定制古风世界1"
+    assert llm_grids["protagonist_cards"][0]["name"] == "沈第1"
+    assert len(llm_grids["golden_finger_cards"]) == 9
+    # Item 9 contained "词条", so it must have been filtered out and smoothly backfilled from local pool
+    assert "词条" not in json.dumps(llm_grids, ensure_ascii=False)
+
+    # 4) LLM error triggers smooth fallback to local multi-dimensional pool without raising
+    async def _failing_llm_complete(messages, **kwargs):
+        _ = (messages, kwargs)
+        raise RuntimeError("simulated LLM timeout")
+
+    monkeypatch.setattr("app.modules.llm_gateway.gateway.gateway.complete", _failing_llm_complete)
+    fallback_grids = await maybe_draw_spark_grids_with_llm(
+        channel="女频",
+        genre="古风权谋",
+        tags=["重生布局", "信息差"],
+        seed=5,
+        llm_mock_mode=False,
+    )
+    assert len(fallback_grids["world_cards"]) == 9
+    assert len(fallback_grids["protagonist_cards"]) == 9
+    assert len(fallback_grids["golden_finger_cards"]) == 9
+    assert "词条" not in json.dumps(fallback_grids, ensure_ascii=False)
+
+
+

@@ -3,22 +3,29 @@
 from datetime import datetime, timezone
 import json
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
 from app.core.config import get_settings
 from app.core.errors import ApiError, ConflictError, ForbiddenError, NotFoundError
 from app.modules.prewriting.schemas import (
+    BatchDeletePlanningKitsRequest,
+    BatchDeletePlanningKitsResponse,
     BlueprintGenerateRequest,
     BlueprintGenerateResponse,
     BoardItem,
     BookBlueprint,
+    DeletePlanningKitResponse,
     InstantiateBookRequest,
     InstantiateBookResponse,
+    MarketInsights,
     PlanningKitSummary,
     PrewritingIngestRequest,
     PrewritingIngestResponse,
+    RegenerateIdeasRequest,
+    RegenerateIdeasResponse,
+    RemixCandidate,
     SparkCardDrawRequest,
     SparkCardDrawResponse,
 )
@@ -29,9 +36,11 @@ from app.plugins.registry import get_plugin, seed_builtin_plugins
 from app.plugins.sandbox import execute_sandboxed
 from app.plugins.skills import (
     analyze_market_radar,
-    draw_spark_grids,
+    maybe_draw_spark_grids_with_llm,
+    maybe_generate_sparks_with_llm,
     parse_csv_or_text_items,
     parse_vision_screenshot_items,
+    resolve_spark_dimensions,
     run_forge_remix_blueprint,
     run_market_radar_blueprint,
     run_single_deconstruct_blueprint,
@@ -177,6 +186,28 @@ async def ingest_market_board(
         ),
     )
 
+    if not mock_mode:
+        track = insights.track_and_tags
+        rising = [str(t.get("tag") or "") for t in (track.get("rising_tags") or []) if isinstance(t, dict)]
+        primary_track = str(track.get("primary_track") or (rising[0] if rising else "都市高武"))
+        secondary_tag = rising[1] if len(rising) > 1 else "反套路"
+        tertiary_tag = rising[2] if len(rising) > 2 else "高智商博弈"
+        live_sparks = await execute_sandboxed(
+            BUILTIN_MANIFEST_BY_ID["market_radar"],
+            workspace_id=workspace_id,
+            user_id=user_id,
+            llm_mock_mode=mock_mode,
+            runner=lambda ctx: maybe_generate_sparks_with_llm(
+                primary_track,
+                secondary_tag,
+                tertiary_tag,
+                ranked_tags=rising,
+                top_titles=list((insights.title_synopsis_formulas or {}).get("top_examples") or []),
+                llm_mock_mode=ctx.llm_mock_mode,
+            ),
+        )
+        insights = insights.model_copy(update={"candidate_sparks": live_sparks})
+
     stored_insights = {
         **insights.model_dump(),
         "ingest_meta": {
@@ -257,13 +288,414 @@ async def get_planning_kit(
     return _row_to_kit_summary(row)
 
 
-def draw_spark_cards(req: SparkCardDrawRequest) -> SparkCardDrawResponse:
-    grids = draw_spark_grids(
+def _is_kit_instantiated(row: dict[str, Any]) -> tuple[bool, str | None]:
+    book_id_val = str(row["book_id"]) if row.get("book_id") else None
+    is_instantiated = bool(book_id_val) or str(row.get("status") or "") == "instantiated"
+    return is_instantiated, book_id_val
+
+
+async def _unlink_and_delete_kit_row(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    row: dict[str, Any],
+    is_instantiated: bool,
+) -> None:
+    """Safely detach any linked book_id before removing a planning_kits row (never touches books)."""
+    kit_id = str(row["id"])
+    if is_instantiated:
+        await store.execute(
+            "UPDATE planning_kits SET book_id = NULL, status = 'archived', version = version + 1 "
+            "WHERE id = :id AND workspace_id = :ws",
+            {"id": kit_id, "ws": workspace_id},
+        )
+    await store.execute(
+        "DELETE FROM planning_kits WHERE id = :id AND workspace_id = :ws",
+        {"id": kit_id, "ws": workspace_id},
+    )
+
+
+async def delete_planning_kit(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    kit_id: str,
+    force: bool = False,
+) -> DeletePlanningKitResponse:
+    """Delete a planning kit in the current workspace, protecting instantiated books."""
+    row = await store.fetch_one(
+        "SELECT * FROM planning_kits WHERE id = :id AND workspace_id = :ws",
+        {"id": kit_id, "ws": workspace_id},
+    )
+    if row is None:
+        raise NotFoundError("planning kit not found")
+
+    is_instantiated, book_id_val = _is_kit_instantiated(row)
+    if is_instantiated and not force:
+        raise ConflictError(
+            "该档案已关联作品，如需移除请传入 ?force=true 仅解除关联并归档/删除策划档案"
+        )
+
+    await _unlink_and_delete_kit_row(
+        store,
+        workspace_id=workspace_id,
+        row=row,
+        is_instantiated=is_instantiated,
+    )
+    return DeletePlanningKitResponse(
+        kit_id=str(row["id"]),
+        deleted=True,
+        unlinked_book_id=book_id_val,
+        forced=bool(force and is_instantiated),
+    )
+
+
+async def batch_delete_planning_kits(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    req: BatchDeletePlanningKitsRequest,
+) -> BatchDeletePlanningKitsResponse:
+    """Batch delete planning kits in the current workspace without touching books."""
+    deleted_ids: list[str] = []
+    skipped_instantiated_ids: list[str] = []
+    not_found_ids: list[str] = []
+
+    seen: set[str] = set()
+    for raw_id in req.kit_ids:
+        kid = (raw_id or "").strip()
+        if not kid or kid in seen:
+            continue
+        seen.add(kid)
+        try:
+            UUID(kid)
+        except ValueError:
+            not_found_ids.append(kid)
+            continue
+
+        row = await store.fetch_one(
+            "SELECT * FROM planning_kits WHERE id = :id AND workspace_id = :ws",
+            {"id": kid, "ws": workspace_id},
+        )
+        if row is None:
+            not_found_ids.append(kid)
+            continue
+
+        is_instantiated, _ = _is_kit_instantiated(row)
+        if is_instantiated and not req.force:
+            skipped_instantiated_ids.append(str(row["id"]))
+            continue
+
+        await _unlink_and_delete_kit_row(
+            store,
+            workspace_id=workspace_id,
+            row=row,
+            is_instantiated=is_instantiated,
+        )
+        deleted_ids.append(str(row["id"]))
+
+    return BatchDeletePlanningKitsResponse(
+        deleted_ids=deleted_ids,
+        skipped_instantiated_ids=skipped_instantiated_ids,
+        not_found_ids=not_found_ids,
+        deleted_count=len(deleted_ids),
+    )
+
+
+async def regenerate_kit_ideas(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    user_id: str,
+    kit_id: str,
+    req: RegenerateIdeasRequest,
+) -> RegenerateIdeasResponse:
+    """Regenerate only the 3 candidate sparks for a kit while keeping panels 1-3 intact."""
+    await _ensure_plugin_enabled(store, workspace_id, user_id, "market_radar")
+    row = await store.fetch_one(
+        "SELECT * FROM planning_kits WHERE id = :id AND workspace_id = :ws",
+        {"id": kit_id, "ws": workspace_id},
+    )
+    if row is None:
+        raise NotFoundError("planning kit not found")
+
+    existing_insights = _decode_json(row.get("market_insights"))
+    if not existing_insights or not (
+        existing_insights.get("track_and_tags")
+        and existing_insights.get("title_synopsis_formulas")
+        and existing_insights.get("reader_pain_points")
+    ):
+        bp = _decode_json(row.get("blueprint_data"))
+        fallback_items = [
+            BoardItem(
+                rank=1,
+                title=str(bp.get("title") or "赛道参照样本"),
+                tags=list(bp.get("tags") or ["都市高武", "信息差", "快节奏"]),
+                heat_metric={"label": "在读", "value": 100000},
+                word_count=300000,
+                summary=str(bp.get("synopsis") or "高留存长篇连载样本"),
+            )
+        ]
+        baseline = analyze_market_radar(
+            fallback_items,
+            source_platform="workspace_pool",
+            board_name="赛道灵感库",
+            llm_mock_mode=True,
+        ).model_dump()
+        existing_insights = {**baseline, **existing_insights}
+
+    track_info = dict(existing_insights.get("track_and_tags") or {})
+    rising_raw = track_info.get("rising_tags") or []
+    ranked_tags = [
+        str(t.get("tag") or "").strip()
+        for t in rising_raw
+        if isinstance(t, dict) and str(t.get("tag") or "").strip()
+    ]
+    primary_track = str(track_info.get("primary_track") or (ranked_tags[0] if ranked_tags else "都市高武"))
+    secondary_tag = ranked_tags[1] if len(ranked_tags) > 1 else "反套路"
+    tertiary_tag = ranked_tags[2] if len(ranked_tags) > 2 else "高智商博弈"
+    top_titles = list((existing_insights.get("title_synopsis_formulas") or {}).get("top_examples") or [])
+
+    previous_titles = [
+        str(sp.get("title") or "").strip()
+        for sp in (existing_insights.get("candidate_sparks") or [])
+        if isinstance(sp, dict) and str(sp.get("title") or "").strip()
+    ]
+    merged_excludes = list(dict.fromkeys([*previous_titles, *[t.strip() for t in req.exclude_titles if t.strip()]]))
+    regen_count = int(existing_insights.get("regen_count") or 0) + 1
+    mock_mode = get_settings().llm_mock_mode
+
+    new_sparks = await execute_sandboxed(
+        BUILTIN_MANIFEST_BY_ID["market_radar"],
+        workspace_id=workspace_id,
+        user_id=user_id,
+        llm_mock_mode=mock_mode,
+        runner=lambda ctx: maybe_generate_sparks_with_llm(
+            primary_track,
+            secondary_tag,
+            tertiary_tag,
+            ranked_tags=ranked_tags,
+            top_titles=top_titles,
+            focus_combo=req.focus_combo,
+            exclude_titles=merged_excludes,
+            avoid_tropes=req.avoid_tropes,
+            batch_seed=regen_count,
+            llm_mock_mode=ctx.llm_mock_mode,
+        ),
+    )
+
+    updated_insights = {
+        **existing_insights,
+        "candidate_sparks": new_sparks,
+        "regen_count": regen_count,
+        "last_focus_combo": req.focus_combo,
+    }
+    expected_version = int(row["version"])
+    saved = await store.fetch_one(
+        "UPDATE planning_kits SET "
+        "market_insights = CAST(:insights AS jsonb), "
+        "version = version + 1 "
+        "WHERE id = :id AND workspace_id = :ws AND version = :expected "
+        "RETURNING *",
+        {
+            "insights": json.dumps(updated_insights, ensure_ascii=False),
+            "id": kit_id,
+            "ws": workspace_id,
+            "expected": expected_version,
+        },
+    )
+    if saved is None:
+        raise ConflictError("planning kit version conflict while regenerating ideas")
+
+    validated_insights = MarketInsights.model_validate(
+        {
+            "track_and_tags": updated_insights["track_and_tags"],
+            "title_synopsis_formulas": updated_insights["title_synopsis_formulas"],
+            "reader_pain_points": updated_insights["reader_pain_points"],
+            "candidate_sparks": updated_insights["candidate_sparks"],
+        }
+    )
+    return RegenerateIdeasResponse(
+        kit_id=str(saved["id"]),
+        focus_combo=req.focus_combo,
+        candidate_sparks=new_sparks,
+        market_insights=validated_insights,
+        version=int(saved["version"]),
+    )
+
+
+def _format_heat_label(raw_metric: Any) -> str | None:
+    if not raw_metric:
+        return None
+    if isinstance(raw_metric, dict):
+        val = raw_metric.get("value")
+        label = str(raw_metric.get("label") or "").strip()
+        if isinstance(val, (int, float)) and val > 0:
+            if val >= 10000:
+                val_str = f"{val / 10000:.1f}".rstrip("0").rstrip(".") + "万"
+            else:
+                val_str = str(int(val))
+            return f"{val_str}{label}"
+        if val:
+            return f"{val}{label}"
+    text = str(raw_metric).strip()
+    return text or None
+
+
+async def list_remix_candidates(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    source: str | None = None,
+    q: str | None = None,
+    tag: str | None = None,
+    limit: int = 50,
+) -> list[RemixCandidate]:
+    """Aggregate benchmark candidates from deconstruct kits, radar rank items, and existing blueprints."""
+    rows = await store.fetch_all(
+        "SELECT * FROM planning_kits WHERE workspace_id = :ws "
+        "ORDER BY updated_at DESC, created_at DESC",
+        {"ws": workspace_id},
+    )
+    allowed_sources = {"deconstruct", "rank_item", "blueprint"}
+    source_filter = source.strip().lower() if source and source.strip().lower() in allowed_sources else None
+    q_norm = (q or "").strip().lower()
+    tag_norm = (tag or "").strip().lower()
+
+    candidates: list[RemixCandidate] = []
+    for row in rows:
+        kit_id = str(row["id"])
+        source_mode = str(row.get("source_mode") or "")
+        bp = _decode_json(row.get("blueprint_data"))
+        notes = _decode_json(row.get("deconstruction_notes"))
+        style = _decode_json(row.get("extracted_style"))
+        insights = _decode_json(row.get("market_insights"))
+        captured_at = _iso(row.get("updated_at") or row.get("created_at"))
+        has_style = bool(style) or bool(bp.get("style_profile"))
+
+        # 1. Deconstruct archive candidate
+        if source_mode == "single_deconstruct" and (bp.get("title") or notes.get("benchmark_title")):
+            if source_filter in (None, "deconstruct"):
+                title = str(bp.get("title") or notes.get("benchmark_title") or f"拆书档案-{kit_id[:8]}").strip()
+                genre = str(bp.get("genre") or notes.get("genre") or "拆书样本").strip()
+                tags = [str(t).strip() for t in (bp.get("tags") or []) if str(t).strip()]
+                summary = str(bp.get("synopsis") or bp.get("opening_hook") or "").strip()
+                candidates.append(
+                    RemixCandidate(
+                        candidate_id=kit_id,
+                        source_type="deconstruct",
+                        kit_id=kit_id,
+                        title=title,
+                        genre=genre,
+                        tags=tags[:6],
+                        summary=summary[:240],
+                        board_label="单本爆款拆书档案",
+                        has_style_fingerprint=has_style,
+                        captured_at=captured_at,
+                    )
+                )
+
+        # 2. Existing blueprint candidate (non-deconstruct modes with a generated blueprint)
+        elif bp.get("title"):
+            if source_filter in (None, "blueprint"):
+                title = str(bp.get("title") or f"立项蓝图-{kit_id[:8]}").strip()
+                genre = str(bp.get("genre") or "立项蓝图").strip()
+                tags = [str(t).strip() for t in (bp.get("tags") or []) if str(t).strip()]
+                summary = str(bp.get("synopsis") or bp.get("opening_hook") or "").strip()
+                mode_labels = {
+                    "spark_card": "九宫格蓝图",
+                    "forge_remix": "熔炉蓝图",
+                    "market_radar": "雷达蓝图",
+                }
+                candidates.append(
+                    RemixCandidate(
+                        candidate_id=kit_id,
+                        source_type="blueprint",
+                        kit_id=kit_id,
+                        title=title,
+                        genre=genre,
+                        tags=tags[:6],
+                        summary=summary[:240],
+                        board_label=mode_labels.get(source_mode, "立项蓝图"),
+                        has_style_fingerprint=has_style,
+                        captured_at=captured_at,
+                    )
+                )
+
+        # 3. Rank items from market_insights.raw_items
+        raw_items = insights.get("raw_items") or insights.get("normalized_items") or []
+        if isinstance(raw_items, list) and raw_items and source_filter in (None, "rank_item"):
+            meta = insights.get("ingest_meta") or {}
+            track = insights.get("track_and_tags") or {}
+            plat = str(meta.get("source_platform") or track.get("source_platform") or "榜单").strip()
+            board = str(meta.get("board_name") or track.get("board_name") or "选题雷达").strip()
+            board_label = f"{plat} · {board}"
+            for idx, item in enumerate(raw_items):
+                if not isinstance(item, dict):
+                    continue
+                item_title = str(item.get("title") or "").strip()
+                if not item_title:
+                    continue
+                rank_num = int(item.get("rank") or (idx + 1))
+                extra = item.get("extra") if isinstance(item.get("extra"), dict) else {}
+                item_tags = [str(t).strip() for t in (item.get("tags") or []) if str(t).strip()]
+                item_genre = str(
+                    extra.get("genre") or item.get("genre") or (item_tags[0] if item_tags else "") or track.get("primary_track") or ""
+                ).strip()
+                item_summary = str(item.get("summary") or item.get("blurb") or "").strip()
+                candidates.append(
+                    RemixCandidate(
+                        candidate_id=f"{kit_id}#rank{rank_num}",
+                        source_type="rank_item",
+                        kit_id=kit_id,
+                        title=item_title,
+                        genre=item_genre,
+                        tags=item_tags[:6],
+                        summary=item_summary[:240],
+                        heat_label=_format_heat_label(item.get("heat_metric") or item.get("heat_score")),
+                        board_label=board_label,
+                        has_style_fingerprint=False,
+                        captured_at=captured_at,
+                    )
+                )
+
+    filtered: list[RemixCandidate] = []
+    for cand in candidates:
+        if q_norm:
+            hay = " ".join(
+                [cand.title, cand.genre, cand.summary, cand.board_label or "", *cand.tags]
+            ).lower()
+            if q_norm not in hay:
+                continue
+        if tag_norm:
+            tag_pool = {t.lower() for t in cand.tags}
+            if cand.genre:
+                tag_pool.add(cand.genre.lower())
+            if tag_norm not in tag_pool and not any(tag_norm in t for t in tag_pool):
+                continue
+        filtered.append(cand)
+
+    filtered.sort(key=lambda c: c.captured_at, reverse=True)
+    return filtered[: max(1, min(200, int(limit)))]
+
+
+async def draw_spark_cards(req: SparkCardDrawRequest) -> SparkCardDrawResponse:
+    resolved_dims = resolve_spark_dimensions(req.channel, req.dimensions)
+    grids = await maybe_draw_spark_grids_with_llm(
         channel=req.channel,
         genre=req.genre,
         tags=req.tags,
         seed=req.seed,
+        dimensions=resolved_dims,
+        locked=req.locked,
+        llm_mock_mode=get_settings().llm_mock_mode,
     )
+    extra_grids = {
+        k: v
+        for k, v in grids.items()
+        if k not in {"world_cards", "protagonist_cards", "golden_finger_cards"}
+        and isinstance(v, list)
+    }
     return SparkCardDrawResponse(
         channel=req.channel,
         genre=req.genre,
@@ -271,6 +703,8 @@ def draw_spark_cards(req: SparkCardDrawRequest) -> SparkCardDrawResponse:
         world_cards=grids["world_cards"],
         protagonist_cards=grids["protagonist_cards"],
         golden_finger_cards=grids["golden_finger_cards"],
+        dimensions=resolved_dims,
+        extra_grids=extra_grids,
     )
 
 
@@ -332,9 +766,21 @@ async def generate_blueprint(
             ),
         )
     elif req.mode == "forge_remix":
-        source_kit_ids = payload.get("source_kit_ids") or []
+        source_kit_ids = list(payload.get("source_kit_ids") or [])
+        raw_slots = payload.get("slots") or []
+        if isinstance(raw_slots, list):
+            for slot in raw_slots:
+                if isinstance(slot, dict) and slot.get("type") == "kit" and slot.get("kit_id"):
+                    sid = str(slot["kit_id"]).strip()
+                    if sid and sid not in source_kit_ids:
+                        source_kit_ids.append(sid)
+
         loaded_kits: list[dict[str, Any]] = []
         for src_id in source_kit_ids:
+            try:
+                UUID(str(src_id))
+            except ValueError as exc:
+                raise NotFoundError(f"source planning kit '{src_id}' not found") from exc
             src_row = await store.fetch_one(
                 "SELECT * FROM planning_kits WHERE id = :id AND workspace_id = :ws",
                 {"id": str(src_id), "ws": workspace_id},
@@ -362,6 +808,21 @@ async def generate_blueprint(
             ),
         )
     elif req.mode == "spark_card":
+        if (
+            payload.get("finalize")
+            and not payload.get("spark_grids")
+            and existing_kit is not None
+        ):
+            saved_notes = _decode_json(existing_kit.get("deconstruction_notes"))
+            saved_grids = saved_notes.get("spark_grids")
+            if (
+                isinstance(saved_grids, dict)
+                and len(saved_grids.get("world_cards", [])) == 9
+                and len(saved_grids.get("protagonist_cards", [])) == 9
+                and len(saved_grids.get("golden_finger_cards", [])) == 9
+            ):
+                payload["spark_grids"] = saved_grids
+
         blueprint, notes, style, spark_grids = await execute_sandboxed(
             manifest,
             workspace_id=workspace_id,

@@ -9,6 +9,7 @@ from app.plugins.manifest import PluginManifest
 StylePreset = Literal["fierce_action", "dark_mystery", "classical_elegance"]
 BlueprintMode = Literal["market_radar", "single_deconstruct", "forge_remix", "spark_card"]
 BranchMode = Literal["A_gold_first", "B_outline_first"]
+RemixSourceType = Literal["deconstruct", "rank_item", "blueprint"]
 
 REQUIRED_HARD_CONSTRAINT_KEYS = ("id", "category", "title", "rule", "strictness")
 REQUIRED_STYLE_PROFILE_KEYS = (
@@ -153,6 +154,8 @@ class SparkCardDrawRequest(BaseModel):
     genre: str = "都市高武"
     tags: list[str] = Field(default_factory=list)
     seed: int | None = None
+    dimensions: list[str] | None = None
+    locked: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
 
 
 class SparkCardDrawResponse(BaseModel):
@@ -162,6 +165,24 @@ class SparkCardDrawResponse(BaseModel):
     world_cards: list[dict[str, Any]]
     protagonist_cards: list[dict[str, Any]]
     golden_finger_cards: list[dict[str, Any]]
+    dimensions: list[str] = Field(default_factory=list)
+    extra_grids: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
+
+
+class RemixCandidate(BaseModel):
+    """Unified benchmark candidate aggregated across deconstruct kits, board rank items, and blueprints."""
+
+    candidate_id: str
+    source_type: RemixSourceType
+    kit_id: str | None = None
+    title: str
+    genre: str = ""
+    tags: list[str] = Field(default_factory=list)
+    summary: str = ""
+    heat_label: str | None = None
+    board_label: str | None = None
+    has_style_fingerprint: bool = False
+    captured_at: str = ""
 
 
 class InstantiateBookRequest(BaseModel):
@@ -208,3 +229,46 @@ class PluginUpdateRequest(BaseModel):
     plugin_version: str | None = None
     endpoint_config: dict[str, Any] | None = None
     expected_version: int | None = None
+
+
+class RegenerateIdeasRequest(BaseModel):
+    """Request to regenerate only the 3 candidate sparks for an existing planning kit."""
+
+    focus_combo: str | None = None
+    exclude_titles: list[str] = Field(default_factory=list)
+    avoid_tropes: list[str] = Field(default_factory=list)
+
+
+class RegenerateIdeasResponse(BaseModel):
+    """Updated 3 candidate sparks while preserving panels 1-3 of market_insights."""
+
+    kit_id: str
+    focus_combo: str | None = None
+    candidate_sparks: list[dict[str, Any]] = Field(..., min_length=3, max_length=3)
+    market_insights: MarketInsights
+    version: int
+
+
+class DeletePlanningKitResponse(BaseModel):
+    """Result of deleting a planning kit from the workspace inspiration pool."""
+
+    kit_id: str
+    deleted: bool = True
+    unlinked_book_id: str | None = None
+    forced: bool = False
+
+
+class BatchDeletePlanningKitsRequest(BaseModel):
+    """Request to batch-delete multiple planning kits in the current workspace."""
+
+    kit_ids: list[str] = Field(default_factory=list, min_length=1)
+    force: bool = False
+
+
+class BatchDeletePlanningKitsResponse(BaseModel):
+    """Summary of batch planning kit deletion."""
+
+    deleted_ids: list[str] = Field(default_factory=list)
+    skipped_instantiated_ids: list[str] = Field(default_factory=list)
+    not_found_ids: list[str] = Field(default_factory=list)
+    deleted_count: int = 0

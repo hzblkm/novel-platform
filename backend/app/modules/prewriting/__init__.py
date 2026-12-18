@@ -2,10 +2,13 @@
 
 from app.modules.prewriting.router import router
 from app.modules.prewriting.schemas import (
+    BatchDeletePlanningKitsRequest,
+    BatchDeletePlanningKitsResponse,
     BlueprintGenerateRequest,
     BlueprintGenerateResponse,
     BoardItem,
     BookBlueprint,
+    DeletePlanningKitResponse,
     InstantiateBookRequest,
     InstantiateBookResponse,
     MarketInsights,
@@ -13,13 +16,20 @@ from app.modules.prewriting.schemas import (
     PluginRecord,
     PrewritingIngestRequest,
     PrewritingIngestResponse,
+    RegenerateIdeasRequest,
+    RegenerateIdeasResponse,
+    RemixCandidate,
+    RemixSourceType,
 )
 
 __all__ = [
+    "BatchDeletePlanningKitsRequest",
+    "BatchDeletePlanningKitsResponse",
     "BlueprintGenerateRequest",
     "BlueprintGenerateResponse",
     "BoardItem",
     "BookBlueprint",
+    "DeletePlanningKitResponse",
     "InstantiateBookRequest",
     "InstantiateBookResponse",
     "MarketInsights",
@@ -27,5 +37,9 @@ __all__ = [
     "PluginRecord",
     "PrewritingIngestRequest",
     "PrewritingIngestResponse",
+    "RegenerateIdeasRequest",
+    "RegenerateIdeasResponse",
+    "RemixCandidate",
+    "RemixSourceType",
     "router",
 ]
