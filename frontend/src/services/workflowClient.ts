@@ -133,6 +133,58 @@ export async function createChapterApi(
   )
 }
 
+export interface ChapterReviewMetrics {
+  char_count: number
+  paragraph_count: number
+  avg_paragraph_chars: number
+  dialogue_ratio: number
+  exposition_ratio: number
+  banned_hit_count: number
+  banned_hits: string[]
+  should_mark_style_dirty: boolean
+  violations: string[]
+}
+
+export interface ChapterReviewResponse {
+  book_id: string
+  chapter_num: number
+  status: 'unreviewed' | 'reviewed'
+  workflow_id: string | null
+  sidecar_status: string
+  sidecar_elapsed_ms: number
+  total_chars: number
+  local_gates: {
+    passed: boolean
+    violations: Array<string | Record<string, unknown>>
+    change_count: number
+  }
+  sidecar_warnings: Array<string | Record<string, unknown>>
+  deslop_hits: Array<Record<string, unknown>>
+  profile_style_metrics: ChapterReviewMetrics | null
+  style_dirty_flag: boolean
+  style_dirty_reason: string
+  updated_at: string
+}
+
+export async function getChapterReviewApi(
+  bookId: string,
+  chapterNum: number
+): Promise<ChapterReviewResponse> {
+  return apiJson<ChapterReviewResponse>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}/chapters/${chapterNum}/review`
+  )
+}
+
+export async function rerunChapterReviewApi(
+  bookId: string,
+  chapterNum: number
+): Promise<ChapterReviewResponse> {
+  return apiJson<ChapterReviewResponse>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}/chapters/${chapterNum}/review/run`,
+    { method: 'POST' }
+  )
+}
+
 export async function getChapterApi(
   bookId: string,
   chapterNum: number
@@ -295,6 +347,7 @@ export function startChapterGenerationStream(params: {
   chapterId: string
   chapterNumber: number
   stylePreset: StylePresetId
+  targetWordCount?: number
   instruction: string
   onEvent: (msg: SSEEventMessage) => void
 }): WorkflowStreamHandle {
@@ -591,6 +644,7 @@ export function startChapterGenerationStream(params: {
 
   const hintText = [
     `[style:${params.stylePreset}]`,
+    params.targetWordCount ? `[target_words:${params.targetWordCount}]` : '',
     params.instruction.trim(),
   ]
     .filter(Boolean)

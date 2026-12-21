@@ -21,6 +21,7 @@ import {
   deleteLoreDocumentApi,
   getByokSettingsApi,
   getChapterApi,
+  getChapterReviewApi,
   IS_MOCK_MODE,
   isValidWorkflowId,
   listBooks,
@@ -31,7 +32,9 @@ import {
   patchChapter,
   patchOpenLoop,
   patchSnapshot,
+  rerunChapterReviewApi,
   resumeWorkflowStream,
+  type ChapterReviewResponse,
   saveByokSettingsApi,
   startChapterGenerationStream,
   updateWorldBibleApi,
@@ -131,6 +134,10 @@ interface StudioState {
   activeBranchMode: BranchMode
   activeTrendProfile: TrendProfileSummary | null
   isStyleRewriting: boolean
+  chapterReview: ChapterReviewResponse | null
+  isReviewingChapter: boolean
+  loadChapterReview: (bookId: string, chapterNum: number) => Promise<void>
+  rerunActiveChapterReview: () => Promise<void>
 
   // Multi-book Shelf & World Bible
   books: BookProject[]
@@ -470,6 +477,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     activeBranchMode: 'A_gold_first',
     activeTrendProfile: null,
     isStyleRewriting: false,
+    chapterReview: null,
+    isReviewingChapter: false,
 
     books: IS_MOCK_MODE ? INITIAL_BOOKS : [],
     activeBookId: IS_MOCK_MODE ? initialPrimaryBook.id : '',
@@ -618,10 +627,12 @@ export const useStudioStore = create<StudioState>((set, get) => {
           window.localStorage.setItem(ACTIVE_BOOK_STORAGE_KEY, bookId)
           window.localStorage.setItem(ACTIVE_CHAPTER_STORAGE_KEY, String(chosenChapter.number))
           editorBridge?.loadChapterContent(chosenChapter.content)
+          void get().loadChapterReview(bookId, chosenChapter.number)
         } else {
           window.localStorage.setItem(ACTIVE_BOOK_STORAGE_KEY, bookId)
           window.localStorage.setItem(ACTIVE_CHAPTER_STORAGE_KEY, '1')
           editorBridge?.loadChapterContent('')
+          set({ chapterReview: null })
         }
       } catch (err) {
         get().showToast(
@@ -1816,6 +1827,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         chapterId: targetChapter.id,
         chapterNumber: targetChapter.number,
         stylePreset: state.stylePreset,
+        targetWordCount: state.targetWordCount,
         instruction: state.instruction,
         onEvent: handleWorkflowEvent,
       })
@@ -1853,6 +1865,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
           chapterId: activeChapter.id,
           chapterNumber: activeChapter.number,
           stylePreset: state.stylePreset,
+          targetWordCount: state.targetWordCount,
           instruction: state.instruction.trim() || editedOutline.slice(0, 260),
           onEvent: handleWorkflowEvent,
         })
@@ -2004,6 +2017,118 @@ export const useStudioStore = create<StudioState>((set, get) => {
           `绑定风向契约失败：${err instanceof Error ? err.message : '未知错误'}`,
           'warning'
         )
+      }
+    },
+
+    loadChapterReview: async (bookId, chapterNum) => {
+      if (IS_MOCK_MODE || !bookId || !chapterNum) return
+      try {
+        const review = await getChapterReviewApi(bookId, chapterNum)
+        const gateWarnings: GateWarning[] = []
+        const violations = review.local_gates?.violations ?? []
+        violations.forEach((v, idx) => {
+          const isObj = typeof v === 'object' && v !== null
+          const rule = isObj ? String(v.rule ?? '门禁提示') : '规则门禁提示'
+          const msg = isObj ? String(v.message ?? v.reason ?? '') : String(v)
+          if (!msg) return
+          gateWarnings.push({
+            id: `rev-local-${chapterNum}-${idx}`,
+            paragraph_index: 0,
+            category: 'hard_constraint',
+            severity: isObj && v.severity === 'error' ? 'error' : 'warning',
+            title: rule,
+            excerpt: '',
+            reason: msg,
+            suggestion: '建议结合 15 维快照与文风契约核对对应段落',
+            status: 'pending',
+          })
+        })
+        review.sidecar_warnings.forEach((w, idx) => {
+          const isObj = typeof w === 'object' && w !== null
+          const msg = isObj ? String(w.message ?? w.reason ?? '') : String(w)
+          if (!msg) return
+          gateWarnings.push({
+            id: `rev-sidecar-${chapterNum}-${idx}`,
+            paragraph_index: 0,
+            category: 'semantic_consistency',
+            severity: 'warning',
+            title: isObj ? String(w.rule ?? '语义门禁提示') : '语义门禁提示',
+            excerpt: isObj ? String(w.snippet ?? '') : '',
+            reason: msg,
+            suggestion: '建议微调对应表述以保持事实账本一致',
+            status: 'pending',
+          })
+        })
+        const deslopDiffs: DeslopDiff[] = review.deslop_hits.map((h, idx) => {
+          const rule = String(h.rule ?? '')
+          const slopType: DeslopDiff['slop_type'] = /summary|trailer|abstract|reasoning/.test(rule)
+            ? '总结腔'
+            : /parallelism|em-dash|quote|connective/.test(rule)
+              ? '翻译腔'
+              : '高频套话'
+          return {
+            id: `rev-deslop-${chapterNum}-${idx}`,
+            paragraph_index: typeof h.line === 'number' ? Math.max(0, h.line - 1) : 0,
+            slop_type: slopType,
+            original_text: String(h.snippet ?? ''),
+            suggested_text: '',
+            reason: `[${rule || '去AI味'}] ${String(h.message ?? '去 AI 味提示')}`,
+            status: 'pending',
+          }
+        })
+        set((s) => {
+          const nextStep =
+            review.status === 'reviewed' && s.workflowStep === 'idle'
+              ? 'completed'
+              : s.workflowStep
+          const nextProgress =
+            review.status === 'reviewed' && s.workflowStep === 'idle'
+              ? 100
+              : s.workflowProgress
+          const nextLabel =
+            review.status === 'reviewed' && s.workflowStep === 'idle'
+              ? gateWarnings.length + deslopDiffs.length > 0
+                ? `已完成审校 · 发现 ${gateWarnings.length + deslopDiffs.length} 项提示`
+                : '已完成审校 · 0 项问题'
+              : s.workflowLabel
+          return {
+            chapterReview: review,
+            gateWarnings,
+            deslopDiffs,
+            workflowStep: nextStep,
+            workflowProgress: nextProgress,
+            workflowLabel: nextLabel,
+          }
+        })
+      } catch {
+        // Keep UI usable even if review lookup fails
+      }
+    },
+
+    rerunActiveChapterReview: async () => {
+      const state = get()
+      const activeChapter = findChapter(state.volumes, state.activeChapterId)
+      if (!state.activeBookId || !activeChapter) {
+        get().showToast('请先选择要审校的章节', 'warning')
+        return
+      }
+      if (IS_MOCK_MODE) {
+        get().showToast('MOCK 模式下不支持服务端规则重跑，请切到 LIVE 模式', 'info')
+        return
+      }
+      set({ isReviewingChapter: true })
+      try {
+        await rerunChapterReviewApi(state.activeBookId, activeChapter.number)
+        await get().loadChapterReview(state.activeBookId, activeChapter.number)
+        await get().refreshActiveBook(state.activeBookId, activeChapter.number)
+        get().showToast(`已完成第 ${activeChapter.number} 章规则门禁与去 AI 味重审`, 'success')
+      } catch (err) {
+        get().showToast(
+          `重新审校失败：${err instanceof Error ? err.message : '未知错误'}`,
+          'warning'
+        )
+      } finally {
+        set({ isReviewingChapter: false })
       }
     },
 

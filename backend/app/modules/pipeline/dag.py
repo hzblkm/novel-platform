@@ -8,6 +8,7 @@ checkpoint. Redis/ARQ only carries the trigger.
 import asyncio
 from collections.abc import AsyncIterator
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Protocol
@@ -33,7 +34,11 @@ from app.modules.pipeline.semantic import MockLLM, run_sidecar
 from app.modules.rag.context_budget import build_chapter_context
 from app.modules.rag.embedding import build_embedding
 from app.modules.rag.service import index_document, search
-from app.modules.trend_profile.injector import render_draft_slice, render_outline_slice
+from app.modules.trend_profile.injector import (
+    render_draft_slice,
+    render_outline_slice,
+    resolve_word_count_range,
+)
 from app.modules.trend_profile.lexicons import resolve_full_banned_phrases
 from app.modules.trend_profile.service import load_book_active_profile
 from app.repositories.base import JobQueue, StateStore
@@ -334,15 +339,33 @@ async def rag_retrieve_node(ctx: PipelineContext) -> None:
         else f"当前撰写第 {ctx.chapter_num} 章"
     )
     hint = str(ctx.artifacts.get("hint") or "").strip()
+    target_words: int | None = None
+    raw_tw = ctx.artifacts.get("target_words")
+    if isinstance(raw_tw, (int, float)) and raw_tw >= 500:
+        target_words = int(raw_tw)
+    else:
+        tw_match = re.search(r"\[target_words:(\d+)\]", hint)
+        if tw_match:
+            target_words = int(tw_match.group(1))
+            ctx.artifacts["target_words"] = target_words
+
     active_profile = await load_book_active_profile(
         ctx.store, workspace_id=ctx.workspace_id, book_id=ctx.book_id
     )
     if active_profile is not None:
+        rhythm_dict = active_profile.pacing_contract.chapter_rhythm.model_dump()
+        wc_min, wc_max = resolve_word_count_range(
+            int(rhythm_dict["word_count_min"]),
+            int(rhythm_dict["word_count_max"]),
+            target_words,
+        )
+        rhythm_dict["word_count_min"] = wc_min
+        rhythm_dict["word_count_max"] = wc_max
         ctx.artifacts["profile_outline_slice"] = render_outline_slice(
-            active_profile, chapter_num=ctx.chapter_num
+            active_profile, chapter_num=ctx.chapter_num, target_words=target_words
         )
         ctx.artifacts["profile_draft_slice"] = render_draft_slice(
-            active_profile, chapter_num=ctx.chapter_num
+            active_profile, chapter_num=ctx.chapter_num, target_words=target_words
         )
         ctx.artifacts["trend_profile_meta"] = {
             "profile_id": active_profile.profile_id,
@@ -350,7 +373,7 @@ async def rag_retrieve_node(ctx: PipelineContext) -> None:
             "platform_target": active_profile.platform_target,
             "banned_phrases_full_ref": active_profile.style_lexicon.banned_phrases_full_ref,
             "banned_phrases_top": list(active_profile.style_lexicon.banned_phrases_top),
-            "chapter_rhythm": active_profile.pacing_contract.chapter_rhythm.model_dump(),
+            "chapter_rhythm": rhythm_dict,
         }
     else:
         ctx.artifacts.pop("profile_outline_slice", None)
@@ -588,7 +611,8 @@ async def hard_gates_node(ctx: PipelineContext) -> None:
         min_chars=30,
         max_unknown=15,
     )
-    hits = scan_deslop(draft)
+    clean_body = _strip_clean_body(draft)
+    hits = scan_deslop(clean_body)
     local_warnings = list(result.violations)
     ctx.artifacts["style_dirty_flag"] = False
     ctx.artifacts["style_dirty_reason"] = ""

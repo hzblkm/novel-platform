@@ -4,6 +4,7 @@ import {
   Check,
   CheckCheck,
   Crosshair,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Wand2,
@@ -37,6 +38,9 @@ export function SidecarReviewPanel() {
   const activeChapterId = useStudioStore((s) => s.activeChapterId)
   const isStyleRewriting = useStudioStore((s) => s.isStyleRewriting)
   const styleRewriteActiveChapter = useStudioStore((s) => s.styleRewriteActiveChapter)
+  const chapterReview = useStudioStore((s) => s.chapterReview)
+  const isReviewingChapter = useStudioStore((s) => s.isReviewingChapter)
+  const rerunActiveChapterReview = useStudioStore((s) => s.rerunActiveChapterReview)
 
   const activeChapter = volumes
     .flatMap((v) => v.chapters)
@@ -62,7 +66,7 @@ export function SidecarReviewPanel() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {/* 旁路审校过滤栏 */}
+      {/* 旁路审校过滤栏 + 重新审校按钮 */}
       <div className="flex shrink-0 items-center justify-between gap-2 pb-2">
         <div className="flex items-center gap-1">
           <button
@@ -102,10 +106,92 @@ export function SidecarReviewPanel() {
             去 AI 味 ({pendingDiffs.length})
           </button>
         </div>
+
+        <Button
+          id="btn-rerun-chapter-review"
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={isReviewingChapter || !activeChapter}
+          onClick={() => void rerunActiveChapterReview()}
+          className="h-7 shrink-0 px-2 text-[10.5px]"
+          title="对当前章节正文重新执行确定性规则门禁、禁用词库与去 AI 味扫描"
+        >
+          <RefreshCw className={cn('h-3 w-3', isReviewingChapter && 'animate-spin')} />
+          {isReviewingChapter ? '审校中…' : '重新审校本章'}
+        </Button>
       </div>
 
       {/* 卡片流 */}
       <div className="flex-1 space-y-2.5 overflow-y-auto pb-4 pr-0.5">
+        {/* 审校状态与实测质量指标卡 */}
+        {chapterReview && (
+          <div
+            id="card-review-summary-metrics"
+            className={cn(
+              'rounded-lg border p-2.5 text-[11px]',
+              chapterReview.status === 'unreviewed'
+                ? 'border-stone-200 bg-background/70 text-stone-700'
+                : chapterReview.sidecar_status === 'error'
+                  ? 'border-rose-300 bg-rose-50/70 text-rose-900'
+                  : pendingWarnings.length + pendingDiffs.length > 0
+                    ? 'border-amber-300 bg-amber-50/50 text-amber-950'
+                    : 'border-teal-300 bg-teal-50/60 text-teal-950'
+            )}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold">
+                {chapterReview.status === 'unreviewed'
+                  ? '本章尚未审校'
+                  : chapterReview.sidecar_status === 'error'
+                    ? '审校异常失败'
+                    : pendingWarnings.length + pendingDiffs.length > 0
+                      ? `审校完成 · 发现 ${pendingWarnings.length + pendingDiffs.length} 项提示`
+                      : '审校已通过 · 0 项问题'}
+              </span>
+              {chapterReview.sidecar_elapsed_ms > 0 && (
+                <span className="font-mono text-[10px] opacity-80">
+                  耗时 {(chapterReview.sidecar_elapsed_ms / 1000).toFixed(1)}s
+                </span>
+              )}
+            </div>
+            {chapterReview.profile_style_metrics && (
+              <div className="mt-2 grid grid-cols-4 gap-1.5 text-center font-mono text-[10px]">
+                <div className="rounded bg-card/90 px-1 py-1 ring-1 ring-border/70">
+                  <div className="font-semibold text-stone-900">
+                    {chapterReview.profile_style_metrics.char_count}
+                  </div>
+                  <div className="text-[9.5px] text-muted-foreground">字数</div>
+                </div>
+                <div className="rounded bg-card/90 px-1 py-1 ring-1 ring-border/70">
+                  <div className="font-semibold text-stone-900">
+                    {Math.round(chapterReview.profile_style_metrics.dialogue_ratio * 100)}%
+                  </div>
+                  <div className="text-[9.5px] text-muted-foreground">对话比</div>
+                </div>
+                <div className="rounded bg-card/90 px-1 py-1 ring-1 ring-border/70">
+                  <div className="font-semibold text-stone-900">
+                    {Math.round(chapterReview.profile_style_metrics.avg_paragraph_chars)}
+                  </div>
+                  <div className="text-[9.5px] text-muted-foreground">段均字</div>
+                </div>
+                <div className="rounded bg-card/90 px-1 py-1 ring-1 ring-border/70">
+                  <div
+                    className={cn(
+                      'font-semibold',
+                      chapterReview.profile_style_metrics.banned_hit_count > 0
+                        ? 'text-rose-700'
+                        : 'text-teal-700'
+                    )}
+                  >
+                    {chapterReview.profile_style_metrics.banned_hit_count}
+                  </div>
+                  <div className="text-[9.5px] text-muted-foreground">禁词命中</div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         {/* style_dirty 定向去 AI 味风格润色警告横幅 */}
         {activeChapter?.style_dirty && (
           <div

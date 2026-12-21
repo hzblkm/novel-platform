@@ -109,6 +109,201 @@ async def style_rewrite_chapter_endpoint(
     )
 
 
+def _format_review_payload(
+    *,
+    book_id: str,
+    chapter_num: int,
+    status: str,
+    artifacts: dict[str, Any],
+    workflow_id: str | None = None,
+    updated_at: str = "",
+) -> dict[str, Any]:
+    return {
+        "book_id": book_id,
+        "chapter_num": chapter_num,
+        "status": status,
+        "workflow_id": workflow_id,
+        "sidecar_status": str(artifacts.get("sidecar_status") or ("ok" if status == "reviewed" else "unreviewed")),
+        "sidecar_elapsed_ms": int(artifacts.get("sidecar_elapsed_ms") or 0),
+        "total_chars": int(artifacts.get("total_chars") or 0),
+        "local_gates": artifacts.get("local_gates") or {"passed": True, "violations": [], "change_count": 0},
+        "sidecar_warnings": list(artifacts.get("sidecar_warnings") or []),
+        "deslop_hits": list(artifacts.get("deslop_hits") or []),
+        "profile_style_metrics": artifacts.get("profile_style_metrics"),
+        "style_dirty_flag": bool(artifacts.get("style_dirty_flag") or False),
+        "style_dirty_reason": str(artifacts.get("style_dirty_reason") or ""),
+        "updated_at": updated_at,
+    }
+
+
+@router.get("/books/{book_id}/chapters/{num}/review")
+async def get_chapter_review(
+    book_id: UUID,
+    num: Annotated[int, Path(gt=0)],
+    store: StoreDep,
+    tenant: TenantDep,
+) -> dict[str, Any]:
+    """Return latest persisted gate & deslop review artifacts for the given chapter."""
+    import json
+
+    wf = await store.fetch_one(
+        "SELECT id, status, step_artifacts, updated_at FROM workflows "
+        "WHERE workspace_id = :ws AND book_id = :book AND chapter_num = :num "
+        "AND status = 'completed' ORDER BY updated_at DESC LIMIT 1",
+        {"ws": tenant.workspace_id, "book": str(book_id), "num": num},
+    )
+    if wf is None:
+        return _format_review_payload(
+            book_id=str(book_id),
+            chapter_num=num,
+            status="unreviewed",
+            artifacts={},
+        )
+    raw = wf["step_artifacts"]
+    artifacts = json.loads(raw) if isinstance(raw, str) else dict(raw or {})
+    return _format_review_payload(
+        book_id=str(book_id),
+        chapter_num=num,
+        status="reviewed",
+        artifacts=artifacts,
+        workflow_id=str(wf["id"]),
+        updated_at=str(wf["updated_at"] or ""),
+    )
+
+
+@router.post("/books/{book_id}/chapters/{num}/review/run")
+async def rerun_chapter_review(
+    book_id: UUID,
+    num: Annotated[int, Path(gt=0)],
+    store: StoreDep,
+    tenant: TenantDep,
+) -> dict[str, Any]:
+    """Deterministically rerun Layer-1 gates, deslop scan and profile style metrics."""
+    from datetime import datetime, timezone
+    import json
+    import time
+
+    from app.modules.pipeline.deslop import scan_deslop, scan_profile_style_metrics
+    from app.modules.pipeline.gates import run_local_gates
+    from app.modules.trend_profile.lexicons import resolve_full_banned_phrases
+    from app.modules.trend_profile.service import load_book_active_profile
+
+    chapter = await store.fetch_one(
+        "SELECT id, content, word_count, version FROM chapters "
+        "WHERE workspace_id = :ws AND book_id = :book AND num = :num",
+        {"ws": tenant.workspace_id, "book": str(book_id), "num": num},
+    )
+    if chapter is None:
+        raise NotFoundError("chapter not found")
+
+    body = str(chapter.get("content") or "").strip()
+    if not body:
+        return _format_review_payload(
+            book_id=str(book_id),
+            chapter_num=num,
+            status="unreviewed",
+            artifacts={},
+        )
+
+    t0 = time.perf_counter()
+    gate_res = run_local_gates(body, known_entities=set(), min_chars=30, max_unknown=15)
+    hits = scan_deslop(body)
+    local_warnings = list(gate_res.violations)
+    style_dirty_flag = False
+    style_dirty_reason = ""
+    profile_metrics_dict: dict[str, Any] | None = None
+
+    active_profile = await load_book_active_profile(
+        store, workspace_id=tenant.workspace_id, book_id=str(book_id)
+    )
+    if active_profile is not None:
+        full_lex = resolve_full_banned_phrases(
+            active_profile.style_lexicon.banned_phrases_full_ref,
+            active_profile.style_lexicon.banned_phrases_top,
+        )
+        metrics = scan_profile_style_metrics(
+            body,
+            full_banned_phrases=full_lex,
+            chapter_rhythm=active_profile.pacing_contract.chapter_rhythm.model_dump(),
+        )
+        profile_metrics_dict = {
+            "char_count": metrics.char_count,
+            "paragraph_count": metrics.paragraph_count,
+            "avg_paragraph_chars": metrics.avg_paragraph_chars,
+            "dialogue_ratio": metrics.dialogue_ratio,
+            "exposition_ratio": metrics.exposition_ratio,
+            "banned_hit_count": metrics.banned_hit_count,
+            "banned_hits": list(metrics.banned_hits),
+            "should_mark_style_dirty": metrics.should_mark_style_dirty,
+            "violations": list(metrics.violations),
+        }
+        if metrics.should_mark_style_dirty:
+            style_dirty_flag = True
+            style_dirty_reason = "；".join(metrics.violations[:3])
+            local_warnings.extend(metrics.violations)
+
+    elapsed_ms = int(round((time.perf_counter() - t0) * 1000))
+    now_iso = datetime.now(timezone.utc).isoformat()
+    artifacts: dict[str, Any] = {
+        "sidecar_status": "ok",
+        "sidecar_elapsed_ms": elapsed_ms,
+        "total_chars": len("".join(body.split())),
+        "local_gates": {
+            "passed": gate_res.passed,
+            "violations": local_warnings,
+            "change_count": gate_res.change_count,
+        },
+        "sidecar_warnings": [],
+        "deslop_hits": [h.__dict__ for h in hits],
+        "profile_style_metrics": profile_metrics_dict,
+        "style_dirty_flag": style_dirty_flag,
+        "style_dirty_reason": style_dirty_reason,
+    }
+
+    await store.execute(
+        "UPDATE chapters SET style_dirty = :dirty, style_dirty_reason = :reason, "
+        "updated_at = now() WHERE id = :id AND workspace_id = :ws",
+        {
+            "dirty": style_dirty_flag,
+            "reason": style_dirty_reason,
+            "id": str(chapter["id"]),
+            "ws": tenant.workspace_id,
+        },
+    )
+
+    # Persist into the latest completed workflow artifact when present so refreshes match.
+    wf = await store.fetch_one(
+        "SELECT id, step_artifacts FROM workflows "
+        "WHERE workspace_id = :ws AND book_id = :book AND chapter_num = :num "
+        "AND status = 'completed' ORDER BY updated_at DESC LIMIT 1",
+        {"ws": tenant.workspace_id, "book": str(book_id), "num": num},
+    )
+    wf_id: str | None = None
+    if wf is not None:
+        wf_id = str(wf["id"])
+        raw = wf["step_artifacts"]
+        existing_sa = json.loads(raw) if isinstance(raw, str) else dict(raw or {})
+        existing_sa.update(artifacts)
+        await store.execute(
+            "UPDATE workflows SET step_artifacts = CAST(:sa AS jsonb), updated_at = now() "
+            "WHERE id = :id AND workspace_id = :ws",
+            {
+                "sa": json.dumps(existing_sa, ensure_ascii=False),
+                "id": wf_id,
+                "ws": tenant.workspace_id,
+            },
+        )
+
+    return _format_review_payload(
+        book_id=str(book_id),
+        chapter_num=num,
+        status="reviewed",
+        artifacts=artifacts,
+        workflow_id=wf_id,
+        updated_at=now_iso,
+    )
+
+
 @router.patch("/books/{book_id}/snapshots/{num}")
 async def update_snapshot(
     book_id: UUID,
