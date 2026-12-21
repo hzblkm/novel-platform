@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://novel-platform.local/contracts/book_template.schema.json",
+  "title": "BookTemplate",
+  "description": "Evidence-backed webnovel creation template (radar_verified / deconstruct_verified / classic_proven).",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "platform_target",
+    "subgenre",
+    "source_type",
+    "evidence_meta",
+    "verified_at",
+    "is_evergreen",
+    "structure_skeleton",
+    "default_profile_preset",
+    "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "workspace_id": { "type": ["string", "null"], "format": "uuid" },
+    "created_by": { "type": ["string", "null"], "format": "uuid" },
+    "version": { "type": "integer", "minimum": 1 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "platform_target": { "type": "string", "enum": ["fanqie", "qidian", "custom"] },
+    "subgenre": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "source_type": {
+      "type": "string",
+      "enum": ["radar_verified", "deconstruct_verified", "classic_proven"]
+    },
+    "evidence_meta": {
+      "type": "object",
+      "required": ["summary"],
+      "properties": {
+        "summary": { "type": "string", "minLength": 1 },
+        "source_platform": { "type": "string" },
+        "board_name": { "type": "string" },
+        "sample_date": { "type": "string" },
+        "sample_count": { "type": "integer", "minimum": 0 },
+        "avg_read": { "type": "number", "minimum": 0 },
+        "top1_read": { "type": "number", "minimum": 0 },
+        "rank_note": { "type": "string" },
+        "source_kit_id": { "type": ["string", "null"] },
+        "source_title": { "type": "string" }
+      }
+    },
+    "verified_at": { "type": "string" },
+    "is_evergreen": { "type": "boolean" },
+    "needs_refresh": { "type": "boolean" },
+    "structure_skeleton": {
+      "type": "object",
+      "properties": {
+        "core_promise": { "type": "string" },
+        "golden_three_chapters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "chapter_num": { "type": "integer", "minimum": 1, "maximum": 3 },
+              "title": { "type": "string" },
+              "must_hit": { "type": "string" },
+              "hook": { "type": "string" }
+            }
+          }
+        },
+        "climax_cycle_30": { "type": "string" },
+        "golden_finger_paradigm": { "type": "string" },
+        "golden_finger_limits": { "type": "string" },
+        "antagonist_ladder": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "default_profile_preset": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "default_profile_overrides": { "type": "object" },
+    "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+    "created_at": { "type": "string" },
+    "updated_at": { "type": "string" }
+  }
+}

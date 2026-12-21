@@ -30,6 +30,7 @@ import { ForgeRemixPanel } from './ForgeRemixPanel'
 import { InlineBlueprintCheckout } from './InlineBlueprintCheckout'
 import { MarketRadarDirectPanel } from './MarketRadarDirectPanel'
 import { QuickFreeStartPanel } from './QuickFreeStartPanel'
+import { SaveTemplateModal } from './SaveTemplateModal'
 import { SparkCardPanel } from './SparkCardPanel'
 
 type WorkshopMode = BlueprintGenerateMode | 'quick_free'
@@ -79,6 +80,7 @@ export function IdeationWorkshopTab({
   // 苏格拉底拷问采纳状态
   const [socraticChecks, setSocraticChecks] = useState<SocraticCheckItem[]>([])
   const [showSocraticPanel, setShowSocraticPanel] = useState(true)
+  const [isSaveTemplateOpen, setIsSaveTemplateOpen] = useState(false)
 
   useEffect(() => {
     setMode(initialMode)
@@ -343,6 +345,16 @@ export function IdeationWorkshopTab({
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
+                    id="btn-save-deconstruct-template"
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!activeKitId}
+                    onClick={() => setIsSaveTemplateOpen(true)}
+                  >
+                    沉淀为我的模板
+                  </Button>
+                  <Button
                     id="btn-deconstruct-to-remix"
                     type="button"
                     variant="outline"
@@ -585,6 +597,16 @@ export function IdeationWorkshopTab({
           />
         </div>
       )}
+
+      <SaveTemplateModal
+        open={isSaveTemplateOpen}
+        kitId={activeKitId}
+        defaultName={`${deconstructTitle || '爆款拆书'} · 实证模板`}
+        defaultSubgenre={effectiveBlueprint?.genre || '都市高武'}
+        defaultEvidence={`基于对标样本《${deconstructTitle || '爆款样章'}》拆书提炼的节奏规范与文风指纹。`}
+        sourceType="deconstruct_verified"
+        onClose={() => setIsSaveTemplateOpen(false)}
+      />
     </div>
   )
 }

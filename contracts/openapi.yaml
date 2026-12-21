@@ -456,6 +456,84 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/chapters/{num}/review:
+    get:
+      tags:
+      - chapters
+      summary: Get Chapter Review
+      description: Return latest persisted gate & deslop review artifacts for the
+        given chapter.
+      operationId: get_chapter_review_api_v1_books__book_id__chapters__num__review_get
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: num
+        in: path
+        required: true
+        schema:
+          type: integer
+          exclusiveMinimum: 0
+          title: Num
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Get Chapter Review Api V1 Books  Book Id  Chapters  Num  Review
+                  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/chapters/{num}/review/run:
+    post:
+      tags:
+      - chapters
+      summary: Rerun Chapter Review
+      description: Deterministically rerun Layer-1 gates, deslop scan and profile
+        style metrics.
+      operationId: rerun_chapter_review_api_v1_books__book_id__chapters__num__review_run_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: num
+        in: path
+        required: true
+        schema:
+          type: integer
+          exclusiveMinimum: 0
+          title: Num
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Rerun Chapter Review Api V1 Books  Book Id  Chapters  Num  Review
+                  Run Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/books/{book_id}/snapshots/{num}:
     patch:
       tags:
@@ -1425,6 +1503,426 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/plan-mode/start:
+    post:
+      tags:
+      - prewriting-modes
+      summary: Post Plan Mode Start
+      operationId: post_plan_mode_start_api_v1_prewriting_plan_mode_start_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanModeStartRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanModeResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/plan-mode/{session_id}/answer:
+    post:
+      tags:
+      - prewriting-modes
+      summary: Post Plan Mode Answer
+      operationId: post_plan_mode_answer_api_v1_prewriting_plan_mode__session_id__answer_post
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanModeAnswerRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanModeResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/plan-mode/{session_id}/sparks:
+    post:
+      tags:
+      - prewriting-modes
+      summary: Post Plan Mode Sparks
+      operationId: post_plan_mode_sparks_api_v1_prewriting_plan_mode__session_id__sparks_post
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanModeSparksResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/guided-mode/sessions:
+    post:
+      tags:
+      - prewriting-modes
+      summary: Post Guided Session
+      operationId: post_guided_session_api_v1_prewriting_guided_mode_sessions_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuidedSessionCreateRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuidedSessionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/guided-mode/{session_id}/generate-group:
+    post:
+      tags:
+      - prewriting-modes
+      summary: Post Guided Generate Group
+      operationId: post_guided_generate_group_api_v1_prewriting_guided_mode__session_id__generate_group_post
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuidedGenerateGroupRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuidedSessionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/guided-mode/{session_id}/steps/{step_num}/regenerate:
+    post:
+      tags:
+      - prewriting-modes
+      summary: Post Guided Regenerate Step
+      operationId: post_guided_regenerate_step_api_v1_prewriting_guided_mode__session_id__steps__step_num__regenerate_post
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      - name: step_num
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Step Num
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuidedStepRegenerateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuidedSessionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/guided-mode/{session_id}/steps/{step_num}:
+    patch:
+      tags:
+      - prewriting-modes
+      summary: Patch Guided Step
+      operationId: patch_guided_step_api_v1_prewriting_guided_mode__session_id__steps__step_num__patch
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      - name: step_num
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Step Num
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuidedStepPatchRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuidedSessionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/guided-mode/{session_id}/instantiate:
+    post:
+      tags:
+      - prewriting-modes
+      summary: Post Guided Instantiate
+      operationId: post_guided_instantiate_api_v1_prewriting_guided_mode__session_id__instantiate_post
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuidedInstantiateRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuidedInstantiateResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/templates:
+    get:
+      tags:
+      - templates
+      summary: Get Templates
+      operationId: get_templates_api_v1_templates_get
+      parameters:
+      - name: platform_target
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Platform Target
+      - name: source_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Type
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: published
+          title: Status
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BookTemplateSummary'
+                title: Response Get Templates Api V1 Templates Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/templates/{template_id}:
+    get:
+      tags:
+      - templates
+      summary: Get Template Detail
+      operationId: get_template_detail_api_v1_templates__template_id__get
+      parameters:
+      - name: template_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Template Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookTemplateSummary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/templates/from-kit/{kit_id}:
+    post:
+      tags:
+      - templates
+      summary: Post Template From Kit
+      operationId: post_template_from_kit_api_v1_templates_from_kit__kit_id__post
+      parameters:
+      - name: kit_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Kit Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TemplateFromKitRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookTemplateSummary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/templates/import-candidate:
+    post:
+      tags:
+      - templates
+      summary: Post Import Template Candidate
+      operationId: post_import_template_candidate_api_v1_templates_import_candidate_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportTemplateCandidateRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookTemplateSummary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/templates/{template_id}/to-kit:
+    post:
+      tags:
+      - templates
+      summary: Post Template To Kit
+      operationId: post_template_to_kit_api_v1_templates__template_id__to_kit_post
+      parameters:
+      - name: template_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Template Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TemplateToKitRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateToKitResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/trend-profiles/presets:
     get:
       tags:
@@ -2132,6 +2630,98 @@ components:
       - world_bible
       - updated_at
       title: BookSummary
+    BookTemplateSummary:
+      properties:
+        id:
+          type: string
+          title: Id
+        workspace_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Workspace Id
+        created_by:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Created By
+        version:
+          type: integer
+          title: Version
+          default: 1
+        name:
+          type: string
+          title: Name
+        platform_target:
+          type: string
+          enum:
+          - fanqie
+          - qidian
+          - custom
+          title: Platform Target
+        subgenre:
+          type: string
+          title: Subgenre
+        source_type:
+          type: string
+          enum:
+          - radar_verified
+          - deconstruct_verified
+          - classic_proven
+          title: Source Type
+        evidence_meta:
+          additionalProperties: true
+          type: object
+          title: Evidence Meta
+        verified_at:
+          type: string
+          title: Verified At
+        is_evergreen:
+          type: boolean
+          title: Is Evergreen
+          default: false
+        needs_refresh:
+          type: boolean
+          title: Needs Refresh
+          default: false
+        structure_skeleton:
+          additionalProperties: true
+          type: object
+          title: Structure Skeleton
+        default_profile_preset:
+          type: string
+          title: Default Profile Preset
+          default: fanqie_gaowu_v1
+        default_profile_overrides:
+          additionalProperties: true
+          type: object
+          title: Default Profile Overrides
+        status:
+          type: string
+          enum:
+          - draft
+          - published
+          - archived
+          title: Status
+          default: published
+        created_at:
+          type: string
+          title: Created At
+          default: ''
+        updated_at:
+          type: string
+          title: Updated At
+          default: ''
+      type: object
+      required:
+      - id
+      - name
+      - platform_target
+      - subgenre
+      - source_type
+      - evidence_meta
+      - verified_at
+      title: BookTemplateSummary
     BranchSwitchRequest:
       properties:
         branch_mode:
@@ -2645,6 +3235,61 @@ components:
       - passed
       - reason
       title: EvalCheckResponse
+    EvidenceMeta:
+      properties:
+        summary:
+          type: string
+          maxLength: 500
+          minLength: 1
+          title: Summary
+        source_platform:
+          type: string
+          title: Source Platform
+          default: ''
+        board_name:
+          type: string
+          title: Board Name
+          default: ''
+        sample_date:
+          type: string
+          title: Sample Date
+          default: ''
+        sample_count:
+          type: integer
+          minimum: 0.0
+          title: Sample Count
+          default: 0
+        avg_read:
+          anyOf:
+          - type: number
+            minimum: 0.0
+          - type: 'null'
+          title: Avg Read
+        top1_read:
+          anyOf:
+          - type: number
+            minimum: 0.0
+          - type: 'null'
+          title: Top1 Read
+        rank_note:
+          type: string
+          title: Rank Note
+          default: ''
+        source_kit_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Kit Id
+        source_title:
+          type: string
+          title: Source Title
+          default: ''
+      type: object
+      required:
+      - summary
+      title: EvidenceMeta
+      description: Mandatory empirical provenance for every template (anti-hallucination
+        rule).
     FactionBond:
       properties:
         source:
@@ -2748,6 +3393,240 @@ components:
       - must_hit
       - hook_type
       title: GoldenChapterBeat
+    GoldenChapterSkeleton:
+      properties:
+        chapter_num:
+          type: integer
+          maximum: 3.0
+          minimum: 1.0
+          title: Chapter Num
+        title:
+          type: string
+          title: Title
+          default: ''
+        must_hit:
+          type: string
+          title: Must Hit
+          default: ''
+        hook:
+          type: string
+          title: Hook
+          default: ''
+      type: object
+      required:
+      - chapter_num
+      title: GoldenChapterSkeleton
+    GuidedGenerateGroupRequest:
+      properties:
+        group_num:
+          type: integer
+          maximum: 3.0
+          minimum: 1.0
+          title: Group Num
+      type: object
+      required:
+      - group_num
+      title: GuidedGenerateGroupRequest
+    GuidedInstantiateRequest:
+      properties:
+        branch_mode:
+          type: string
+          enum:
+          - A_gold_first
+          - B_outline_first
+          title: Branch Mode
+          default: B_outline_first
+        title_override:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Title Override
+        author:
+          type: string
+          title: Author
+          default: ''
+      type: object
+      title: GuidedInstantiateRequest
+    GuidedInstantiateResponse:
+      properties:
+        book_id:
+          type: string
+          title: Book Id
+        kit_id:
+          type: string
+          title: Kit Id
+        title:
+          type: string
+          title: Title
+        branch_mode:
+          type: string
+          enum:
+          - A_gold_first
+          - B_outline_first
+          title: Branch Mode
+        volumes_created:
+          type: integer
+          title: Volumes Created
+        chapters_seeded:
+          type: integer
+          title: Chapters Seeded
+        trend_profile_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Trend Profile Id
+        trend_profile_version:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Trend Profile Version
+        blueprint:
+          additionalProperties: true
+          type: object
+          title: Blueprint
+      type: object
+      required:
+      - book_id
+      - kit_id
+      - title
+      - branch_mode
+      - volumes_created
+      - chapters_seeded
+      - blueprint
+      title: GuidedInstantiateResponse
+    GuidedSessionCreateRequest:
+      properties:
+        title:
+          type: string
+          title: Title
+          default: ''
+        idea:
+          type: string
+          title: Idea
+          default: ''
+        platform_target:
+          type: string
+          enum:
+          - fanqie
+          - qidian
+          - custom
+          title: Platform Target
+          default: fanqie
+        template_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Template Id
+      type: object
+      title: GuidedSessionCreateRequest
+    GuidedSessionResponse:
+      properties:
+        session_id:
+          type: string
+          title: Session Id
+        kit_id:
+          type: string
+          title: Kit Id
+        title:
+          type: string
+          title: Title
+        idea:
+          type: string
+          title: Idea
+        platform_target:
+          type: string
+          enum:
+          - fanqie
+          - qidian
+          - custom
+          title: Platform Target
+        steps:
+          items:
+            $ref: '#/components/schemas/GuidedStepState'
+          type: array
+          title: Steps
+        version:
+          type: integer
+          title: Version
+          default: 1
+      type: object
+      required:
+      - session_id
+      - kit_id
+      - title
+      - idea
+      - platform_target
+      - steps
+      title: GuidedSessionResponse
+    GuidedStepPatchRequest:
+      properties:
+        content:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Content
+        skip:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Skip
+      type: object
+      title: GuidedStepPatchRequest
+    GuidedStepRegenerateRequest:
+      properties:
+        hint:
+          type: string
+          title: Hint
+          default: ''
+      type: object
+      title: GuidedStepRegenerateRequest
+    GuidedStepState:
+      properties:
+        step_num:
+          type: integer
+          maximum: 9.0
+          minimum: 1.0
+          title: Step Num
+        group_num:
+          type: integer
+          maximum: 3.0
+          minimum: 1.0
+          title: Group Num
+        group_title:
+          type: string
+          title: Group Title
+        title:
+          type: string
+          title: Title
+        description:
+          type: string
+          title: Description
+        optional:
+          type: boolean
+          title: Optional
+          default: false
+        status:
+          type: string
+          enum:
+          - empty
+          - draft
+          - edited
+          - skipped
+          title: Status
+          default: empty
+        content:
+          additionalProperties: true
+          type: object
+          title: Content
+      type: object
+      required:
+      - step_num
+      - group_num
+      - group_title
+      - title
+      - description
+      title: GuidedStepState
     HTTPValidationError:
       properties:
         detail:
@@ -2782,6 +3661,66 @@ components:
       - title
       - rule
       title: HardConstraintRuleSchema
+    ImportTemplateCandidateRequest:
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Name
+        platform_target:
+          type: string
+          enum:
+          - fanqie
+          - qidian
+          - custom
+          title: Platform Target
+          default: fanqie
+        subgenre:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Subgenre
+        source_type:
+          type: string
+          enum:
+          - radar_verified
+          - deconstruct_verified
+          - classic_proven
+          title: Source Type
+          default: radar_verified
+        evidence_meta:
+          $ref: '#/components/schemas/EvidenceMeta'
+        is_evergreen:
+          type: boolean
+          title: Is Evergreen
+          default: false
+        structure_skeleton:
+          $ref: '#/components/schemas/StructureSkeleton'
+        default_profile_preset:
+          type: string
+          title: Default Profile Preset
+          default: fanqie_gaowu_v1
+        default_profile_overrides:
+          additionalProperties: true
+          type: object
+          title: Default Profile Overrides
+        status:
+          type: string
+          enum:
+          - draft
+          - published
+          - archived
+          title: Status
+          default: draft
+      type: object
+      required:
+      - name
+      - subgenre
+      - evidence_meta
+      title: ImportTemplateCandidateRequest
+      description: Reserved payload for novel-radar to push draft empirical template
+        candidates.
     InstantiateBookRequest:
       properties:
         branch_mode:
@@ -3202,6 +4141,170 @@ components:
           $ref: '#/components/schemas/ChapterRhythm'
       type: object
       title: PacingContract
+    PlanAnswerEntry:
+      properties:
+        step:
+          type: integer
+          title: Step
+        key:
+          type: string
+          title: Key
+        question:
+          type: string
+          title: Question
+        answer:
+          type: string
+          title: Answer
+      type: object
+      required:
+      - step
+      - key
+      - question
+      - answer
+      title: PlanAnswerEntry
+    PlanModeAnswerRequest:
+      properties:
+        answer:
+          type: string
+          maxLength: 1500
+          minLength: 1
+          title: Answer
+      type: object
+      required:
+      - answer
+      title: PlanModeAnswerRequest
+    PlanModeResponse:
+      properties:
+        session_id:
+          type: string
+          title: Session Id
+        kit_id:
+          type: string
+          title: Kit Id
+        platform_target:
+          type: string
+          enum:
+          - fanqie
+          - qidian
+          - custom
+          title: Platform Target
+        idea:
+          type: string
+          title: Idea
+        current_step:
+          type: integer
+          maximum: 5.0
+          minimum: 1.0
+          title: Current Step
+        completed:
+          type: boolean
+          title: Completed
+          default: false
+        answers:
+          items:
+            $ref: '#/components/schemas/PlanAnswerEntry'
+          type: array
+          title: Answers
+        next_question:
+          anyOf:
+          - $ref: '#/components/schemas/PlanQuestion'
+          - type: 'null'
+        blueprint:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Blueprint
+        trend_profile_draft:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Trend Profile Draft
+      type: object
+      required:
+      - session_id
+      - kit_id
+      - platform_target
+      - idea
+      - current_step
+      title: PlanModeResponse
+    PlanModeSparksResponse:
+      properties:
+        session_id:
+          type: string
+          title: Session Id
+        step:
+          type: integer
+          title: Step
+        sparks:
+          items:
+            type: string
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: Sparks
+      type: object
+      required:
+      - session_id
+      - step
+      - sparks
+      title: PlanModeSparksResponse
+    PlanModeStartRequest:
+      properties:
+        idea:
+          type: string
+          maxLength: 1000
+          minLength: 1
+          title: Idea
+        platform_target:
+          type: string
+          enum:
+          - fanqie
+          - qidian
+          - custom
+          title: Platform Target
+          default: fanqie
+        title_hint:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Title Hint
+      type: object
+      required:
+      - idea
+      title: PlanModeStartRequest
+    PlanQuestion:
+      properties:
+        step:
+          type: integer
+          maximum: 5.0
+          minimum: 1.0
+          title: Step
+        key:
+          type: string
+          title: Key
+        title:
+          type: string
+          title: Title
+        prompt:
+          type: string
+          title: Prompt
+        options:
+          items:
+            type: string
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: Options
+      type: object
+      required:
+      - step
+      - key
+      - title
+      - prompt
+      - options
+      title: PlanQuestion
     PlanningKitSummary:
       properties:
         id:
@@ -3762,6 +4865,41 @@ components:
       - protagonist_cards
       - golden_finger_cards
       title: SparkCardDrawResponse
+    StructureSkeleton:
+      properties:
+        core_promise:
+          type: string
+          title: Core Promise
+          default: ''
+        golden_three_chapters:
+          items:
+            $ref: '#/components/schemas/GoldenChapterSkeleton'
+          type: array
+          title: Golden Three Chapters
+        climax_cycle_30:
+          type: string
+          title: Climax Cycle 30
+          default: ''
+        golden_finger_paradigm:
+          type: string
+          title: Golden Finger Paradigm
+          default: ''
+        golden_finger_limits:
+          type: string
+          title: Golden Finger Limits
+          default: ''
+        antagonist_ladder:
+          items:
+            type: string
+          type: array
+          title: Antagonist Ladder
+        tags:
+          items:
+            type: string
+          type: array
+          title: Tags
+      type: object
+      title: StructureSkeleton
     StyleLexicon:
       properties:
         banned_phrases_top:
@@ -3780,6 +4918,135 @@ components:
           title: Tone Anchor Samples
       type: object
       title: StyleLexicon
+    TemplateFromKitRequest:
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Name
+        platform_target:
+          type: string
+          enum:
+          - fanqie
+          - qidian
+          - custom
+          title: Platform Target
+          default: fanqie
+        subgenre:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Subgenre
+        source_type:
+          type: string
+          enum:
+          - radar_verified
+          - deconstruct_verified
+          - classic_proven
+          title: Source Type
+          default: deconstruct_verified
+        evidence_summary:
+          type: string
+          maxLength: 500
+          minLength: 1
+          title: Evidence Summary
+        is_evergreen:
+          type: boolean
+          title: Is Evergreen
+          default: false
+        default_profile_preset:
+          type: string
+          title: Default Profile Preset
+          default: fanqie_gaowu_v1
+        default_profile_overrides:
+          additionalProperties: true
+          type: object
+          title: Default Profile Overrides
+        structure_skeleton:
+          anyOf:
+          - $ref: '#/components/schemas/StructureSkeleton'
+          - type: 'null'
+        status:
+          type: string
+          enum:
+          - draft
+          - published
+          - archived
+          title: Status
+          default: published
+      type: object
+      required:
+      - name
+      - subgenre
+      - evidence_summary
+      title: TemplateFromKitRequest
+    TemplateToKitRequest:
+      properties:
+        title_override:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Title Override
+        core_hook_override:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Core Hook Override
+        golden_finger_override:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Golden Finger Override
+        platform_target_override:
+          anyOf:
+          - type: string
+            enum:
+            - fanqie
+            - qidian
+            - custom
+          - type: 'null'
+          title: Platform Target Override
+      type: object
+      title: TemplateToKitRequest
+    TemplateToKitResponse:
+      properties:
+        kit_id:
+          type: string
+          title: Kit Id
+        template_id:
+          type: string
+          title: Template Id
+        source_mode:
+          type: string
+          title: Source Mode
+          default: spark_card
+        platform_target:
+          type: string
+          enum:
+          - fanqie
+          - qidian
+          - custom
+          title: Platform Target
+        blueprint:
+          additionalProperties: true
+          type: object
+          title: Blueprint
+        deconstruction_notes:
+          additionalProperties: true
+          type: object
+          title: Deconstruction Notes
+        extracted_style:
+          additionalProperties: true
+          type: object
+          title: Extracted Style
+      type: object
+      required:
+      - kit_id
+      - template_id
+      - platform_target
+      - blueprint
+      title: TemplateToKitResponse
     TrendProfileCreate:
       properties:
         name:

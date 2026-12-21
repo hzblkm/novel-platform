@@ -60,6 +60,9 @@ async def prepare_test_database():
     v16_migration = (
         Path(__file__).resolve().parents[2] / "migrations" / "v16_trend_style_profile.sql"
     ).read_text(encoding="utf-8")
+    v17_migration = (
+        Path(__file__).resolve().parents[2] / "migrations" / "v17_book_templates.sql"
+    ).read_text(encoding="utf-8")
     conn = await asyncpg.connect(
         "postgresql://novel:novel_dev_pass@localhost:5432/novel_test"
     )
@@ -68,6 +71,7 @@ async def prepare_test_database():
         await conn.execute(schema)
         await conn.execute(v15_migration)
         await conn.execute(v16_migration)
+        await conn.execute(v17_migration)
     finally:
         await conn.close()
     yield
@@ -75,8 +79,12 @@ async def prepare_test_database():
 
 @pytest.fixture(autouse=True)
 async def reset_database():
+    from app.modules.templates.seeds import ensure_seed_templates
+
     store = get_store()
     await store.execute("TRUNCATE TABLE " + ", ".join(TABLES) + " CASCADE")
+    await store.execute("DELETE FROM book_templates WHERE workspace_id IS NOT NULL")
+    await ensure_seed_templates(store)
     await store.execute(
         "INSERT INTO workspaces (id, name, slug, owner_id, created_by) "
         "VALUES (:id, 'dev', :slug, :uid, :uid)",

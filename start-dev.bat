@@ -39,6 +39,10 @@ docker compose exec -T postgres psql -U novel -d novel_db -v ON_ERROR_STOP=1 < "
 if errorlevel 1 (
     echo [WARN] Could not apply v16 migration via docker compose exec; continuing...
 )
+docker compose exec -T postgres psql -U novel -d novel_db -v ON_ERROR_STOP=1 < "%ROOT_DIR%backend\migrations\v17_book_templates.sql"
+if errorlevel 1 (
+    echo [WARN] Could not apply v17 migration via docker compose exec; continuing...
+)
 
 echo [3/5] Stopping any stale Novel Platform processes...
 taskkill /FI "WINDOWTITLE eq Novel Platform - *" /F /T >nul 2>&1
