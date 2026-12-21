@@ -50,7 +50,23 @@ export function VolumeChapterTree() {
       </div>
 
       <div className="max-h-[210px] overflow-y-auto px-2 pb-2.5">
-        {volumes.map((vol) => {
+        {volumes.every((v) => v.chapters.length === 0) ? (
+          <div className="mx-1 rounded-lg border border-dashed border-stone-300 bg-background/60 p-3 text-center">
+            <p className="text-[11px] text-muted-foreground">
+              当前作品暂无章节，先创建第 1 章即可开始写作。
+            </p>
+            <button
+              id="btn-empty-create-chapter-1"
+              type="button"
+              onClick={() => void createNextChapter()}
+              className="mt-2 inline-flex items-center gap-1 rounded-md bg-teal-700 px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-teal-800"
+            >
+              <Plus className="h-3 w-3" />
+              创建第 1 章
+            </button>
+          </div>
+        ) : (
+          volumes.map((vol) => {
           const isCollapsed = Boolean(collapsedVols[vol.id])
           return (
             <div key={vol.id} className="mb-1">
@@ -152,7 +168,8 @@ export function VolumeChapterTree() {
               )}
             </div>
           )
-        })}
+        })
+        )}
       </div>
     </div>
   )

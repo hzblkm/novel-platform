@@ -29,11 +29,15 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [2/5] Applying v1.5 incremental PostgreSQL DDL (idempotent)...
+echo [2/5] Applying v1.5 / v1.6 incremental PostgreSQL DDL (idempotent)...
 powershell -NoProfile -Command "for ($i=0; $i -lt 15; $i++) { docker compose exec -T postgres pg_isready -U novel -d novel_db *> $null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep -Seconds 1 }"
 docker compose exec -T postgres psql -U novel -d novel_db -v ON_ERROR_STOP=1 < "%ROOT_DIR%backend\migrations\v15_prewriting_outline.sql"
 if errorlevel 1 (
     echo [WARN] Could not apply v15 migration via docker compose exec; continuing...
+)
+docker compose exec -T postgres psql -U novel -d novel_db -v ON_ERROR_STOP=1 < "%ROOT_DIR%backend\migrations\v16_trend_style_profile.sql"
+if errorlevel 1 (
+    echo [WARN] Could not apply v16 migration via docker compose exec; continuing...
 )
 
 echo [3/5] Stopping any stale Novel Platform processes...

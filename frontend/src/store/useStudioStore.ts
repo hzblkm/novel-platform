@@ -618,6 +618,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
           window.localStorage.setItem(ACTIVE_BOOK_STORAGE_KEY, bookId)
           window.localStorage.setItem(ACTIVE_CHAPTER_STORAGE_KEY, String(chosenChapter.number))
           editorBridge?.loadChapterContent(chosenChapter.content)
+        } else {
+          window.localStorage.setItem(ACTIVE_BOOK_STORAGE_KEY, bookId)
+          window.localStorage.setItem(ACTIVE_CHAPTER_STORAGE_KEY, '1')
+          editorBridge?.loadChapterContent('')
         }
       } catch (err) {
         get().showToast(
@@ -921,8 +925,15 @@ export const useStudioStore = create<StudioState>((set, get) => {
               books: [proj, ...s.books],
               activeBookId: proj.id,
               worldBible: proj.worldBible,
+              volumes: [],
+              activeChapterId: '',
+              factSnapshot: LIVE_EMPTY_SNAPSHOT,
+              openLoops: [],
+              loreDocuments: [],
               stylePreset: defaultStylePreset,
+              instruction: '',
               isBookSwitcherOpen: false,
+              workflowId: null,
               workflowStep: 'idle',
               workflowLabel: '就绪 · 等待生成本章',
               workflowProgress: 0,
@@ -935,7 +946,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
               gateWarnings: [],
               deslopDiffs: [],
               activeIssueId: null,
+              liveWordCount: 0,
+              cursorParagraphIndex: 0,
             }))
+            editorBridge?.loadChapterContent('')
             void get().loadBookTrendProfile(null)
             await get().refreshActiveBook(proj.id, 1)
             get().showToast(`已创建新作品《${proj.worldBible.title}》并落库 PostgreSQL`, 'success')
@@ -2078,10 +2092,17 @@ export const useStudioStore = create<StudioState>((set, get) => {
               ...LIVE_EMPTY_WORLD_BIBLE,
               title,
             },
+            volumes: [],
+            activeChapterId: '',
+            factSnapshot: LIVE_EMPTY_SNAPSHOT,
+            openLoops: [],
+            loreDocuments: [],
             stylePreset: target?.worldBible.defaultStylePreset ?? 'fierce_action',
             activeBranchMode: branchMode,
             activeWorkspaceView: 'studio',
             isOutlineDrawerOpen: Boolean(openOutlineAfter ?? branchMode === 'B_outline_first'),
+            instruction: '',
+            workflowId: null,
             workflowStep: 'idle',
             workflowLabel: '就绪 · 等待生成本章',
             workflowProgress: 0,
@@ -2094,7 +2115,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
             gateWarnings: [],
             deslopDiffs: [],
             activeIssueId: null,
+            liveWordCount: 0,
+            cursorParagraphIndex: 0,
           })
+          editorBridge?.loadChapterContent('')
           void get().loadBookTrendProfile(trendProfileId ?? target?.trend_profile_id ?? null)
           await get().refreshActiveBook(bookId, 1)
           get().showToast(
@@ -2154,7 +2178,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         volumes: [
           {
             id: firstVolId,
-            title: '第一卷 · 幽林斩枷',
+            title: '第一卷',
             order: 1,
             chapters,
           },
@@ -2204,6 +2228,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         activeWorkspaceView: 'studio',
         isOutlineDrawerOpen: Boolean(openOutlineAfter ?? branchMode === 'B_outline_first'),
         instruction: `严格遵循《${title}》立项蓝图与开篇节奏规范撰写第1章`,
+        workflowId: null,
         workflowStep: 'idle',
         workflowLabel: '就绪 · 等待生成本章',
         workflowProgress: 0,
@@ -2217,6 +2242,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         deslopDiffs: [],
         activeIssueId: null,
         liveWordCount: 0,
+        cursorParagraphIndex: 0,
       })
       void get().loadBookTrendProfile(trendProfileId ?? null)
       editorBridge?.loadChapterContent('')
