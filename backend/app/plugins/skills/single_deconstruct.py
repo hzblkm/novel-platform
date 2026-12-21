@@ -109,6 +109,85 @@ def _detect_chapter_segments(sample_text: str) -> list[dict[str, Any]]:
     return beats
 
 
+def extract_tone_anchor_samples(sample_text: str) -> list[str]:
+    """Slice 1-2 representative 120-260 char prose excerpts directly from sample_text."""
+    cleaned = sample_text.strip()
+    if len(cleaned) < 20:
+        return []
+
+    paragraphs = [p.strip() for p in cleaned.splitlines() if p.strip()]
+    if not paragraphs:
+        return [cleaned[:240]]
+
+    windows: list[str] = []
+    idx = 0
+    while idx < len(paragraphs) and len(windows) < 4:
+        buf = paragraphs[idx]
+        idx += 1
+        while idx < len(paragraphs) and len(buf) < 120:
+            candidate = f"{buf}\n{paragraphs[idx]}"
+            if len(candidate) > 260 and len(buf) >= 25:
+                break
+            buf = candidate
+            idx += 1
+        if len(buf) > 260:
+            cut = buf[:260]
+            last_punct = max(cut.rfind("。"), cut.rfind("！"), cut.rfind("？"), cut.rfind("\n"))
+            if last_punct >= 60:
+                cut = cut[: last_punct + 1]
+            buf = cut.strip()
+        if len(buf) >= 20 and buf not in windows:
+            windows.append(buf)
+
+    if not windows:
+        return [cleaned[:240]] if len(cleaned) >= 20 else []
+
+    if len(windows) == 1:
+        return windows[:1]
+
+    # Prefer opening window + the best distinct dialogue/action slice later in the sample
+    first = windows[0]
+    rest = sorted(
+        windows[1:],
+        key=lambda w: (int(bool(_DIALOGUE_RE.search(w))), len(w)),
+        reverse=True,
+    )
+    second = rest[0]
+    if second == first:
+        return [first]
+    return [first, second]
+
+
+def extract_golden_three_beats(
+    segments: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Convert deconstructed opening segments into structured golden_3_chapters beats."""
+    beats: list[dict[str, Any]] = []
+    for seg in segments[:3]:
+        seg_num = int(seg.get("segment_index") or (len(beats) + 1))
+        if seg_num not in (1, 2, 3):
+            continue
+        opening = str(seg.get("opening_snippet") or "").strip()
+        ending = str(seg.get("ending_hook_snippet") or "").strip()
+        char_count = int(seg.get("char_count") or 0)
+        beats.append(
+            {
+                "chapter_num": seg_num,
+                "must_hit": (
+                    f"第{seg_num}节段（对标约{char_count}字）从「{opening}」切入冲突与现场推进"
+                    if opening
+                    else f"第{seg_num}章快速推进核心冲突（约{char_count}字）"
+                ),
+                "hook_type": (
+                    f"悬念断章锚点：「{ending}」"
+                    if ending
+                    else "危机升级或信息差反转收尾"
+                ),
+            }
+        )
+    return beats
+
+
 def run_single_deconstruct_blueprint(
     kit_id: str,
     *,
@@ -130,6 +209,8 @@ def run_single_deconstruct_blueprint(
 
     style_profile = extract_style_fingerprint(sample_text)
     segments = _detect_chapter_segments(sample_text)
+    tone_anchor_samples = extract_tone_anchor_samples(sample_text)
+    golden_3_chapters = extract_golden_three_beats(segments)
 
     if not tags:
         tags = list(dict.fromkeys([genre.split("·")[0].strip(), *style_profile["tone_keywords"][:3], "拆书仿写"]))[:5]
@@ -252,8 +333,21 @@ def run_single_deconstruct_blueprint(
 
     deconstruction_notes = {
         "benchmark_title": benchmark_title,
+        "genre": genre,
         "norm_markdown": norm_markdown,
         "chapter_beats_pattern": segments,
+        "golden_3_chapters": golden_3_chapters,
+        "tone_anchor_samples": tone_anchor_samples,
+        "profile_draft_hints": {
+            "premise_contract": {
+                "subgenre": genre,
+                "core_hook": opening_hook,
+                "anti_trope_twist": f"复用《{benchmark_title}》{style_profile['narration_habit']}，彻底重构世界观与代价机制",
+                "hard_taboos": [c["rule"] for c in hard_constraints],
+            },
+            "golden_3_chapters": golden_3_chapters,
+            "tone_anchor_samples": tone_anchor_samples,
+        },
         "hook_analysis": {
             "segment_count": len(segments),
             "dialogue_ratio": style_profile["dialogue_ratio"],

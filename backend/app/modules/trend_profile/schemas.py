@@ -133,12 +133,51 @@ class TrendProfilePatchResponse(BaseModel):
     historical_chapters_preserved: bool = True
 
 
+class TrendProfileDraftResponse(BaseModel):
+    kit_id: str
+    source_mode: str
+    platform_target: PlatformTarget
+    preset_key: str
+    name: str
+    premise_contract: PremiseContract
+    pacing_contract: PacingContract
+    style_lexicon: StyleLexicon
+    field_sources: dict[str, str] = Field(default_factory=dict)
+
+
 class FreezeProfileRequest(BaseModel):
     platform_target: PlatformTarget = "fanqie"
     preset_key: str | None = None
     name: str | None = None
+    premise_contract: PremiseContract | None = None
+    pacing_contract: PacingContract | None = None
+    golden_3_chapters: list[GoldenChapterBeat] | None = None
+    style_lexicon: StyleLexicon | None = None
     tone_anchor_samples: list[str] | None = None
     banned_phrases_top: list[str] | None = None
+
+    @field_validator("banned_phrases_top")
+    @classmethod
+    def _validate_freeze_banned(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        cleaned = [str(item).strip() for item in value if str(item).strip()]
+        if len(cleaned) > 15:
+            raise ValueError("banned_phrases_top must contain at most 15 phrases")
+        return cleaned
+
+    @field_validator("tone_anchor_samples")
+    @classmethod
+    def _validate_freeze_samples(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        cleaned = [str(item).strip() for item in value if str(item).strip()]
+        if not 1 <= len(cleaned) <= 2:
+            raise ValueError("tone_anchor_samples must contain 1 to 2 sample excerpts")
+        for sample in cleaned:
+            if len(sample) < 20:
+                raise ValueError("each tone_anchor_sample must be at least 20 characters")
+        return cleaned
 
 
 class BindBookProfileRequest(BaseModel):

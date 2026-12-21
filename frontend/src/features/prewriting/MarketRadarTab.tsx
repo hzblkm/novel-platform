@@ -41,6 +41,7 @@ import { cn } from '@/lib/utils'
 interface MarketRadarTabProps {
   onSendConceptToWorkshop: (concept: CandidateConcept, kitId: string | null) => void
   onDirectGenerateBlueprint: (concept: CandidateConcept, kitId: string | null) => void
+  onOpenKitForBook?: (kitId: string) => void
 }
 
 type ImportMode = 'json' | 'text_csv' | 'screenshot'
@@ -380,6 +381,7 @@ function extractNormalizedRankJson(
 export function MarketRadarTab({
   onSendConceptToWorkshop,
   onDirectGenerateBlueprint,
+  onOpenKitForBook,
 }: MarketRadarTabProps) {
   const showToast = useStudioStore((s) => s.showToast)
 
@@ -1940,6 +1942,21 @@ export function MarketRadarTab({
                           #{tag}
                         </span>
                       ))}
+                    </div>
+                  )}
+                  {kit.has_blueprint && onOpenKitForBook && (
+                    <div className="mt-2 flex justify-end border-t border-border/60 pt-1.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onOpenKitForBook(kit.kit_id)
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md bg-teal-700 px-2 py-0.5 text-[10.5px] font-medium text-white transition-colors hover:bg-teal-800"
+                      >
+                        以此开书
+                        <ArrowRight className="h-3 w-3" />
+                      </button>
                     </div>
                   )}
                 </div>

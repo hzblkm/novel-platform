@@ -61,6 +61,29 @@ export function MarketRadarDirectPanel({
   const [editTags, setEditTags] = useState('')
   const [checkedPainIndices, setCheckedPainIndices] = useState<number[]>([])
 
+  // 仅保留真实扫榜档案（排除 spark_card 等 0 样本的非雷达记录）
+  const radarKits = useMemo(
+    () =>
+      kits.filter(
+        (k) =>
+          k.items_count > 0 &&
+          k.mode !== 'spark_card' &&
+          k.mode !== 'single_deconstruct'
+      ),
+    [kits]
+  )
+
+  // 自动选中最新一条有效雷达档案
+  useEffect(() => {
+    if (radarKits.length === 0) {
+      if (selectedRadarKitId) onSelectRadarKitId('')
+      return
+    }
+    if (!radarKits.some((k) => k.kit_id === selectedRadarKitId)) {
+      onSelectRadarKitId(radarKits[0].kit_id)
+    }
+  }, [radarKits, selectedRadarKitId, onSelectRadarKitId])
+
   const syncFormFromConcept = (concept: CandidateConcept | undefined) => {
     if (!concept) return
     setEditTitle(concept.title)
@@ -117,6 +140,7 @@ export function MarketRadarDirectPanel({
 
   const concepts = insights?.candidate_concepts ?? []
   const painPoints = insights?.reader_pain_points ?? []
+  const hasSelectedConcept = Boolean(selectedRadarKitId && concepts[selectedIndex])
 
   const handleSelectConcept = (idx: number) => {
     setSelectedIndex(idx)
@@ -202,30 +226,46 @@ export function MarketRadarDirectPanel({
             展开扫榜档案全部 3 组差异化脑洞，支持换一批、自由改写金手指/钩子，并将读者痛点勾选写入硬约束
           </p>
         </div>
-        <Button
-          id="btn-run-market-direct"
-          variant="teal"
-          size="sm"
-          disabled={generating || !selectedRadarKitId}
-          onClick={() => void handleRunDirectBlueprint()}
-        >
-          <Radar className="h-3.5 w-3.5" />
-          {generating ? '正在生成蓝图…' : '按当前定制生成完整蓝图'}
-        </Button>
+        <div className="flex flex-col items-end gap-1">
+          <Button
+            id="btn-run-market-direct"
+            variant="teal"
+            size="sm"
+            disabled={generating || !hasSelectedConcept}
+            title={
+              !selectedRadarKitId
+                ? '请先在「选题雷达」导入真实扫榜档案'
+                : !hasSelectedConcept
+                  ? '请先在第 2 步生成并选中一个备选脑洞'
+                  : '基于当前定制参数生成完整蓝图'
+            }
+            onClick={() => void handleRunDirectBlueprint()}
+          >
+            <Radar className="h-3.5 w-3.5" />
+            {generating ? '正在生成蓝图…' : '按当前定制生成完整蓝图'}
+          </Button>
+          {!hasSelectedConcept && (
+            <span className="text-[10.5px] text-amber-700">
+              {!selectedRadarKitId
+                ? '需先导入有效扫榜档案（样本数 > 0）'
+                : '请先在第 2 步选中或生成备选脑洞'}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* 第 1 步：选档案 */}
       <div>
         <div className="text-[11px] font-semibold text-stone-800">
-          第 1 步 · 选择工作区选题雷达档案（共 {kits.length} 份）
+          第 1 步 · 选择工作区有效扫榜档案（共 {radarKits.length} 份）
         </div>
-        {kits.length === 0 ? (
-          <div className="mt-2 rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground">
-            暂无扫榜档案，请先在「选题雷达」页导入榜单生成档案。
+        {radarKits.length === 0 ? (
+          <div className="mt-2 rounded-lg border border-dashed border-amber-300 bg-amber-50/50 p-5 text-center text-xs text-amber-900">
+            当前工作区暂无有效扫榜档案（已自动过滤 0 样本的非雷达记录）。请先前往「选题雷达」Tab 导入榜单 JSON 或粘贴榜单文本。
           </div>
         ) : (
           <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {kits.map((kit) => (
+            {radarKits.map((kit) => (
               <button
                 key={kit.kit_id}
                 type="button"

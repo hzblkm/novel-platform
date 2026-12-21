@@ -15,7 +15,7 @@ import {
   type BookBlueprint,
   type BranchMode,
 } from '@/api/prewriting'
-import type { PlatformTarget } from '@/api/trendProfile'
+import type { PlatformTarget, TrendProfileSummary } from '@/api/trendProfile'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useStudioStore } from '@/store/useStudioStore'
@@ -25,6 +25,7 @@ interface InstantiateBookModalProps {
   open: boolean
   kitId: string | null
   blueprint: BookBlueprint | null
+  frozenProfile?: TrendProfileSummary | null
   onClose: () => void
 }
 
@@ -32,13 +33,14 @@ export function InstantiateBookModal({
   open,
   kitId,
   blueprint,
+  frozenProfile,
   onClose,
 }: InstantiateBookModalProps) {
   const registerInstantiatedBook = useStudioStore((s) => s.registerInstantiatedBook)
   const showToast = useStudioStore((s) => s.showToast)
 
   const [branchMode, setBranchMode] = useState<BranchMode>('A_gold_first')
-  const [platformChoice, setPlatformChoice] = useState<PlatformTarget | 'none'>('fanqie')
+  const [platformChoice, setPlatformChoice] = useState<PlatformTarget | 'none' | 'frozen'>('fanqie')
   const [titleOverride, setTitleOverride] = useState('')
   const [author, setAuthor] = useState('墨衡作者')
   const [submitting, setSubmitting] = useState(false)
@@ -46,8 +48,9 @@ export function InstantiateBookModal({
   useEffect(() => {
     if (open && blueprint) {
       setTitleOverride(blueprint.title)
+      setPlatformChoice(frozenProfile ? 'frozen' : 'fanqie')
     }
-  }, [open, blueprint])
+  }, [open, blueprint, frozenProfile])
 
   if (!open || !blueprint) return null
 
@@ -61,7 +64,12 @@ export function InstantiateBookModal({
           branch_mode: branchMode,
           title_override: titleOverride.trim() || blueprint.title,
           author: author.trim() || undefined,
-          platform_target: platformChoice === 'none' ? undefined : platformChoice,
+          trend_profile_id:
+            platformChoice === 'frozen' && frozenProfile ? frozenProfile.profile_id : undefined,
+          platform_target:
+            platformChoice === 'none' || platformChoice === 'frozen'
+              ? undefined
+              : platformChoice,
         },
         blueprint
       )
@@ -193,6 +201,38 @@ export function InstantiateBookModal({
               绑定目标平台风向与文风契约（TrendStyleProfile · ledger &gt; profile）
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {frozenProfile && (
+                <button
+                  id="radio-platform-frozen"
+                  type="button"
+                  onClick={() => setPlatformChoice('frozen')}
+                  className={cn(
+                    'col-span-full flex flex-col rounded-lg border p-2.5 text-left transition-all',
+                    platformChoice === 'frozen'
+                      ? 'border-teal-600 bg-teal-50/80 ring-2 ring-teal-500/40'
+                      : 'border-border bg-card hover:border-teal-300'
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-stone-900">
+                      使用已冻结人工拍板契约：《{frozenProfile.name}》（推荐）
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant="amber" className="font-mono text-[9.5px]">
+                        {frozenProfile.platform_target} · v{frozenProfile.version}
+                      </Badge>
+                      {platformChoice === 'frozen' && (
+                        <CheckCircle2 className="h-4 w-4 text-teal-700" />
+                      )}
+                    </div>
+                  </div>
+                  <span className="mt-1 text-[10.5px] text-stone-700">
+                    核心梗：{frozenProfile.premise_contract.core_hook.slice(0, 72)} · 禁用词{' '}
+                    {frozenProfile.style_lexicon.banned_phrases_top.length} 条 · 语感范文{' '}
+                    {frozenProfile.style_lexicon.tone_anchor_samples.length} 段
+                  </span>
+                </button>
+              )}
               {[
                 {
                   key: 'fanqie' as const,

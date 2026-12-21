@@ -131,6 +131,16 @@ def _kit_to_source_dict(kit: dict[str, Any], *, elements: list[str] | None = Non
         "golden_finger": dict(bp.get("golden_finger") or {}),
         "opening_hook": str(bp.get("opening_hook") or ""),
         "style_profile": dict(style) if isinstance(style, dict) else {},
+        "tone_anchor_samples": [
+            str(s).strip()
+            for s in (notes.get("tone_anchor_samples") or [])
+            if isinstance(s, str) and len(s.strip()) >= 20
+        ][:2],
+        "golden_3_chapters": [
+            dict(item)
+            for item in (notes.get("golden_3_chapters") or [])
+            if isinstance(item, dict) and item.get("chapter_num") in (1, 2, 3)
+        ],
         "elements": list(elements or []),
         "element_focus": element_focus,
     }
@@ -741,6 +751,56 @@ async def run_forge_remix_blueprint(
         kit_id=kit_id,
     )
 
+    # Derive tone_anchor_samples & golden_3_chapters for downstream TrendStyleProfile prefill
+    remixed_tone_samples: list[str] = []
+    for src, _ in style_contributors:
+        for sample in src.get("tone_anchor_samples") or []:
+            cleaned_s = str(sample).strip()
+            if len(cleaned_s) >= 20 and cleaned_s not in remixed_tone_samples:
+                remixed_tone_samples.append(cleaned_s)
+            if len(remixed_tone_samples) >= 2:
+                break
+        if len(remixed_tone_samples) >= 2:
+            break
+    if not remixed_tone_samples:
+        for src in sources:
+            for sample in src.get("tone_anchor_samples") or []:
+                cleaned_s = str(sample).strip()
+                if len(cleaned_s) >= 20 and cleaned_s not in remixed_tone_samples:
+                    remixed_tone_samples.append(cleaned_s)
+                if len(remixed_tone_samples) >= 2:
+                    break
+            if len(remixed_tone_samples) >= 2:
+                break
+    if not remixed_tone_samples:
+        remixed_tone_samples = [
+            f"在{genre}的压迫舞台上，{protagonist['name']}没有退路。"
+            f"他盯着手里的「{golden_finger['name']}」，冷声压下场上躁动："
+            f"“要算账，先拿出你的筹码。”话音未落，第一道危机已砸至身前。"
+        ]
+
+    pacing_golden = list(pacing_src.get("golden_3_chapters") or [])
+    if len(pacing_golden) >= 2:
+        remixed_golden_3 = pacing_golden[:3]
+    else:
+        remixed_golden_3 = [
+            {
+                "chapter_num": 1,
+                "must_hit": f"融合《{world_src['title']}》高压设定，以「{protagonist['initial_situation']}」切入第1章危机",
+                "hook_type": "即时危机倒计时+主角异常反应断章",
+            },
+            {
+                "chapter_num": 2,
+                "must_hit": f"沿《{pacing_src['title']}》节奏亮出「{golden_finger['name']}」核心机制并兑现首次反杀",
+                "hook_type": "机制代价暴露+更高危敌对势力登场",
+            },
+            {
+                "chapter_num": 3,
+                "must_hit": f"承接《{emotion_src['title']}》情绪张力完成首轮清算，展开第一卷主线局势",
+                "hook_type": "新阶段利益筹码与悬念反转",
+            },
+        ]
+
     deconstruction_notes = {
         "recipe": frontend_recipe,
         "remix_recipe": recipe_entries,
@@ -750,5 +810,17 @@ async def run_forge_remix_blueprint(
         "anti_collision_rules": anti_collision_rules,
         "anti_collision_strategy": anti_collision_rules,
         "norm_markdown": norm_markdown,
+        "tone_anchor_samples": remixed_tone_samples[:2],
+        "golden_3_chapters": remixed_golden_3,
+        "profile_draft_hints": {
+            "premise_contract": {
+                "subgenre": genre,
+                "core_hook": opening_hook,
+                "anti_trope_twist": "；".join(anti_collision_rules[:2]),
+                "hard_taboos": [c["rule"] for c in hard_constraints],
+            },
+            "golden_3_chapters": remixed_golden_3,
+            "tone_anchor_samples": remixed_tone_samples[:2],
+        },
     }
     return blueprint, deconstruction_notes, style_profile

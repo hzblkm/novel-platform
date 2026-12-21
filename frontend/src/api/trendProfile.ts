@@ -39,6 +39,30 @@ export interface StyleLexicon {
   tone_anchor_samples: string[]
 }
 
+export interface TrendProfileDraftResponse {
+  kit_id: string
+  source_mode: string
+  platform_target: PlatformTarget
+  preset_key: string
+  name: string
+  premise_contract: PremiseContract
+  pacing_contract: PacingContract
+  style_lexicon: StyleLexicon
+  field_sources: Record<string, string>
+}
+
+export interface FreezeProfilePayload {
+  platform_target: PlatformTarget
+  preset_key?: string | null
+  name?: string | null
+  premise_contract?: PremiseContract | null
+  pacing_contract?: PacingContract | null
+  golden_3_chapters?: GoldenChapterBeat[] | null
+  style_lexicon?: StyleLexicon | null
+  tone_anchor_samples?: string[] | null
+  banned_phrases_top?: string[] | null
+}
+
 export interface TrendProfilePreset {
   preset_key: string
   name: string
@@ -309,19 +333,132 @@ export async function getTrendProfile(profileId: string): Promise<TrendProfileSu
   )
 }
 
+export async function getKitProfileDraft(
+  kitId: string,
+  params: {
+    platform_target?: PlatformTarget
+    preset_key?: string | null
+  } = {},
+  mockFallback?: {
+    title?: string
+    genre?: string
+    logline?: string
+    opening_three_chapters?: Array<{ chapter_num: number; title?: string; summary?: string }>
+    hard_constraints?: Array<{ rule?: string }>
+    opening_and_pacing_spec_md?: string
+    dialogue_ratio?: number
+    avg_sentence_length?: number
+  }
+): Promise<TrendProfileDraftResponse> {
+  const platform = params.platform_target ?? 'fanqie'
+  if (IS_MOCK_MODE) {
+    const preset =
+      MOCK_TREND_PRESETS.find((p) => p.preset_key === params.preset_key) ??
+      MOCK_TREND_PRESETS.find((p) => p.platform_target === platform) ??
+      MOCK_TREND_PRESETS[0]
+
+    const extractedTaboos = (mockFallback?.hard_constraints ?? [])
+      .map((c) => String(c.rule ?? '').trim())
+      .filter(Boolean)
+    const extractedGolden = (mockFallback?.opening_three_chapters ?? [])
+      .filter((ch) => [1, 2, 3].includes(Number(ch.chapter_num)) && (ch.summary || ch.title))
+      .map((ch) => ({
+        chapter_num: Number(ch.chapter_num) as 1 | 2 | 3,
+        must_hit: String(ch.summary || ch.title || '').trim(),
+        hook_type: ch.title ? `节拍锚点：${ch.title}` : '危机反转与悬念断章',
+      }))
+    const mergedGolden = [1, 2, 3].map((n) => {
+      const hit = extractedGolden.find((b) => b.chapter_num === n)
+      if (hit) return hit
+      return (
+        preset.pacing_contract.golden_3_chapters.find((b) => b.chapter_num === n) ?? {
+          chapter_num: n as 1 | 2 | 3,
+          must_hit: `第${n}章推进核心矛盾`,
+          hook_type: '悬念断章',
+        }
+      )
+    })
+    const rawMd = String(mockFallback?.opening_and_pacing_spec_md ?? '').trim()
+    const toneSamples =
+      rawMd.length >= 25
+        ? [rawMd.replace(/#+\s*/g, '').slice(0, 220).trim()]
+        : structuredClone(preset.style_lexicon.tone_anchor_samples)
+
+    const rhythm = structuredClone(preset.pacing_contract.chapter_rhythm)
+    if (
+      typeof mockFallback?.dialogue_ratio === 'number' &&
+      mockFallback.dialogue_ratio >= 0.05 &&
+      mockFallback.dialogue_ratio <= 0.75
+    ) {
+      rhythm.min_dialogue_ratio = Number(
+        Math.max(0.16, mockFallback.dialogue_ratio * 0.9).toFixed(2)
+      )
+    }
+
+    return {
+      kit_id: kitId,
+      source_mode: 'mock_workshop',
+      platform_target: platform,
+      preset_key: params.preset_key ?? preset.preset_key,
+      name: `${mockFallback?.title?.trim() || '立项契约'} · ${platform === 'qidian' ? '起点' : '番茄'}契约`,
+      premise_contract: {
+        subgenre: mockFallback?.genre?.trim() || preset.premise_contract.subgenre,
+        core_hook: mockFallback?.logline?.trim() || preset.premise_contract.core_hook,
+        anti_trope_twist: preset.premise_contract.anti_trope_twist,
+        hard_taboos:
+          extractedTaboos.length > 0
+            ? extractedTaboos.slice(0, 8)
+            : structuredClone(preset.premise_contract.hard_taboos),
+      },
+      pacing_contract: {
+        golden_3_chapters: mergedGolden,
+        chapter_rhythm: rhythm,
+      },
+      style_lexicon: {
+        banned_phrases_top: [...preset.style_lexicon.banned_phrases_top],
+        banned_phrases_full_ref: preset.style_lexicon.banned_phrases_full_ref,
+        tone_anchor_samples: toneSamples,
+      },
+      field_sources: {
+        premise_contract: mockFallback?.logline ? 'kit+preset' : `preset:${preset.preset_key}`,
+        golden_3_chapters:
+          extractedGolden.length === 3
+            ? 'kit:workshop'
+            : extractedGolden.length > 0
+              ? 'kit+preset'
+              : `preset:${preset.preset_key}`,
+        tone_anchor_samples: rawMd.length >= 25 ? 'kit:workshop' : `preset:${preset.preset_key}`,
+      },
+    }
+  }
+
+  const qs = new URLSearchParams({ platform_target: platform })
+  if (params.preset_key) qs.set('preset_key', params.preset_key)
+  return trendFetch<TrendProfileDraftResponse>(
+    `/api/v1/prewriting/kits/${encodeURIComponent(kitId)}/profile-draft?${qs.toString()}`
+  )
+}
+
 export async function freezeKitToProfile(
   kitId: string,
-  payload: {
-    platform_target: PlatformTarget
-    preset_key?: string | null
-    name?: string | null
-  }
+  payload: FreezeProfilePayload
 ): Promise<TrendProfileSummary> {
   if (IS_MOCK_MODE) {
     const preset =
       MOCK_TREND_PRESETS.find((p) => p.preset_key === payload.preset_key) ??
       MOCK_TREND_PRESETS.find((p) => p.platform_target === payload.platform_target) ??
       MOCK_TREND_PRESETS[0]
+    const basePacing = structuredClone(payload.pacing_contract ?? preset.pacing_contract)
+    if (payload.golden_3_chapters && payload.golden_3_chapters.length > 0) {
+      basePacing.golden_3_chapters = structuredClone(payload.golden_3_chapters)
+    }
+    const baseStyle = structuredClone(payload.style_lexicon ?? preset.style_lexicon)
+    if (payload.banned_phrases_top) {
+      baseStyle.banned_phrases_top = payload.banned_phrases_top.slice(0, 15)
+    }
+    if (payload.tone_anchor_samples && payload.tone_anchor_samples.length > 0) {
+      baseStyle.tone_anchor_samples = payload.tone_anchor_samples.slice(0, 2)
+    }
     const created: TrendProfileSummary = {
       profile_id: `prof_mock_${Date.now().toString(36)}`,
       workspace_id: DEFAULT_WORKSPACE_ID,
@@ -333,9 +470,9 @@ export async function freezeKitToProfile(
       platform_target: payload.platform_target,
       status: 'active',
       conflict_resolution_policy: 'ledger_gt_profile',
-      premise_contract: structuredClone(preset.premise_contract),
-      pacing_contract: structuredClone(preset.pacing_contract),
-      style_lexicon: structuredClone(preset.style_lexicon),
+      premise_contract: structuredClone(payload.premise_contract ?? preset.premise_contract),
+      pacing_contract: basePacing,
+      style_lexicon: baseStyle,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }

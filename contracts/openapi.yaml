@@ -1628,6 +1628,52 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/prewriting/kits/{kit_id}/profile-draft:
+    get:
+      tags:
+      - trend-profiles
+      summary: Get Kit Profile Draft
+      operationId: get_kit_profile_draft_api_v1_prewriting_kits__kit_id__profile_draft_get
+      parameters:
+      - name: kit_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Kit Id
+      - name: platform_target
+        in: query
+        required: false
+        schema:
+          enum:
+          - fanqie
+          - qidian
+          - custom
+          type: string
+          default: fanqie
+          title: Platform Target
+      - name: preset_key
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Preset Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrendProfileDraftResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/prewriting/kits/{kit_id}/freeze-profile:
     post:
       tags:
@@ -2644,6 +2690,25 @@ components:
           - type: string
           - type: 'null'
           title: Name
+        premise_contract:
+          anyOf:
+          - $ref: '#/components/schemas/PremiseContract'
+          - type: 'null'
+        pacing_contract:
+          anyOf:
+          - $ref: '#/components/schemas/PacingContract'
+          - type: 'null'
+        golden_3_chapters:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/GoldenChapterBeat'
+            type: array
+          - type: 'null'
+          title: Golden 3 Chapters
+        style_lexicon:
+          anyOf:
+          - $ref: '#/components/schemas/StyleLexicon'
+          - type: 'null'
         tone_anchor_samples:
           anyOf:
           - items:
@@ -3764,6 +3829,49 @@ components:
       required:
       - name
       title: TrendProfileCreate
+    TrendProfileDraftResponse:
+      properties:
+        kit_id:
+          type: string
+          title: Kit Id
+        source_mode:
+          type: string
+          title: Source Mode
+        platform_target:
+          type: string
+          enum:
+          - fanqie
+          - qidian
+          - custom
+          title: Platform Target
+        preset_key:
+          type: string
+          title: Preset Key
+        name:
+          type: string
+          title: Name
+        premise_contract:
+          $ref: '#/components/schemas/PremiseContract'
+        pacing_contract:
+          $ref: '#/components/schemas/PacingContract'
+        style_lexicon:
+          $ref: '#/components/schemas/StyleLexicon'
+        field_sources:
+          additionalProperties:
+            type: string
+          type: object
+          title: Field Sources
+      type: object
+      required:
+      - kit_id
+      - source_mode
+      - platform_target
+      - preset_key
+      - name
+      - premise_contract
+      - pacing_contract
+      - style_lexicon
+      title: TrendProfileDraftResponse
     TrendProfilePatch:
       properties:
         name:

@@ -403,26 +403,30 @@ export function SparkCardPanel({
               抽卡历史 ({history.length})
             </Button>
           )}
-          <Button
-            id="btn-spark-draw-cards"
-            variant="outline"
-            size="sm"
-            disabled={drawing || generating}
-            onClick={() => void handleDrawCards()}
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5', drawing && 'animate-spin')} />
-            {hasDrawn ? '重新抽卡' : '开启九宫格抽卡'}
-          </Button>
-          <Button
-            id="btn-spark-synthesize"
-            variant="teal"
-            size="sm"
-            disabled={generating || drawing || !hasDrawn}
-            onClick={() => void handleSynthesizeBlueprint()}
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            {generating ? '正在合成蓝图…' : '合成最终蓝图与简介'}
-          </Button>
+          {hasDrawn && (
+            <>
+              <Button
+                id="btn-spark-draw-cards"
+                variant="outline"
+                size="sm"
+                disabled={drawing || generating}
+                onClick={() => void handleDrawCards()}
+              >
+                <RefreshCw className={cn('h-3.5 w-3.5', drawing && 'animate-spin')} />
+                重新抽卡
+              </Button>
+              <Button
+                id="btn-spark-synthesize"
+                variant="teal"
+                size="sm"
+                disabled={generating || drawing}
+                onClick={() => void handleSynthesizeBlueprint()}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {generating ? '正在合成蓝图…' : '合成最终蓝图与简介'}
+              </Button>
+            </>
+          )}
         </div>
       </div>
 

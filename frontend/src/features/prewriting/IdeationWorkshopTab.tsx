@@ -1,17 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
+  ArrowRight,
   BookOpen,
-  BookPlus,
   CheckCircle2,
   Dice5,
   FileSearch,
   Flame,
   HelpCircle,
-  Layers,
   Radar,
-  ShieldCheck,
+  Zap,
 } from 'lucide-react'
 import {
   generateBlueprint,
@@ -23,24 +22,27 @@ import {
   type PrewritingKitSummary,
   type SocraticCheckItem,
 } from '@/api/prewriting'
-import {
-  freezeKitToProfile,
-  type PlatformTarget,
-  type TrendProfileSummary,
-} from '@/api/trendProfile'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useStudioStore } from '@/store/useStudioStore'
 import { cn } from '@/lib/utils'
 import { ForgeRemixPanel } from './ForgeRemixPanel'
+import { InlineBlueprintCheckout } from './InlineBlueprintCheckout'
 import { MarketRadarDirectPanel } from './MarketRadarDirectPanel'
+import { QuickFreeStartPanel } from './QuickFreeStartPanel'
 import { SparkCardPanel } from './SparkCardPanel'
 
+type WorkshopMode = BlueprintGenerateMode | 'quick_free'
+
 interface IdeationWorkshopTabProps {
-  initialMode?: BlueprintGenerateMode
+  initialMode?: WorkshopMode
   seedConcept?: CandidateConcept | null
   seedKitId?: string | null
-  onOpenInstantiate: (kitId: string, blueprint: BookBlueprint) => void
+  externalCheckout?: {
+    kitId: string
+    blueprint: BookBlueprint
+    extra?: BlueprintGenerateExtra
+  } | null
 }
 
 const SAMPLE_DECONSTRUCT_CHAPTER = `暴雨砸在青石义庄的瓦片上，屋檐水连成一片白帘。
@@ -52,33 +54,31 @@ const SAMPLE_DECONSTRUCT_CHAPTER = `暴雨砸在青石义庄的瓦片上，屋�
 漆黑的墨线崩直落在紫金棺脊上，棺内裂纹瞬间泛起淡金古纹，隐约传出一声熟悉至极的低唤。`
 
 export function IdeationWorkshopTab({
-  initialMode = 'single_deconstruct',
+  initialMode = 'quick_free',
   seedConcept,
   seedKitId,
-  onOpenInstantiate,
+  externalCheckout,
 }: IdeationWorkshopTabProps) {
   const showToast = useStudioStore((s) => s.showToast)
 
-  const [mode, setMode] = useState<BlueprintGenerateMode>(initialMode)
+  const [mode, setMode] = useState<WorkshopMode>(initialMode)
   const [generating, setGenerating] = useState(false)
   const [activeKitId, setActiveKitId] = useState<string | null>(seedKitId ?? null)
   const [blueprint, setBlueprint] = useState<BookBlueprint | null>(null)
   const [extra, setExtra] = useState<BlueprintGenerateExtra>({})
+  const checkoutRef = useRef<HTMLDivElement | null>(null)
 
-  // 模式 1：单本爆款拆书
+  // 前置素材：单本爆款拆书
   const [deconstructTitle, setDeconstructTitle] = useState('民俗诡仙开篇样章')
   const [sampleText, setSampleText] = useState(SAMPLE_DECONSTRUCT_CHAPTER)
 
-  // 模式 4：市场雷达档案列表
+  // 市场雷达档案列表
   const [kits, setKits] = useState<PrewritingKitSummary[]>([])
   const [selectedRadarKitId, setSelectedRadarKitId] = useState<string>('')
 
   // 苏格拉底拷问采纳状态
   const [socraticChecks, setSocraticChecks] = useState<SocraticCheckItem[]>([])
   const [showSocraticPanel, setShowSocraticPanel] = useState(true)
-  const [freezePlatform, setFreezePlatform] = useState<PlatformTarget>('fanqie')
-  const [freezingProfile, setFreezingProfile] = useState(false)
-  const [frozenProfile, setFrozenProfile] = useState<TrendProfileSummary | null>(null)
 
   useEffect(() => {
     setMode(initialMode)
@@ -92,15 +92,23 @@ export function IdeationWorkshopTab({
   }, [seedConcept, seedKitId])
 
   useEffect(() => {
+    if (externalCheckout) {
+      setActiveKitId(externalCheckout.kitId)
+      setBlueprint(externalCheckout.blueprint)
+      setExtra(externalCheckout.extra ?? {})
+      setTimeout(() => {
+        checkoutRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }, 60)
+    }
+  }, [externalCheckout])
+
+  useEffect(() => {
     void listPrewritingKits()
       .then((rows) => {
         setKits(rows)
-        if (rows.length > 0 && !selectedRadarKitId) {
-          setSelectedRadarKitId(rows[0].kit_id)
-        }
       })
       .catch(() => {})
-  }, [selectedRadarKitId])
+  }, [])
 
   const applyGenerateResult = (res: {
     kit_id: string
@@ -110,7 +118,6 @@ export function IdeationWorkshopTab({
     setActiveKitId(res.kit_id)
     setBlueprint(res.blueprint)
     setExtra(res.extra ?? {})
-    setFrozenProfile(null)
     if (res.extra?.socratic_checks?.length) {
       setSocraticChecks(res.extra.socratic_checks.map((c) => ({ ...c, accepted: false })))
       setShowSocraticPanel(true)
@@ -119,6 +126,10 @@ export function IdeationWorkshopTab({
     void listPrewritingKits()
       .then((rows) => setKits(rows))
       .catch(() => {})
+  }
+
+  const scrollToCheckout = () => {
+    checkoutRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
   const handleRunDeconstruct = async () => {
@@ -178,128 +189,194 @@ export function IdeationWorkshopTab({
 
   return (
     <div className="space-y-5">
-      {/* 顶部四模式切换导航 */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-        {[
-          {
-            id: 'single_deconstruct' as const,
-            title: '单本爆款拆书',
-            sub: '投喂样章 → 节奏规范 + 风格指纹',
-            Icon: FileSearch,
-          },
-          {
-            id: 'forge_remix' as const,
-            title: '三书熔炉仿写',
-            sub: '对标库精选 + 元素配方 + 防撞车熔炼',
-            Icon: Flame,
-          },
-          {
-            id: 'spark_card' as const,
-            title: '灵感火花九宫格抽卡',
-            sub: '3–6 维动态碰撞 + 锚卡锁定重抽',
-            Icon: Dice5,
-          },
-          {
-            id: 'market_radar' as const,
-            title: '市场雷达直推蓝图',
-            sub: '选档案 → 挑/换脑洞 → 定制痛点直推',
-            Icon: Radar,
-          },
-        ].map(({ id, title, sub, Icon }) => {
-          const active = mode === id
-          return (
-            <button
-              key={id}
-              id={`btn-workshop-mode-${id}`}
-              type="button"
-              onClick={() => setMode(id)}
-              className={cn(
-                'flex items-start gap-2.5 rounded-xl border p-3 text-left transition-all',
-                active
-                  ? 'border-teal-600 bg-teal-50/70 shadow-sm ring-1 ring-teal-500/30'
-                  : 'border-border bg-card hover:border-teal-300'
-              )}
-            >
-              <div
+      {/* 顶部入口分层：4 种直接开书模式 + 1 个前置素材准备工具 */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold text-stone-700">
+            直接开书方式（4 选 1）
+          </span>
+          <button
+            id="btn-workshop-mode-single_deconstruct"
+            type="button"
+            onClick={() => setMode('single_deconstruct')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors',
+              mode === 'single_deconstruct'
+                ? 'border-amber-500 bg-amber-50 text-amber-900 ring-1 ring-amber-400/40'
+                : 'border-dashed border-stone-300 bg-card text-stone-700 hover:border-amber-400'
+            )}
+          >
+            <FileSearch className="h-3.5 w-3.5 text-amber-600" />
+            前置素材工具：单本爆款拆书（提取规范与指纹）
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            {
+              id: 'quick_free' as const,
+              title: '极速自由开书',
+              sub: '填梗/大纲 + 选平台 → 10 秒进写作台',
+              Icon: Zap,
+            },
+            {
+              id: 'forge_remix' as const,
+              title: '三书熔炉仿写',
+              sub: '对标库精选 + 元素配方 + 防撞车熔炼',
+              Icon: Flame,
+            },
+            {
+              id: 'spark_card' as const,
+              title: '灵感火花九宫格抽卡',
+              sub: '3–6 维动态碰撞 + 锚卡锁定重抽',
+              Icon: Dice5,
+            },
+            {
+              id: 'market_radar' as const,
+              title: '市场雷达直推蓝图',
+              sub: '选有效扫榜档案 → 挑/换脑洞直推',
+              Icon: Radar,
+            },
+          ].map(({ id, title, sub, Icon }) => {
+            const active = mode === id
+            return (
+              <button
+                key={id}
+                id={`btn-workshop-mode-${id}`}
+                type="button"
+                onClick={() => setMode(id)}
                 className={cn(
-                  'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg',
-                  active ? 'bg-teal-700 text-white' : 'bg-muted text-stone-700'
+                  'flex items-start gap-2.5 rounded-xl border p-3 text-left transition-all',
+                  active
+                    ? 'border-teal-600 bg-teal-50/70 shadow-sm ring-1 ring-teal-500/30'
+                    : 'border-border bg-card hover:border-teal-300'
                 )}
               >
-                <Icon className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-stone-900">{title}</div>
-                <div className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
-                  {sub}
+                <div
+                  className={cn(
+                    'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg',
+                    active ? 'bg-teal-700 text-white' : 'bg-muted text-stone-700'
+                  )}
+                >
+                  <Icon className="h-4 w-4" />
                 </div>
-              </div>
-            </button>
-          )
-        })}
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-stone-900">{title}</div>
+                  <div className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
+                    {sub}
+                  </div>
+                </div>
+              </button>
+            )
+          })}
+        </div>
       </div>
 
-      {/* 子模式 1：单本爆款拆书 */}
-      {mode === 'single_deconstruct' && (
-        <section className="space-y-4 rounded-xl border bg-card p-4 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold text-stone-900">
-                单本爆款样章拆解（提取开篇规范与文风指纹）
-              </h3>
-              <p className="text-[11px] text-muted-foreground">
-                投喂对标爆款前 1–3 章样章原文，输出《赛道开篇与节奏规范》与量化文风指纹指标卡，拆书档案可直接在「三书熔炉」中被选用
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSampleText(SAMPLE_DECONSTRUCT_CHAPTER)}
-                className="text-[11px] font-medium text-teal-700 hover:underline"
-              >
-                填入示例样章
-              </button>
-              <Button
-                id="btn-run-deconstruct"
-                variant="teal"
-                size="sm"
-                disabled={generating}
-                onClick={() => void handleRunDeconstruct()}
-              >
-                <FileSearch className="h-3.5 w-3.5" />
-                {generating ? '正在深度拆书…' : '开始拆书并提取指纹'}
-              </Button>
-            </div>
+      {/* 模式 0：极速自由开书（保活） */}
+      <div className={mode === 'quick_free' ? undefined : 'hidden'}>
+        <QuickFreeStartPanel />
+      </div>
+
+      {/* 前置素材：单本爆款拆书（保活） */}
+      <section
+        className={cn(
+          'space-y-4 rounded-xl border bg-card p-4 shadow-sm',
+          mode !== 'single_deconstruct' && 'hidden'
+        )}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-stone-900">
+              单本爆款样章拆解（前置素材工具 · 提取开篇规范与文风指纹）
+            </h3>
+            <p className="text-[11px] text-muted-foreground">
+              投喂对标爆款前 1–3 章样章原文，输出《赛道开篇与节奏规范》与量化文风指纹指标卡，完成后可一键带入三书熔炉或直接开新书
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSampleText(SAMPLE_DECONSTRUCT_CHAPTER)}
+              className="text-[11px] font-medium text-teal-700 hover:underline"
+            >
+              填入示例样章
+            </button>
+            <Button
+              id="btn-run-deconstruct"
+              variant="teal"
+              size="sm"
+              disabled={generating}
+              onClick={() => void handleRunDeconstruct()}
+            >
+              <FileSearch className="h-3.5 w-3.5" />
+              {generating ? '正在深度拆书…' : '开始拆书并提取指纹'}
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+          <div className="space-y-2 lg:col-span-1">
+            <label className="text-[11px] font-medium text-stone-700">对标样本标题</label>
+            <input
+              type="text"
+              value={deconstructTitle}
+              onChange={(e) => setDeconstructTitle(e.target.value)}
+              className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-stone-900"
+            />
+            <label className="block text-[11px] font-medium text-stone-700">
+              样章原文（建议 500–5000 字）
+            </label>
+            <textarea
+              value={sampleText}
+              onChange={(e) => setSampleText(e.target.value)}
+              rows={10}
+              className="w-full rounded-md border border-input bg-background p-2.5 font-serif text-xs leading-relaxed text-stone-800 focus:outline-none focus:ring-2 focus:ring-teal-600/30"
+            />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-            <div className="space-y-2 lg:col-span-1">
-              <label className="text-[11px] font-medium text-stone-700">对标样本标题</label>
-              <input
-                type="text"
-                value={deconstructTitle}
-                onChange={(e) => setDeconstructTitle(e.target.value)}
-                className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-stone-900"
-              />
-              <label className="block text-[11px] font-medium text-stone-700">
-                样章原文（建议 500–5000 字）
-              </label>
-              <textarea
-                value={sampleText}
-                onChange={(e) => setSampleText(e.target.value)}
-                rows={10}
-                className="w-full rounded-md border border-input bg-background p-2.5 font-serif text-xs leading-relaxed text-stone-800 focus:outline-none focus:ring-2 focus:ring-teal-600/30"
-              />
-            </div>
+          <div className="space-y-3 lg:col-span-2">
+            {/* 拆书完成后右上角顺流出口 */}
+            {(specMarkdown || styleProfile) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-2">
+                <span className="text-[11px] font-medium text-teal-900">
+                  拆书档案已就绪，可直接顺流进入下一步：
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    id="btn-deconstruct-to-remix"
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setMode('forge_remix')
+                      showToast('已携带当前拆书档案进入三书熔炉', 'info')
+                    }}
+                  >
+                    带此档案去三书熔炉
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    id="btn-deconstruct-to-book"
+                    type="button"
+                    variant="teal"
+                    size="sm"
+                    onClick={scrollToCheckout}
+                  >
+                    直接以此指纹开新书
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            )}
 
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:col-span-2">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div className="rounded-lg border bg-background/70 p-3.5">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-900">
                   <BookOpen className="h-3.5 w-3.5 text-teal-700" />
                   《赛道开篇与节奏规范》Markdown
                 </div>
                 {specMarkdown ? (
-                  <pre className="mt-2.5 max-h-[290px] overflow-y-auto whitespace-pre-wrap font-sans text-[11.5px] leading-relaxed text-stone-700">
+                  <pre className="mt-2.5 max-h-[260px] overflow-y-auto whitespace-pre-wrap font-sans text-[11.5px] leading-relaxed text-stone-700">
                     {specMarkdown}
                   </pre>
                 ) : (
@@ -374,11 +451,11 @@ export function IdeationWorkshopTab({
               </div>
             </div>
           </div>
-        </section>
-      )}
+        </div>
+      </section>
 
-      {/* 子模式 2：三书熔炉仿写 */}
-      {mode === 'forge_remix' && (
+      {/* 子模式 2：三书熔炉仿写（保活） */}
+      <div className={mode === 'forge_remix' ? undefined : 'hidden'}>
         <ForgeRemixPanel
           activeKitId={activeKitId}
           seedConcept={seedConcept}
@@ -387,20 +464,20 @@ export function IdeationWorkshopTab({
           setGenerating={setGenerating}
           onGenerated={applyGenerateResult}
         />
-      )}
+      </div>
 
-      {/* 子模式 3：灵感火花九宫格抽卡 */}
-      {mode === 'spark_card' && (
+      {/* 子模式 3：灵感火花九宫格抽卡（保活） */}
+      <div className={mode === 'spark_card' ? undefined : 'hidden'}>
         <SparkCardPanel
           activeKitId={activeKitId}
           generating={generating}
           setGenerating={setGenerating}
           onGenerated={applyGenerateResult}
         />
-      )}
+      </div>
 
-      {/* 子模式 4：市场雷达直推 */}
-      {mode === 'market_radar' && (
+      {/* 子模式 4：市场雷达直推（保活） */}
+      <div className={mode === 'market_radar' ? undefined : 'hidden'}>
         <MarketRadarDirectPanel
           kits={kits}
           selectedRadarKitId={selectedRadarKitId}
@@ -409,7 +486,7 @@ export function IdeationWorkshopTab({
           setGenerating={setGenerating}
           onGenerated={applyGenerateResult}
         />
-      )}
+      </div>
 
       {/* 苏格拉底式脑洞拷问体检面板 */}
       {socraticChecks.length > 0 && (
@@ -498,166 +575,15 @@ export function IdeationWorkshopTab({
         </section>
       )}
 
-      {/* 当前立项蓝图成稿预览与拍板建书 CTA */}
+      {/* 当前立项蓝图成稿预览与一站收口建书区 */}
       {effectiveBlueprint && (
-        <section
-          id="blueprint-result-card"
-          className="rounded-xl border-2 border-stone-900/15 bg-card p-5 shadow-md"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-3.5">
-            <div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Badge variant="teal">BookBlueprint 就绪</Badge>
-                <Badge variant="outline">{effectiveBlueprint.genre}</Badge>
-                {effectiveBlueprint.tags.slice(0, 5).map((tag) => (
-                  <Badge key={tag} variant="muted" className="text-[10px]">
-                    #{tag}
-                  </Badge>
-                ))}
-              </div>
-              <h3 className="mt-2 font-serif text-lg font-bold text-stone-900">
-                《{effectiveBlueprint.title}》
-              </h3>
-              <p className="mt-1 text-xs text-stone-600">{effectiveBlueprint.logline}</p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {frozenProfile ? (
-                <Badge variant="amber" className="font-mono text-[10.5px]">
-                  已冻结：{frozenProfile.platform_target === 'fanqie' ? '番茄' : '起点'}契约 v{frozenProfile.version}
-                </Badge>
-              ) : (
-                <div className="flex items-center gap-1 rounded-lg border bg-background px-1.5 py-1">
-                  <select
-                    aria-label="选择风向契约平台模板"
-                    value={freezePlatform}
-                    onChange={(e) => setFreezePlatform(e.target.value as PlatformTarget)}
-                    className="bg-transparent text-[11px] font-medium text-stone-800 focus:outline-none"
-                  >
-                    <option value="fanqie">番茄留存契约</option>
-                    <option value="qidian">起点长篇契约</option>
-                  </select>
-                  <Button
-                    id="btn-freeze-trend-profile"
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={freezingProfile || !activeKitId}
-                    onClick={() => {
-                      if (!activeKitId) return
-                      setFreezingProfile(true)
-                      void freezeKitToProfile(activeKitId, { platform_target: freezePlatform })
-                        .then((prof) => {
-                          setFrozenProfile(prof)
-                          showToast(
-                            `已固化版本化风向契约《${prof.name}》(v${prof.version})`,
-                            'success'
-                          )
-                        })
-                        .catch((err) => {
-                          showToast(
-                            `固化风向契约失败：${err instanceof Error ? err.message : '未知错误'}`,
-                            'warning'
-                          )
-                        })
-                        .finally(() => setFreezingProfile(false))
-                    }}
-                  >
-                    {freezingProfile ? '固化中…' : '冻结风向契约'}
-                  </Button>
-                </div>
-              )}
-
-              <Button
-                id="btn-open-instantiate-modal"
-                variant="teal"
-                size="lg"
-                onClick={() =>
-                  onOpenInstantiate(
-                    activeKitId || `kit_${Date.now().toString(36)}`,
-                    effectiveBlueprint
-                  )
-                }
-              >
-                <BookPlus className="h-4 w-4" />
-                拍板建书（选择 A/B 分支）
-              </Button>
-            </div>
-          </div>
-
-          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
-            <div className="space-y-3 lg:col-span-7">
-              <div className="rounded-lg border bg-background/70 p-3">
-                <div className="text-[11px] font-semibold text-stone-800">黄金简介</div>
-                <p className="mt-1 whitespace-pre-line font-serif text-xs leading-relaxed text-stone-800">
-                  {effectiveBlueprint.golden_blurb}
-                </p>
-              </div>
-              <div className="rounded-lg border bg-background/70 p-3">
-                <div className="text-[11px] font-semibold text-stone-800">核心卖点与世界观</div>
-                <p className="mt-1 text-[11.5px] leading-relaxed text-stone-700">
-                  {effectiveBlueprint.world_setting}
-                </p>
-                <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] text-stone-700">
-                  {effectiveBlueprint.core_selling_points.map((pt, idx) => (
-                    <li key={idx}>{pt}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
-            <div className="space-y-3 lg:col-span-5">
-              <div className="rounded-lg border bg-background/70 p-3 text-[11.5px]">
-                <div className="flex items-center gap-1.5 font-semibold text-stone-900">
-                  <Layers className="h-3.5 w-3.5 text-teal-700" />
-                  主角与金手指档案
-                </div>
-                <div className="mt-1.5 space-y-1 text-stone-700">
-                  <div>
-                    <span className="font-semibold">主角：</span>
-                    {effectiveBlueprint.protagonist.name} · {effectiveBlueprint.protagonist.identity}
-                  </div>
-                  <div>
-                    <span className="font-semibold">性格：</span>
-                    {effectiveBlueprint.protagonist.personality}
-                  </div>
-                  <div>
-                    <span className="font-semibold">金手指：</span>
-                    {effectiveBlueprint.protagonist.golden_finger}
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-lg border bg-background/70 p-3">
-                <div className="flex items-center justify-between text-[11.5px] font-semibold text-stone-900">
-                  <span className="inline-flex items-center gap-1">
-                    <ShieldCheck className="h-3.5 w-3.5 text-amber-600" />
-                    初始世界观硬约束 ({effectiveBlueprint.hard_constraints.length})
-                  </span>
-                  <span className="text-[10px] font-normal text-muted-foreground">
-                    建书自动同步至 WorldBible
-                  </span>
-                </div>
-                <div className="mt-2 max-h-40 space-y-1.5 overflow-y-auto">
-                  {effectiveBlueprint.hard_constraints.map((hc, idx) => (
-                    <div
-                      key={hc.id ?? idx}
-                      className="rounded border bg-card px-2.5 py-1.5 text-[11px]"
-                    >
-                      <div className="flex items-center gap-1.5 font-semibold text-stone-900">
-                        <Badge variant="amber" className="text-[9.5px]">
-                          {hc.category}
-                        </Badge>
-                        <span>{hc.title}</span>
-                      </div>
-                      <p className="mt-0.5 text-stone-600">{hc.rule}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
+        <div ref={checkoutRef}>
+          <InlineBlueprintCheckout
+            kitId={activeKitId}
+            blueprint={effectiveBlueprint}
+            extra={extra}
+          />
+        </div>
       )}
     </div>
   )

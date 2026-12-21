@@ -13,7 +13,9 @@ from app.modules.trend_profile.schemas import (
     BindBookProfileRequest,
     BookProfileBindingResponse,
     FreezeProfileRequest,
+    PlatformTarget,
     TrendProfileCreate,
+    TrendProfileDraftResponse,
     TrendProfilePatch,
     TrendProfilePatchResponse,
     TrendProfilePreset,
@@ -119,6 +121,26 @@ async def put_book_trend_profile(
         book_id=str(book_id),
         expected_book_version=version,
         req=payload,
+    )
+
+
+@router.get(
+    "/prewriting/kits/{kit_id}/profile-draft",
+    response_model=TrendProfileDraftResponse,
+)
+async def get_kit_profile_draft(
+    kit_id: UUID,
+    store: StoreDep,
+    tenant: TenantDep,
+    platform_target: PlatformTarget = Query(default="fanqie"),
+    preset_key: str | None = Query(default=None),
+) -> TrendProfileDraftResponse:
+    return await service.build_profile_draft_from_kit(
+        store,
+        workspace_id=tenant.workspace_id,
+        kit_id=str(kit_id),
+        platform_target=platform_target,
+        preset_key=preset_key,
     )
 
 

@@ -959,4 +959,231 @@ async def test_m4_eval_check_endpoint_supports_pacing_fanqie_and_qidian(client, 
     assert consistency_res.json()["passed"] is False
 
 
+# =============================================================================
+# M4.5 Tests: Deconstruct/Remix Auto-Prefill Profile Draft & HITL Freeze Flow
+# =============================================================================
+
+
+@pytest.mark.asyncio
+async def test_m45_single_deconstruct_prefills_profile_draft_and_partial_fallback(client, headers):
+    from app.modules.trend_profile.presets import FANQIE_TONE_SAMPLES, PRESETS
+
+    # 1. Multi-chapter sample -> full kit prefill (tone_anchor_samples + 3 golden chapters + premise)
+    sample_three_ch = (
+        "第一章 铜门夜敲\n"
+        "锈迹斑斑的铜门在林夜面前颤动，檐角雨水顺着青石板淌进门缝。\n"
+        "“三年前旧码头那场大火，究竟是谁签的放行条？”黑衣执事把怀表按在桌上。\n"
+        "林夜抬眼盯着对方袖口暗纹，没有退半步，只把半张焦黄货单拍在灯光下。\n"
+        "第二章 暗账反杀\n"
+        "次日清晨，货栈外早已围满赵家打手，铁索锁死了唯一退路。\n"
+        "“想拿货栈抵债？先问问巡夜司同不同意！”林夜甩出盖着火漆的验尸文书。\n"
+        "话音未落，门外忽然响起急促铜锣，赵家主事的脸色当场僵住。\n"
+        "第三章 风雪密令\n"
+        "夜雪落满渡口石阶，林夜刚清点完截胡的三箱源石，怀里密匣骤然发烫。\n"
+        "“城主府点名要见那名外门弃徒？”他摩挲着暗格底牌，冷声笑了起来。\n"
+        "风雪深处，两盏赤红灯笼正贴着河堤无声逼近。"
+    )
+    dec_res = await client.post(
+        "/api/v1/prewriting/blueprints/generate",
+        headers=headers,
+        json={
+            "mode": "single_deconstruct",
+            "payload": {
+                "benchmark_title": "铜门暗账录",
+                "genre": "都市高武 · 暗账反杀",
+                "sample_text": sample_three_ch,
+            },
+        },
+    )
+    assert dec_res.status_code == 201
+    kit_id = dec_res.json()["kit_id"]
+
+    draft_res = await client.get(
+        f"/api/v1/prewriting/kits/{kit_id}/profile-draft",
+        headers=headers,
+        params={"platform_target": "fanqie"},
+    )
+    assert draft_res.status_code == 200
+    draft = draft_res.json()
+    assert draft["field_sources"]["premise_contract"] == "kit:single_deconstruct"
+    assert draft["field_sources"]["golden_3_chapters"] == "kit:single_deconstruct"
+    assert draft["field_sources"]["tone_anchor_samples"] == "kit:single_deconstruct"
+    assert draft["premise_contract"]["subgenre"] == "都市高武 · 暗账反杀"
+    assert len(draft["style_lexicon"]["tone_anchor_samples"]) >= 1
+    assert "锈迹斑斑的铜门" in draft["style_lexicon"]["tone_anchor_samples"][0]
+    assert draft["style_lexicon"]["tone_anchor_samples"][0] != FANQIE_TONE_SAMPLES[0]
+
+    g3 = draft["pacing_contract"]["golden_3_chapters"]
+    assert [b["chapter_num"] for b in g3] == [1, 2, 3]
+    assert "铜门" in g3[0]["must_hit"]
+    assert "暗账" in g3[1]["must_hit"]
+    assert "密令" in g3[2]["must_hit"]
+
+    # 2. Short 1-paragraph sample (<2 segments) -> Ch1 extracted while missing Ch2-3 fall back to preset
+    short_sample = "独行刀客沈锋在风雪客栈里擦拭断刃，门外马蹄声骤停，三名仇敌踢开木门拔刀逼近。"
+    short_res = await client.post(
+        "/api/v1/prewriting/blueprints/generate",
+        headers=headers,
+        json={
+            "mode": "single_deconstruct",
+            "payload": {
+                "benchmark_title": "断刃风雪夜",
+                "genre": "古典武侠",
+                "sample_text": short_sample,
+            },
+        },
+    )
+    assert short_res.status_code == 201
+    short_kit_id = short_res.json()["kit_id"]
+
+    short_draft = (
+        await client.get(
+            f"/api/v1/prewriting/kits/{short_kit_id}/profile-draft",
+            headers=headers,
+            params={"platform_target": "qidian"},
+        )
+    ).json()
+    assert short_draft["field_sources"]["golden_3_chapters"] == "kit+preset"
+    assert short_draft["field_sources"]["tone_anchor_samples"] == "kit:single_deconstruct"
+    assert "沈锋" in short_draft["style_lexicon"]["tone_anchor_samples"][0]
+    assert "沈锋" in short_draft["pacing_contract"]["golden_3_chapters"][0]["must_hit"]
+    qidian_preset_ch2 = PRESETS["qidian_longform_v1"].pacing_contract.golden_3_chapters[1].must_hit
+    assert short_draft["pacing_contract"]["golden_3_chapters"][1]["must_hit"] == qidian_preset_ch2
+
+
+@pytest.mark.asyncio
+async def test_m45_forge_remix_prefills_profile_draft_from_upstream_deconstructs(client, headers):
+    kit_a = (
+        await client.post(
+            "/api/v1/prewriting/blueprints/generate",
+            headers=headers,
+            json={
+                "mode": "single_deconstruct",
+                "payload": {
+                    "benchmark_title": "青铜日晷",
+                    "genre": "悬疑高武",
+                    "sample_text": (
+                        "第1章 暴雨浇在青铜日晷上，指针倒转半格，沈迟握紧铁尺站在钟楼阴影下。\n"
+                        "“你真敢在子时敲响钟楼警铃？”身旁同伴压低嗓音。\n"
+                        "第2章 钟声震碎雾气，隐藏石阶露出半截古老碑文。\n"
+                        "第3章 幕后势力派出巡检队围堵钟楼，沈迟亮出日晷印记反客为主。"
+                    ),
+                },
+            },
+        )
+    ).json()["kit_id"]
+
+    kit_b = (
+        await client.post(
+            "/api/v1/prewriting/blueprints/generate",
+            headers=headers,
+            json={
+                "mode": "single_deconstruct",
+                "payload": {
+                    "benchmark_title": "玄铁马蹄",
+                    "genre": "边塞权谋",
+                    "sample_text": (
+                        "第1章 边城风沙裹挟着玄铁马蹄声撞向北门，校尉陈牧把虎符按在箭垛上。\n"
+                        "“粮道断了三天，谁再退半步军法处置！”他抽刀立威。\n"
+                        "第2章 夜袭劫回半队粮草，俘虏口供指向郡守暗库。\n"
+                        "第3章 大雪封山之际，敌军主将亲率重骑压境。"
+                    ),
+                },
+            },
+        )
+    ).json()["kit_id"]
+
+    remix_res = await client.post(
+        "/api/v1/prewriting/blueprints/generate",
+        headers=headers,
+        json={
+            "mode": "forge_remix",
+            "payload": {
+                "title": "日晷破边关",
+                "slots": [
+                    {"type": "kit", "kit_id": kit_a, "weight": 60, "elements": ["world", "style", "golden_finger"]},
+                    {"type": "kit", "kit_id": kit_b, "weight": 40, "elements": ["protagonist", "pacing", "emotion"]},
+                ],
+            },
+        },
+    )
+    assert remix_res.status_code == 201
+    remix_kit_id = remix_res.json()["kit_id"]
+
+    draft_res = await client.get(
+        f"/api/v1/prewriting/kits/{remix_kit_id}/profile-draft",
+        headers=headers,
+        params={"platform_target": "fanqie"},
+    )
+    assert draft_res.status_code == 200
+    draft = draft_res.json()
+    assert draft["field_sources"]["tone_anchor_samples"] == "kit:forge_remix"
+    assert draft["field_sources"]["golden_3_chapters"] == "kit:forge_remix"
+    assert any("青铜日晷" in s for s in draft["style_lexicon"]["tone_anchor_samples"])
+    assert any("边城风沙" in b["must_hit"] for b in draft["pacing_contract"]["golden_3_chapters"])
+
+
+@pytest.mark.asyncio
+async def test_m45_hitl_freeze_overrides_and_banned_limit_validation(client, headers):
+    kit_id = (
+        await client.post(
+            "/api/v1/prewriting/blueprints/generate",
+            headers=headers,
+            json={
+                "mode": "spark_card",
+                "payload": {"title": "人工拍板校验案", "genre": "都市脑洞", "tags": ["信息差", "快节奏"]},
+            },
+        )
+    ).json()["kit_id"]
+
+    # Over 15 banned phrases MUST trigger 422 validation error
+    too_many = await client.post(
+        f"/api/v1/prewriting/kits/{kit_id}/freeze-profile",
+        headers=headers,
+        json={
+            "platform_target": "fanqie",
+            "banned_phrases_top": [f"禁词{i}" for i in range(16)],
+        },
+    )
+    assert too_many.status_code == 422
+
+    # Valid HITL edited submission overrides draft cleanly and persists in TrendStyleProfile
+    custom_sample = "铁闸缓缓升起，陆渊没有多看监控一眼，只把沾着泥水的出入证拍在安保桌面：“核对编号，我有两分钟进场时间。”"
+    frozen_res = await client.post(
+        f"/api/v1/prewriting/kits/{kit_id}/freeze-profile",
+        headers=headers,
+        json={
+            "platform_target": "fanqie",
+            "name": "人工精修终版契约",
+            "premise_contract": {
+                "subgenre": "都市情报差 · 实操逆袭",
+                "core_hook": "人工修改：开局两分钟倒计时拿证破局",
+                "anti_trope_twist": "主角用规则漏洞与公开账簿反制上位者",
+                "hard_taboos": ["禁止无代价机械降神", "禁止配角强行降智送死"],
+            },
+            "golden_3_chapters": [
+                {"chapter_num": 1, "must_hit": "人工节拍Ch1：两分钟进场倒计时", "hook_type": "门禁警报触发"},
+                {"chapter_num": 2, "must_hit": "人工节拍Ch2：反向核验拿回凭证", "hook_type": "幕后名单浮出"},
+                {"chapter_num": 3, "must_hit": "人工节拍Ch3：当众反杀旧派系主事", "hook_type": "更高层级加密档案"},
+            ],
+            "banned_phrases_top": ["嘴角勾起一抹弧度", "空气仿佛凝固", "瞳孔骤缩"],
+            "tone_anchor_samples": [custom_sample],
+        },
+    )
+    assert frozen_res.status_code == 201
+    prof = frozen_res.json()
+    assert prof["name"] == "人工精修终版契约"
+    assert prof["premise_contract"]["core_hook"] == "人工修改：开局两分钟倒计时拿证破局"
+    assert prof["pacing_contract"]["golden_3_chapters"][0]["must_hit"] == "人工节拍Ch1：两分钟进场倒计时"
+    assert prof["style_lexicon"]["banned_phrases_top"] == ["嘴角勾起一抹弧度", "空气仿佛凝固", "瞳孔骤缩"]
+    assert prof["style_lexicon"]["tone_anchor_samples"] == [custom_sample]
+
+    revs = (
+        await client.get(f"/api/v1/trend-profiles/{prof['profile_id']}/revisions", headers=headers)
+    ).json()
+    assert len(revs) == 1
+    assert revs[0]["snapshot"]["name"] == "人工精修终版契约"
+
+
+
 

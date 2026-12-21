@@ -731,6 +731,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/prewriting/kits/{kit_id}/profile-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Kit Profile Draft */
+        get: operations["get_kit_profile_draft_api_v1_prewriting_kits__kit_id__profile_draft_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/prewriting/kits/{kit_id}/freeze-profile": {
         parameters: {
             query?: never;
@@ -1435,6 +1452,11 @@ export interface components {
             preset_key?: string | null;
             /** Name */
             name?: string | null;
+            premise_contract?: components["schemas"]["PremiseContract"] | null;
+            pacing_contract?: components["schemas"]["PacingContract"] | null;
+            /** Golden 3 Chapters */
+            golden_3_chapters?: components["schemas"]["GoldenChapterBeat"][] | null;
+            style_lexicon?: components["schemas"]["StyleLexicon"] | null;
             /** Tone Anchor Samples */
             tone_anchor_samples?: string[] | null;
             /** Banned Phrases Top */
@@ -2137,6 +2159,29 @@ export interface components {
             premise_contract?: components["schemas"]["PremiseContract"] | null;
             pacing_contract?: components["schemas"]["PacingContract"] | null;
             style_lexicon?: components["schemas"]["StyleLexicon"] | null;
+        };
+        /** TrendProfileDraftResponse */
+        TrendProfileDraftResponse: {
+            /** Kit Id */
+            kit_id: string;
+            /** Source Mode */
+            source_mode: string;
+            /**
+             * Platform Target
+             * @enum {string}
+             */
+            platform_target: "fanqie" | "qidian" | "custom";
+            /** Preset Key */
+            preset_key: string;
+            /** Name */
+            name: string;
+            premise_contract: components["schemas"]["PremiseContract"];
+            pacing_contract: components["schemas"]["PacingContract"];
+            style_lexicon: components["schemas"]["StyleLexicon"];
+            /** Field Sources */
+            field_sources?: {
+                [key: string]: string;
+            };
         };
         /** TrendProfilePatch */
         TrendProfilePatch: {
@@ -4116,6 +4161,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BookProfileBindingResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_kit_profile_draft_api_v1_prewriting_kits__kit_id__profile_draft_get: {
+        parameters: {
+            query?: {
+                platform_target?: "fanqie" | "qidian" | "custom";
+                preset_key?: string | null;
+            };
+            header?: never;
+            path: {
+                kit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendProfileDraftResponse"];
                 };
             };
             /** @description Validation Error */

@@ -104,116 +104,147 @@ export function StudioHeader() {
           </button>
         </div>
 
-        <span className="hidden text-border sm:inline">/</span>
-
-        {/* 书架切换入口 */}
-        <button
-          id="btn-open-bookshelf"
-          type="button"
-          onClick={openBookSwitcher}
-          title="打开书架：切换作品或新建作品"
-          className="inline-flex max-w-[165px] items-center gap-1 rounded-md px-2 py-1 font-serif text-sm font-medium text-stone-900 transition-colors hover:bg-muted"
-        >
-          <span className="truncate">《{worldBible.title}》</span>
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        </button>
-
-        {/* 当前作品分支微标 */}
-        <Badge
-          variant={activeBranchMode === 'A_gold_first' ? 'amber' : 'teal'}
-          className="hidden shrink-0 font-mono text-[10px] lg:inline-flex"
-          title="当前作品开发分支，点击「三级大纲树」可随时切换并检查对齐"
-        >
-          {activeBranchMode === 'A_gold_first' ? 'A · 黄金三章' : 'B · 大纲骨架'}
-        </Badge>
-
-        {/* 绑定的风向与文风契约版本微标 */}
-        {(activeTrendProfile || activeBook?.trend_profile_id) && (
-          <Badge
-            id="badge-active-trend-profile"
-            variant="outline"
-            className="hidden shrink-0 border-teal-300 bg-teal-50/70 font-mono text-[10px] text-teal-900 xl:inline-flex"
-            title={`策略契约 ${activeTrendProfile?.name ?? 'TrendStyleProfile'}（冲突裁决原则：15维事实账本 ledger > profile）`}
+        {activeWorkspaceView === 'prewriting' ? (
+          <nav
+            id="prewriting-header-steps"
+            aria-label="立项进度引导"
+            className="hidden items-center gap-1.5 rounded-lg border border-teal-200/70 bg-teal-50/60 px-2.5 py-1 text-[11px] font-medium text-teal-900 md:flex"
           >
-            {activeTrendProfile?.platform_target === 'qidian' ? '起点契约' : '番茄契约'} v
-            {activeTrendProfile?.version ?? activeBook?.trend_profile_version ?? 1}
-          </Badge>
-        )}
+            <span className="inline-flex items-center gap-1 font-semibold text-teal-950">
+              <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-teal-700 font-mono text-[10px] text-white">
+                1
+              </span>
+              选模式孵化蓝图
+            </span>
+            <span className="text-teal-400">→</span>
+            <span className="inline-flex items-center gap-1 text-teal-800">
+              <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-teal-100 font-mono text-[10px] text-teal-800 ring-1 ring-teal-300">
+                2
+              </span>
+              核对风向与文风
+            </span>
+            <span className="text-teal-400">→</span>
+            <span className="inline-flex items-center gap-1 text-teal-800">
+              <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-teal-100 font-mono text-[10px] text-teal-800 ring-1 ring-teal-300">
+                3
+              </span>
+              建书开写
+            </span>
+          </nav>
+        ) : (
+          <>
+            <span className="hidden text-border sm:inline">/</span>
 
-        {/* 三级大纲树快捷入口 */}
-        <Button
-          id="btn-open-outline-studio"
-          variant="ghost"
-          size="sm"
-          onClick={openOutlineDrawer}
-          title="打开三级重型大纲树（L1 总纲 / L2 分卷 / L3 精细章纲节拍）"
-          className="text-stone-700"
-        >
-          <ListTree className="h-3.5 w-3.5 text-amber-600" />
-          <span className="hidden md:inline">三级大纲树</span>
-        </Button>
-
-        {/* 世界观圣经入口 */}
-        <Button
-          id="btn-open-world-bible"
-          variant="ghost"
-          size="sm"
-          onClick={openWorldBible}
-          title="编辑作品世界观圣经与核心硬约束"
-          className="text-stone-700"
-        >
-          <BookOpenCheck className="h-3.5 w-3.5 text-teal-700" />
-          <span className="hidden md:inline">世界观圣经</span>
-          <span className="rounded bg-muted px-1 font-mono text-[10px] text-muted-foreground">
-            {worldBible.hardConstraints.length}
-          </span>
-        </Button>
-
-        {/* 导出全书下拉 */}
-        <div ref={exportRef} className="relative">
-          <Button
-            id="btn-export-book"
-            variant="ghost"
-            size="sm"
-            onClick={() => setExportMenuOpen((v) => !v)}
-            title="导出全书 Markdown / TXT"
-            className="text-stone-700"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span className="hidden lg:inline">导出全书</span>
-          </Button>
-          {exportMenuOpen && (
-            <div
-              id="export-book-menu"
-              className="absolute left-0 top-9 z-40 w-44 rounded-lg border bg-card p-1 shadow-lg"
+            {/* 书架切换入口 */}
+            <button
+              id="btn-open-bookshelf"
+              type="button"
+              onClick={openBookSwitcher}
+              title="打开书架：切换作品或新建作品"
+              className="inline-flex max-w-[165px] items-center gap-1 rounded-md px-2 py-1 font-serif text-sm font-medium text-stone-900 transition-colors hover:bg-muted"
             >
-              <button
-                id="btn-export-md"
-                type="button"
-                onClick={() => {
-                  exportFullBook('md')
-                  setExportMenuOpen(false)
-                }}
-                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-stone-800 hover:bg-muted"
+              <span className="truncate">《{worldBible.title}》</span>
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            </button>
+
+            {/* 当前作品分支微标 */}
+            <Badge
+              variant={activeBranchMode === 'A_gold_first' ? 'amber' : 'teal'}
+              className="hidden shrink-0 font-mono text-[10px] lg:inline-flex"
+              title="当前作品开发分支，点击「三级大纲树」可随时切换并检查对齐"
+            >
+              {activeBranchMode === 'A_gold_first' ? 'A · 黄金三章' : 'B · 大纲骨架'}
+            </Badge>
+
+            {/* 绑定的风向与文风契约版本微标 */}
+            {(activeTrendProfile || activeBook?.trend_profile_id) && (
+              <Badge
+                id="badge-active-trend-profile"
+                variant="outline"
+                className="hidden shrink-0 border-teal-300 bg-teal-50/70 font-mono text-[10px] text-teal-900 xl:inline-flex"
+                title={`策略契约 ${activeTrendProfile?.name ?? 'TrendStyleProfile'}（冲突裁决原则：15维事实账本 ledger > profile）`}
               >
-                <FileCode2 className="h-3.5 w-3.5 text-teal-700" />
-                导出 Markdown (.md)
-              </button>
-              <button
-                id="btn-export-txt"
-                type="button"
-                onClick={() => {
-                  exportFullBook('txt')
-                  setExportMenuOpen(false)
-                }}
-                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-stone-800 hover:bg-muted"
+                {activeTrendProfile?.platform_target === 'qidian' ? '起点契约' : '番茄契约'} v
+                {activeTrendProfile?.version ?? activeBook?.trend_profile_version ?? 1}
+              </Badge>
+            )}
+
+            {/* 三级大纲树快捷入口 */}
+            <Button
+              id="btn-open-outline-studio"
+              variant="ghost"
+              size="sm"
+              onClick={openOutlineDrawer}
+              title="打开三级重型大纲树（L1 总纲 / L2 分卷 / L3 精细章纲节拍）"
+              className="text-stone-700"
+            >
+              <ListTree className="h-3.5 w-3.5 text-amber-600" />
+              <span className="hidden md:inline">三级大纲树</span>
+            </Button>
+
+            {/* 世界观圣经入口 */}
+            <Button
+              id="btn-open-world-bible"
+              variant="ghost"
+              size="sm"
+              onClick={openWorldBible}
+              title="编辑作品世界观圣经与核心硬约束"
+              className="text-stone-700"
+            >
+              <BookOpenCheck className="h-3.5 w-3.5 text-teal-700" />
+              <span className="hidden md:inline">世界观圣经</span>
+              <span className="rounded bg-muted px-1 font-mono text-[10px] text-muted-foreground">
+                {worldBible.hardConstraints.length}
+              </span>
+            </Button>
+
+            {/* 导出全书下拉 */}
+            <div ref={exportRef} className="relative">
+              <Button
+                id="btn-export-book"
+                variant="ghost"
+                size="sm"
+                onClick={() => setExportMenuOpen((v) => !v)}
+                title="导出全书 Markdown / TXT"
+                className="text-stone-700"
               >
-                <FileText className="h-3.5 w-3.5 text-stone-600" />
-                导出纯文本 (.txt)
-              </button>
+                <Download className="h-3.5 w-3.5" />
+                <span className="hidden lg:inline">导出全书</span>
+              </Button>
+              {exportMenuOpen && (
+                <div
+                  id="export-book-menu"
+                  className="absolute left-0 top-9 z-40 w-44 rounded-lg border bg-card p-1 shadow-lg"
+                >
+                  <button
+                    id="btn-export-md"
+                    type="button"
+                    onClick={() => {
+                      exportFullBook('md')
+                      setExportMenuOpen(false)
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-stone-800 hover:bg-muted"
+                  >
+                    <FileCode2 className="h-3.5 w-3.5 text-teal-700" />
+                    导出 Markdown (.md)
+                  </button>
+                  <button
+                    id="btn-export-txt"
+                    type="button"
+                    onClick={() => {
+                      exportFullBook('txt')
+                      setExportMenuOpen(false)
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-stone-800 hover:bg-muted"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-stone-600" />
+                    导出纯文本 (.txt)
+                  </button>
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          </>
+        )}
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
@@ -247,7 +278,7 @@ export function StudioHeader() {
           </div>
         )}
 
-        {!factSnapshot.is_dirty && (
+        {activeWorkspaceView === 'studio' && !factSnapshot.is_dirty && (
           <Button
             id="btn-simulate-history-edit"
             variant="outline"
