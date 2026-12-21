@@ -12,9 +12,14 @@ import {
   type BookBlueprint,
   type BranchMode,
 } from '@/api/prewriting'
-import type { PlatformTarget } from '@/api/trendProfile'
+import {
+  bindBookTrendProfile,
+  createTrendProfileApi,
+  type PlatformTarget,
+} from '@/api/trendProfile'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { createBookApi, IS_MOCK_MODE } from '@/services/workflowClient'
 import { useStudioStore } from '@/store/useStudioStore'
 import { cn } from '@/lib/utils'
 
@@ -43,31 +48,83 @@ export function QuickFreeStartPanel({ onQuickStarted }: QuickFreeStartPanelProps
       title.trim() ||
       cleanPitch.replace(/[《》\s，。！？：；、,.!?;:]+/g, '').slice(0, 12) ||
       '未命名新作'
+    const resolvedGenre =
+      genre.trim() || (platformTarget === 'qidian' ? '玄幻仙侠' : '都市高武')
+    const presetKey =
+      platformTarget === 'qidian' ? 'qidian_longform_v1' : 'fanqie_gaowu_v1'
 
     setSubmitting(true)
     try {
+      if (!IS_MOCK_MODE) {
+        // 零 LLM 纯落库秒建直通：POST /books → POST /trend-profiles → PUT /books/{id}/trend-profile
+        const createdBook = await createBookApi({
+          title: resolvedTitle,
+          genre: resolvedGenre,
+          description: cleanPitch,
+          author: '',
+          target_words: 1000000,
+          default_style_preset: 'fierce_action',
+          hard_constraints: [],
+        })
+
+        let boundProfileId: string | null = null
+        let boundProfileVersion: number | null = null
+        try {
+          const profile = await createTrendProfileApi({
+            name: `${resolvedTitle} · ${platformTarget === 'qidian' ? '起点契约' : '番茄契约'}`,
+            preset_key: presetKey,
+            platform_target: platformTarget,
+          })
+          const binding = await bindBookTrendProfile(
+            createdBook.id,
+            createdBook.version,
+            profile.profile_id
+          )
+          boundProfileId = binding.trend_profile_id ?? profile.profile_id
+          boundProfileVersion = binding.trend_profile_version ?? profile.version
+        } catch (profileErr) {
+          showToast(
+            `新书已创建，但自动绑定默认契约失败：${
+              profileErr instanceof Error ? profileErr.message : '未知错误'
+            }`,
+            'warning'
+          )
+        }
+
+        await registerInstantiatedBook({
+          bookId: createdBook.id,
+          title: createdBook.title,
+          branchMode,
+          openOutlineAfter: branchMode === 'B_outline_first',
+          trendProfileId: boundProfileId,
+          trendProfileVersion: boundProfileVersion,
+        })
+        showToast(`已秒建新书《${createdBook.title}》并进入写作台`, 'success')
+        onQuickStarted?.()
+        return
+      }
+
+      // Mock 模式本地直通
       const genRes = await generateBlueprint({
         mode: 'spark_card',
         payload: {
           title: resolvedTitle,
-          genre: genre.trim() || (platformTarget === 'qidian' ? '玄幻仙侠' : '都市高武'),
+          genre: resolvedGenre,
           channel: '男频',
-          tags: [genre.trim() || '脑洞', platformTarget === 'qidian' ? '长线蓄势' : '快节奏'],
+          tags: [resolvedGenre, platformTarget === 'qidian' ? '长线蓄势' : '快节奏'],
           logline: cleanPitch,
           synopsis: cleanPitch,
           opening_hook: cleanPitch.slice(0, 180),
           finalize: true,
         },
       })
-
       const mergedBlueprint: BookBlueprint = {
         ...genRes.blueprint,
         title: resolvedTitle,
-        genre: genre.trim() || genRes.blueprint.genre,
+        genre: resolvedGenre,
         logline: cleanPitch,
         golden_blurb: cleanPitch,
       }
-
       const instRes = await instantiateBookFromKit(
         genRes.kit_id,
         {
@@ -77,7 +134,6 @@ export function QuickFreeStartPanel({ onQuickStarted }: QuickFreeStartPanelProps
         },
         mergedBlueprint
       )
-
       await registerInstantiatedBook({
         bookId: instRes.book_id,
         title: instRes.title,
@@ -111,11 +167,11 @@ export function QuickFreeStartPanel({ onQuickStarted }: QuickFreeStartPanelProps
               极速自由开书（10 秒建书开写）
             </h3>
             <Badge variant="teal" className="text-[10px]">
-              跳过重型工坊 · 自动挂载默认契约
+              零 LLM 秒建 · 自动挂载默认契约
             </Badge>
           </div>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
-            已有明确想法或自备大纲时，只需填平台预设与一句话梗，一步直达三栏写作工作台
+            已有明确想法或自备大纲时，直接落库并绑定平台预设契约，1 秒直达三栏写作工作台
           </p>
         </div>
       </div>
@@ -183,7 +239,7 @@ export function QuickFreeStartPanel({ onQuickStarted }: QuickFreeStartPanelProps
           rows={5}
           value={pitch}
           onChange={(e) => setPitch(e.target.value)}
-          placeholder="粘贴你的核心脑洞、金手指代价、主角人设或第 1–3 章细纲。建书时将自动同步至世界观圣经并写入向量库。"
+          placeholder="粘贴你的核心脑洞、金手指代价、主角人设或第 1–3 章细纲。建书时将自动同步至世界观圣经并写入初始快照。"
           className="mt-1 w-full rounded-md border border-input bg-background p-3 font-serif text-xs leading-relaxed text-stone-800 focus:outline-none focus:ring-2 focus:ring-teal-600/30"
         />
       </div>
@@ -229,7 +285,7 @@ export function QuickFreeStartPanel({ onQuickStarted }: QuickFreeStartPanelProps
           onClick={() => void handleQuickCreate()}
         >
           <Zap className="h-4 w-4" />
-          {submitting ? '正在极速建书…' : '立即建书并进入写作台'}
+          {submitting ? '正在秒建新书…' : '立即建书并进入写作台'}
           <ArrowRight className="h-4 w-4" />
         </Button>
       </div>

@@ -489,6 +489,44 @@ export async function freezeKitToProfile(
   )
 }
 
+export interface CreateTrendProfileRequest {
+  name: string
+  preset_key?: string | null
+  platform_target?: PlatformTarget
+}
+
+export async function createTrendProfileApi(
+  req: CreateTrendProfileRequest
+): Promise<TrendProfileSummary> {
+  if (IS_MOCK_MODE) {
+    const base =
+      MOCK_TREND_PRESETS.find((p) => p.platform_target === req.platform_target) ??
+      MOCK_TREND_PRESETS[0]
+    const created: TrendProfileSummary = {
+      profile_id: `tp_${Date.now().toString(36)}`,
+      workspace_id: DEFAULT_WORKSPACE_ID,
+      created_by: DEFAULT_WORKSPACE_ID,
+      version: 1,
+      name: req.name,
+      preset_key: req.preset_key ?? base.preset_key,
+      platform_target: req.platform_target ?? base.platform_target,
+      status: 'active',
+      conflict_resolution_policy: 'ledger_gt_profile',
+      premise_contract: structuredClone(base.premise_contract),
+      pacing_contract: structuredClone(base.pacing_contract),
+      style_lexicon: structuredClone(base.style_lexicon),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }
+    mockProfilesStore.unshift(created)
+    return created
+  }
+  return trendFetch<TrendProfileSummary>('/api/v1/trend-profiles', {
+    method: 'POST',
+    body: JSON.stringify(req),
+  })
+}
+
 export async function bindBookTrendProfile(
   bookId: string,
   bookVersion: number,

@@ -1,5 +1,6 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.v1.router import router as v1_router
 from app.core.errors import ApiError, api_error_handler
@@ -39,7 +40,20 @@ app.add_middleware(
     ],
     expose_headers=["ETag", "Content-Type", "Cache-Control"],
 )
+async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": {
+                "code": "internal_error",
+                "message": f"{type(exc).__name__}: {exc}",
+            }
+        },
+    )
+
+
 app.add_exception_handler(ApiError, api_error_handler)
+app.add_exception_handler(Exception, unhandled_exception_handler)
 app.include_router(v1_router)
 mount_mcp(app)
 
