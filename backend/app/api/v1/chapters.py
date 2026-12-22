@@ -183,7 +183,12 @@ async def rerun_chapter_review(
     import json
     import time
 
-    from app.modules.pipeline.deslop import scan_deslop, scan_profile_style_metrics
+    from app.modules.pipeline.deslop import (
+        scan_cross_chapter_repetition,
+        scan_deslop,
+        scan_parallel_sentence_paragraphs,
+        scan_profile_style_metrics,
+    )
     from app.modules.pipeline.gates import run_local_gates
     from app.modules.trend_profile.lexicons import resolve_full_banned_phrases
     from app.modules.trend_profile.service import load_book_active_profile
@@ -206,9 +211,54 @@ async def rerun_chapter_review(
         )
 
     t0 = time.perf_counter()
-    gate_res = run_local_gates(body, known_entities=set(), min_chars=30, max_unknown=15)
-    hits = scan_deslop(body)
+    ws_row = await store.fetch_one(
+        "SELECT settings FROM workspaces WHERE id = :ws",
+        {"ws": tenant.workspace_id},
+    )
+    world_bible_empty = True
+    if ws_row is not None:
+        ws_settings = ws_row.get("settings")
+        if isinstance(ws_settings, str):
+            try:
+                ws_settings = json.loads(ws_settings)
+            except ValueError:
+                ws_settings = {}
+        if isinstance(ws_settings, dict):
+            wb = (ws_settings.get("world_bibles") or {}).get(str(book_id))
+            if isinstance(wb, dict) and (wb.get("hardConstraints") or str(wb.get("synopsis") or "").strip()):
+                world_bible_empty = False
+    gate_res = run_local_gates(
+        body,
+        known_entities=set(),
+        min_chars=30,
+        max_unknown=15,
+        chapter_num=num,
+        world_bible_empty=world_bible_empty,
+        require_changes=False,
+    )
+    hits = list(scan_deslop(body))
+    hits.extend(scan_parallel_sentence_paragraphs(body, ratio_threshold=0.6))
     local_warnings = list(gate_res.violations)
+    if num > 1:
+        prev_rows = await store.fetch_all(
+            "SELECT content FROM chapters WHERE workspace_id = :ws AND book_id = :book "
+            "AND num >= :min_num AND num < :num ORDER BY num DESC LIMIT 3",
+            {"ws": tenant.workspace_id, "book": str(book_id), "min_num": max(1, num - 3), "num": num},
+        )
+        prev_texts = [str(r.get("content") or "") for r in prev_rows if r.get("content")]
+        rep_hits = scan_cross_chapter_repetition(body, prev_texts, ngram=12)
+        hits.extend(rep_hits)
+        for rh in rep_hits:
+            local_warnings.append(
+                {
+                    "rule": rh.rule,
+                    "message": rh.message,
+                    "severity": "warning",
+                    "scope": "paragraph",
+                    "paragraph_index": rh.paragraph_index,
+                    "snippet": rh.snippet,
+                }
+            )
     style_dirty_flag = False
     style_dirty_reason = ""
     profile_metrics_dict: dict[str, Any] | None = None
@@ -351,3 +401,22 @@ async def update_snapshot(
     if validated_facts is not None:
         resp["facts"] = validated_facts
     return resp
+
+
+@router.post("/books/{book_id}/chapters/{num}/snapshot/resync")
+async def resync_chapter_snapshot(
+    book_id: UUID,
+    num: Annotated[int, Path(gt=0)],
+    store: StoreDep,
+    tenant: TenantDep,
+) -> dict[str, Any]:
+    """Re-extract chapter 15-dim snapshot from current prose and rebuild chapter RAG vectors."""
+    from app.modules.ledger.resync import resync_chapter_snapshot_and_rag
+
+    return await resync_chapter_snapshot_and_rag(
+        store,
+        workspace_id=tenant.workspace_id,
+        user_id=tenant.user_id,
+        book_id=str(book_id),
+        chapter_num=num,
+    )

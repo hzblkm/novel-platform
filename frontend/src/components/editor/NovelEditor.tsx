@@ -15,9 +15,14 @@ import {
 } from './extensions/SidecarHighlightExtension'
 
 function plainTextToHtml(text: string): string {
-  if (!text.trim()) return '<p></p>'
-  return text
-    .split(/\n{2,}/)
+  const normalized = text.replace(/\r\n/g, '\n').trim()
+  if (!normalized) return '<p></p>'
+  const paras = normalized
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+  if (paras.length === 0) return '<p></p>'
+  return paras
     .map((p) => {
       const escaped = p
         .replace(/&/g, '&amp;')
@@ -26,6 +31,15 @@ function plainTextToHtml(text: string): string {
       return `<p>${escaped}</p>`
     })
     .join('')
+}
+
+function formatChapterHeading(num: number, title: string): string {
+  const t = (title || '').trim()
+  if (!t || t === `第${num}章` || t === `第 ${num} 章`) {
+    return `第 ${num} 章`
+  }
+  const stripped = t.replace(new RegExp(`^第\\s*${num}\\s*章[\\s·:：\\-—]*`), '').trim()
+  return stripped ? `第 ${num} 章 · ${stripped}` : `第 ${num} 章`
 }
 
 function getParagraphIndexAtPos(doc: import('@tiptap/pm/model').Node, pos: number): number {
@@ -153,13 +167,18 @@ export function NovelEditor() {
           view.hasFocus() && prevSelection.from < prevTailPos
 
         let tr = state.tr
-        const segments = delta.split('\n\n')
+        const normalizedDelta = delta.replace(/\r\n/g, '\n')
+        const segments = normalizedDelta.split(/\n+/)
 
         for (let i = 0; i < segments.length; i++) {
           const seg = segments[i]
           if (i > 0) {
-            const splitPos = Math.max(1, tr.doc.content.size - 1)
-            tr = tr.split(splitPos)
+            const lastChild = tr.doc.lastChild
+            const lastEmpty = lastChild ? lastChild.textContent.trim().length === 0 : false
+            if (!lastEmpty) {
+              const splitPos = Math.max(1, tr.doc.content.size - 1)
+              tr = tr.split(splitPos)
+            }
           }
           if (seg.length > 0) {
             const insertPos = Math.max(1, tr.doc.content.size - 1)
@@ -204,18 +223,60 @@ export function NovelEditor() {
         return true
       },
 
-      scrollToParagraph: (paragraphIndex: number) => {
+      scrollToParagraph: (paragraphIndex: number, issueId?: string) => {
         if (editor.isDestroyed) return
-        const pos = getParagraphPosition(editor.view.state.doc, paragraphIndex)
-        if (pos === null) return
-        const dom = editor.view.nodeDOM(pos)
-        if (dom instanceof HTMLElement) {
-          dom.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        const scrollToDom = () => {
+          if (issueId) {
+            const escaped =
+              typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+                ? CSS.escape(issueId)
+                : issueId.replace(/"/g, '\\"')
+            const inlineEl = editor.view.dom.querySelector(
+              `[data-diff-id="${escaped}"], [data-warning-id="${escaped}"]`
+            )
+            if (inlineEl instanceof HTMLElement) {
+              inlineEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
+              return
+            }
+          }
+          let resolvedIdx = paragraphIndex
+          if (issueId) {
+            const st = useStudioStore.getState()
+            const diffHit = st.deslopDiffs.find((d) => d.id === issueId)
+            const warnHit = st.gateWarnings.find((w) => w.id === issueId)
+            const needle = diffHit?.original_text || warnHit?.excerpt || ''
+            if (needle) {
+              const found = findTextRangeInDoc(
+                editor.view.state.doc,
+                needle,
+                paragraphIndex >= 0 ? paragraphIndex : undefined
+              )
+              if (found) {
+                resolvedIdx = found.paragraphIndex
+              }
+            }
+          }
+          if (resolvedIdx < 0) return
+          const pos = getParagraphPosition(editor.view.state.doc, resolvedIdx)
+          if (pos === null) return
+          const dom = editor.view.nodeDOM(pos)
+          if (dom instanceof HTMLElement) {
+            dom.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          }
         }
+        window.requestAnimationFrame(scrollToDom)
       },
 
       loadChapterContent: (plainText: string) => {
         if (editor.isDestroyed) return
+        // 流式结束后若编辑器正文与落库文本一致，跳过整篇重写以防抖动
+        const currentCompact = editor.state.doc
+          .textBetween(0, editor.state.doc.content.size, '\n')
+          .replace(/\s+/g, '')
+        const incomingCompact = (plainText || '').replace(/\s+/g, '')
+        if (currentCompact && currentCompact === incomingCompact) {
+          return
+        }
         editor.commands.setContent(plainTextToHtml(plainText), false)
       },
     })
@@ -236,7 +297,7 @@ export function NovelEditor() {
           <div className="flex items-center justify-between gap-3">
             <h1 className="font-serif text-xl font-semibold tracking-wide text-stone-900">
               {initialChapter
-                ? `第 ${initialChapter.number} 章 · ${initialChapter.title}`
+                ? formatChapterHeading(initialChapter.number, initialChapter.title)
                 : '未选择章节'}
             </h1>
             {isStreamingDraft && (

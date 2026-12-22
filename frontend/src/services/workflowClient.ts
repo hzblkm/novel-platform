@@ -301,6 +301,28 @@ export async function patchChapter(
   )
 }
 
+export interface SnapshotResyncResponse {
+  book_id: string
+  chapter_num: number
+  version: number
+  is_dirty: boolean
+  facts: Record<string, unknown>
+  changes_count: number
+  reindexed_chunks: number
+  downstream_dirty_count: number
+}
+
+export async function resyncChapterSnapshotApi(
+  bookId: string,
+  chapterNum: number
+): Promise<SnapshotResyncResponse> {
+  const origin = getApiOrigin()
+  return apiJson<SnapshotResyncResponse>(
+    `${origin}/api/v1/books/${encodeURIComponent(bookId)}/chapters/${chapterNum}/snapshot/resync`,
+    { method: 'POST' }
+  )
+}
+
 export async function patchSnapshot(
   bookId: string,
   chapterNum: number,
@@ -423,6 +445,11 @@ function createLiveWorkflowConnector(
           workflow_id: wfId,
           outline_full: String(parsed.outline_full ?? ''),
           message: String(parsed.message ?? '细纲已生成，请审阅或微调后点击确认开始正文撰写'),
+          hook_options: Array.isArray(parsed.hook_options)
+            ? (parsed.hook_options as Array<{ direction: string; title: string; text: string }>)
+            : undefined,
+          chapter_title:
+            typeof parsed.chapter_title === 'string' ? parsed.chapter_title : undefined,
         },
       } as SSEEventMessage)
       return
@@ -436,13 +463,20 @@ function createLiveWorkflowConnector(
       const list: Array<Record<string, unknown>> = []
       if (Array.isArray(parsed.violations)) {
         for (const v of parsed.violations as Array<Record<string, unknown>>) {
+          const snippet = String(v.snippet ?? '').trim()
+          const pIdx =
+            typeof v.paragraph_index === 'number'
+              ? v.paragraph_index
+              : snippet
+                ? 0
+                : -1
           list.push({
             id: `gw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            paragraph_index: typeof v.paragraph_index === 'number' ? v.paragraph_index : 0,
+            paragraph_index: pIdx,
             category: 'hard_constraint',
             severity: v.severity === 'error' ? 'error' : 'warning',
             title: String(v.rule ?? '一致性门禁告警'),
-            excerpt: String(v.snippet ?? ''),
+            excerpt: snippet,
             reason: String(v.message ?? '检测到与世界观/快照潜在冲突'),
             suggestion: '建议结合左侧 15 维快照核对并微调对应段落',
           })
@@ -456,10 +490,16 @@ function createLiveWorkflowConnector(
             ? String(item.message ?? item.reason ?? item.text ?? '')
             : String(w).trim()
           if (!text) continue
+          const snippet = String(item?.snippet ?? item?.excerpt ?? '').trim()
+          const pIdx =
+            typeof item?.paragraph_index === 'number'
+              ? item.paragraph_index
+              : snippet
+                ? 0
+                : -1
           list.push({
             id: `gw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            paragraph_index:
-              typeof item?.paragraph_index === 'number' ? item.paragraph_index : 0,
+            paragraph_index: pIdx,
             category: parsed.source === 'local' ? 'hard_constraint' : 'semantic_consistency',
             severity:
               item?.severity === 'error' || parsed.passed === false ? 'error' : 'warning',
@@ -468,7 +508,7 @@ function createLiveWorkflowConnector(
               : parsed.source === 'local'
                 ? '确定性门禁提示'
                 : '旁路语义门禁提示',
-            excerpt: String(item?.snippet ?? item?.excerpt ?? ''),
+            excerpt: snippet,
             reason: text,
             suggestion: '建议结合左侧 15 维快照核对并微调对应段落',
           })
@@ -523,6 +563,8 @@ function createLiveWorkflowConnector(
           warnings_count: typeof parsed.warnings_count === 'number' ? parsed.warnings_count : 0,
           deslop_count: typeof parsed.deslop_count === 'number' ? parsed.deslop_count : 0,
           version: typeof parsed.version === 'number' ? parsed.version : latestVersion,
+          chapter_title:
+            typeof parsed.chapter_title === 'string' ? parsed.chapter_title : undefined,
         },
       } as SSEEventMessage)
       return

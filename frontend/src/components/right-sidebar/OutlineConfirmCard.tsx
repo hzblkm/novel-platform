@@ -15,6 +15,9 @@ export function OutlineConfirmCard() {
   const workflowStep = useStudioStore((s) => s.workflowStep)
   const outlineText = useStudioStore((s) => s.outlineText)
   const outlineWaitMessage = useStudioStore((s) => s.outlineWaitMessage)
+  const outlineHookOptions = useStudioStore((s) => s.outlineHookOptions)
+  const selectedHookIndex = useStudioStore((s) => s.selectedHookIndex)
+  const selectOutlineHook = useStudioStore((s) => s.selectOutlineHook)
   const isOutlineConfirmed = useStudioStore((s) => s.isOutlineConfirmed)
   const setOutlineText = useStudioStore((s) => s.setOutlineText)
   const confirmOutlineAndDraft = useStudioStore((s) => s.confirmOutlineAndDraft)
@@ -22,14 +25,20 @@ export function OutlineConfirmCard() {
   const [collapsedAfterConfirm, setCollapsedAfterConfirm] = useState(false)
 
   useEffect(() => {
-    setCollapsedAfterConfirm(isOutlineConfirmed)
-  }, [isOutlineConfirmed])
+    if (isOutlineConfirmed || workflowStep === 'completed') {
+      setCollapsedAfterConfirm(true)
+    } else if (workflowStep === 'wait_confirm' || workflowStep === 'outline_generation') {
+      setCollapsedAfterConfirm(false)
+    }
+  }, [isOutlineConfirmed, workflowStep])
 
   const isWaitingConfirm = workflowStep === 'wait_confirm'
   const isStreamingOutline = workflowStep === 'outline_generation'
-  const hasOutline = outlineText.length > 0 || isStreamingOutline
+  const isRetrievingContext = workflowStep === 'context_retrieval'
+  const isCompleted = workflowStep === 'completed'
+  const hasOutline = outlineText.trim().length > 0 || isStreamingOutline
 
-  if (!hasOutline && workflowStep === 'idle') {
+  if (!hasOutline && (workflowStep === 'idle' || isCompleted)) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-background/60 p-3.5">
         <div className="flex items-center gap-2 text-xs font-medium text-stone-700">
@@ -81,11 +90,11 @@ export function OutlineConfirmCard() {
               wait_confirm · 待确认
             </Badge>
           )}
-          {isOutlineConfirmed && (
+          {(isOutlineConfirmed || isCompleted) && (
             <>
               <Badge variant="teal" className="text-[10px]">
                 <CheckCircle2 className="h-3 w-3" />
-                已确认
+                {isCompleted ? '已完成' : '已确认'}
               </Badge>
               <button
                 type="button"
@@ -105,7 +114,7 @@ export function OutlineConfirmCard() {
       </div>
 
       {/* 卡片主体 */}
-      {!(isOutlineConfirmed && collapsedAfterConfirm) && (
+      {!((isOutlineConfirmed || isCompleted) && collapsedAfterConfirm) && (
         <div className="p-3">
           {isWaitingConfirm && outlineWaitMessage && (
             <p className="mb-2 rounded-md bg-amber-50/90 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-900">
@@ -123,10 +132,73 @@ export function OutlineConfirmCard() {
             />
           ) : (
             <div className="max-h-[168px] overflow-y-auto whitespace-pre-wrap rounded-md bg-background/70 p-2.5 text-[11.5px] leading-relaxed text-stone-700">
-              {outlineText || '正在检索上下文记忆…'}
+              {outlineText ||
+                (isRetrievingContext
+                  ? '正在检索上下文记忆…'
+                  : isStreamingOutline
+                    ? '正在生成本章细纲…'
+                    : '本章细纲已归档')}
               {isStreamingOutline && (
                 <span className="streaming-dot ml-0.5 inline-block h-3 w-1.5 bg-stone-700 align-middle" />
               )}
+            </div>
+          )}
+
+          {isWaitingConfirm && outlineHookOptions.length > 0 && (
+            <div id="outline-hook-selector" className="mt-2.5 space-y-1.5">
+              <div className="flex items-center justify-between text-[10.5px] font-medium text-stone-700">
+                <span>章尾断章钩子（3 选 1，点选后注入正文收尾）</span>
+                {selectedHookIndex !== null && (
+                  <button
+                    type="button"
+                    onClick={() => selectOutlineHook(null)}
+                    className="text-[10px] text-muted-foreground hover:text-foreground"
+                  >
+                    不限定
+                  </button>
+                )}
+              </div>
+              <div className="space-y-1">
+                {outlineHookOptions.map((hook, idx) => {
+                  const active = selectedHookIndex === idx
+                  return (
+                    <button
+                      key={`${hook.direction}-${idx}`}
+                      id={`btn-hook-option-${idx}`}
+                      type="button"
+                      onClick={() => selectOutlineHook(idx)}
+                      className={`w-full rounded-md border px-2 py-1.5 text-left transition-colors ${
+                        active
+                          ? 'border-teal-600 bg-teal-50/80 ring-1 ring-teal-500/30'
+                          : 'border-border bg-background/70 hover:border-amber-400'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <Badge
+                          variant={
+                            hook.direction === '新危机'
+                              ? 'danger'
+                              : hook.direction === '信息反转'
+                                ? 'teal'
+                                : 'amber'
+                          }
+                          className="text-[9.5px]"
+                        >
+                          {hook.direction}
+                        </Badge>
+                        {active && (
+                          <span className="text-[10px] font-medium text-teal-800">
+                            ✓ 已选定
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-[11px] leading-snug text-stone-800">
+                        {hook.text}
+                      </p>
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           )}
 

@@ -15,6 +15,10 @@ from app.modules.outline.schemas import (
     CalibrateRequest,
     CalibrateResponse,
     ChapterBeatsUpdate,
+    CheckpointRequest,
+    CheckpointResponse,
+    ExtendOutlineRequest,
+    ExtendOutlineResponse,
     OutlineBookRequest,
     OutlineBookResponse,
     OutlineChapterSummary,
@@ -144,4 +148,35 @@ async def switch_branch(
         book_id=str(book_id),
         payload=payload,
         expected_version=expected_version,
+    )
+
+
+@router.post("/books/{book_id}/outline/chapters/extend", response_model=ExtendOutlineResponse)
+async def extend_outline_chapters(
+    book_id: UUID,
+    payload: ExtendOutlineRequest,
+    store: StoreDep,
+    tenant: TenantDep,
+) -> ExtendOutlineResponse:
+    return await service.extend_outline_chapters(
+        store,
+        workspace_id=tenant.workspace_id,
+        book_id=str(book_id),
+        user_id=tenant.user_id,
+        payload=payload,
+    )
+
+
+@router.post("/books/{book_id}/outline/checkpoint", response_model=CheckpointResponse)
+async def run_outline_checkpoint(
+    book_id: UUID,
+    payload: CheckpointRequest,
+    store: StoreDep,
+    tenant: TenantDep,
+) -> CheckpointResponse:
+    return await service.run_outline_checkpoint(
+        store,
+        workspace_id=tenant.workspace_id,
+        book_id=str(book_id),
+        payload=payload,
     )

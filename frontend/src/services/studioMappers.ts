@@ -136,6 +136,134 @@ export function mapSnapshotSummary(
       }
       return fallback
     }
+    const formatTimeline = (): string | null => {
+      const tl = obj.timeline
+      if (!Array.isArray(tl) || tl.length === 0) return null
+      const latest = asRecord(tl[tl.length - 1])
+      if (!latest) return null
+      const ch = latest.chapter_num != null ? `第${latest.chapter_num}章` : ''
+      const period = typeof latest.period === 'string' ? latest.period.trim() : ''
+      const elapsed = typeof latest.elapsed === 'string' ? latest.elapsed.trim() : ''
+      let eventTxt = typeof latest.event === 'string' ? latest.event.trim() : ''
+      // Unwrap accidental legacy nested JSON in display too
+      if (eventTxt.startsWith('{')) {
+        try {
+          const inner = JSON.parse(eventTxt) as Record<string, unknown>
+          if (typeof inner.event === 'string') eventTxt = inner.event.trim()
+        } catch {
+          // keep raw
+        }
+      }
+      const head = [ch, period].filter(Boolean).join(' · ')
+      const segments = [head, elapsed ? `历经${elapsed}` : '', eventTxt].filter(Boolean)
+      return segments.length > 0 ? segments.join('｜') : null
+    }
+
+    const formatCharacters = (): string | null => {
+      const chars = asRecord(obj.character_states)
+      if (!chars) return null
+      const entries = Object.entries(chars)
+      if (entries.length === 0) return null
+      const parts = entries.slice(0, 5).map(([name, val]) => {
+        const rec = asRecord(val)
+        if (!rec) return name
+        const tags = [
+          typeof rec.realm === 'string' ? rec.realm.trim() : '',
+          typeof rec.psychological === 'string' ? rec.psychological.trim() : '',
+        ].filter(Boolean)
+        const evt = typeof rec.key_event === 'string' ? rec.key_event.trim() : ''
+        const label = tags.length > 0 ? `${name}（${tags.join('｜')}）` : name
+        return evt ? `${label}：${evt}` : label
+      })
+      return parts.join('；')
+    }
+
+    const formatFactions = (): string | null => {
+      const facs = asRecord(obj.faction_states)
+      if (!facs) return null
+      const entries = Object.entries(facs)
+      if (entries.length === 0) return null
+      const parts = entries.slice(0, 4).map(([name, val]) => {
+        const rec = asRecord(val)
+        if (!rec) return name
+        const status = typeof rec.status === 'string' ? rec.status.trim() : ''
+        const trigger = typeof rec.trigger_event === 'string' ? rec.trigger_event.trim() : ''
+        if (name === '阵营与声望' && status) return status
+        const detail = [status && status !== 'changed' ? status : '', trigger]
+          .filter(Boolean)
+          .join('：')
+        return detail ? `${name}（${detail}）` : name
+      })
+      return parts.join('；')
+    }
+
+    const formatOathsAndDeadlines = (): string | null => {
+      const parts: string[] = []
+      const oaths = asRecord(obj.oath_constraints)
+      if (oaths) {
+        for (const [k, v] of Object.entries(oaths)) {
+          const rec = asRecord(v)
+          if (!rec) continue
+          const cond = typeof rec.conditions === 'string' ? rec.conditions.trim() : ''
+          const status = typeof rec.status === 'string' ? rec.status.trim() : 'active'
+          if (cond) {
+            parts.push(k === 'active' ? cond : `${k}（${status}）：${cond}`)
+          }
+        }
+      }
+      const deadlines = asRecord(obj.deadline_constraints)
+      if (deadlines) {
+        for (const [k, v] of Object.entries(deadlines)) {
+          const rec = asRecord(v)
+          if (!rec) continue
+          const status = typeof rec.status === 'string' ? rec.status.trim() : 'active'
+          if (status === 'expired' && !rec.overdue) continue
+          const due = typeof rec.due_at === 'string' ? rec.due_at.trim() : ''
+          const trig = typeof rec.trigger === 'string' ? rec.trigger.trim() : ''
+          const statusTag = rec.overdue ? '已逾期' : due || status
+          parts.push(`${k}（${statusTag}${trig ? `：${trig}` : ''}）`)
+        }
+      }
+      return parts.length > 0 ? parts.slice(0, 5).join('；') : null
+    }
+
+    const formatLocations = (): string | null => {
+      const direct = readNestedStr('location_states', '当前地点', 'status')
+      if (direct) return direct
+      const locs = asRecord(obj.location_states)
+      if (locs) {
+        const names = Object.keys(locs)
+        if (names.length > 0) {
+          return names
+            .slice(0, 3)
+            .map((k) => {
+              const rec = asRecord(locs[k])
+              const trig = typeof rec?.trigger_event === 'string' ? rec.trigger_event.trim() : ''
+              return trig ? `${k}（${trig}）` : k
+            })
+            .join('；')
+        }
+      }
+      return null
+    }
+
+    const formatItems = (): string | null => {
+      const direct = readNestedStr('item_states', '核心持有物', 'status')
+      if (direct) return direct
+      const items = asRecord(obj.item_states)
+      if (!items) return null
+      const names = Object.keys(items).filter((k) => k !== '经济与消耗品')
+      if (names.length === 0) return null
+      return names
+        .slice(0, 6)
+        .map((k) => {
+          const rec = asRecord(items[k])
+          const holder = typeof rec?.holder === 'string' ? rec.holder.trim() : ''
+          return holder ? `${k}（${holder}）` : k
+        })
+        .join('、')
+    }
+
     const formatHardConstraints = (): string | null => {
       const rules = obj.world_hard_constraints
       if (Array.isArray(rules) && rules.length > 0) {
@@ -150,12 +278,14 @@ export function mapSnapshotSummary(
     dimensions = [
       {
         ...DEFAULT_15_DIMENSIONS[0],
-        value: mapField(['timeline_anchor', 'time', 'timeline'], `第 ${row.chapter_num} 章`),
+        value:
+          formatTimeline() ??
+          mapField(['timeline_anchor', 'time', 'timeline'], `第 ${row.chapter_num} 章`),
       },
       {
         ...DEFAULT_15_DIMENSIONS[1],
         value:
-          readNestedStr('location_states', '当前地点', 'status') ??
+          formatLocations() ??
           mapField(['current_location', 'location_states', 'character_locations', 'location', 'locations'], '待记录'),
       },
       {
@@ -166,7 +296,9 @@ export function mapSnapshotSummary(
       },
       {
         ...DEFAULT_15_DIMENSIONS[3],
-        value: mapField(['present_characters', 'character_states', 'characters', 'character_locations'], '待记录'),
+        value:
+          formatCharacters() ??
+          mapField(['present_characters', 'character_states', 'characters', 'character_locations'], '待记录'),
       },
       {
         ...DEFAULT_15_DIMENSIONS[4],
@@ -189,7 +321,7 @@ export function mapSnapshotSummary(
       {
         ...DEFAULT_15_DIMENSIONS[7],
         value:
-          readNestedStr('item_states', '核心持有物', 'status') ??
+          formatItems() ??
           mapField(['inventory_items', 'item_states', 'items', 'inventory'], '待记录'),
       },
       {
@@ -208,6 +340,7 @@ export function mapSnapshotSummary(
         ...DEFAULT_15_DIMENSIONS[10],
         value:
           readNestedStr('faction_states', '阵营与声望', 'status') ??
+          formatFactions() ??
           mapField(['faction_standing', 'faction_states', 'factions'], '待记录'),
       },
       {
@@ -219,7 +352,7 @@ export function mapSnapshotSummary(
       {
         ...DEFAULT_15_DIMENSIONS[12],
         value:
-          readNestedStr('oath_constraints', 'active', 'conditions') ??
+          formatOathsAndDeadlines() ??
           mapField(['active_oaths', 'oath_constraints', 'deadline_constraints', 'oaths', 'foreshadowing', 'foreshadows'], '待记录'),
       },
       {

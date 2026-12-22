@@ -419,11 +419,138 @@ def derive_loop_actions(changes: list[Change], chapter_num: int) -> list[LoopAct
     return actions
 
 
+_CN_NUM_MAP: dict[str, int] = {
+    "零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+    "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10,
+}
+
+
+def _parse_cn_or_arabic_number(token: str) -> float | None:
+    s = token.strip()
+    if not s:
+        return None
+    if re.fullmatch(r"\d+(?:\.\d+)?", s):
+        return float(s)
+    if s == "半":
+        return 0.5
+    if s in _CN_NUM_MAP:
+        return float(_CN_NUM_MAP[s])
+    if "十" in s:
+        left, _, right = s.partition("十")
+        tens = _CN_NUM_MAP.get(left, 1) if left else 1
+        ones = _CN_NUM_MAP.get(right, 0) if right else 0
+        return float(tens * 10 + ones)
+    return None
+
+
+def parse_duration_hours(text: str) -> float | None:
+    """Parse Chinese/numeric duration like '71小时42分', '约三小时', '2天', '半小时', '71:41:59' into hours."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    # HH:MM:SS or HH:MM countdown clock
+    m_clock = re.search(r"(\d{1,3}):(\d{2})(?::(\d{2}))?", raw)
+    if m_clock and not re.search(r"(?:清晨|上午|下午|晚上|点|时)\s*" + re.escape(m_clock.group(0)), raw):
+        h = int(m_clock.group(1))
+        mins = int(m_clock.group(2))
+        secs = int(m_clock.group(3) or 0)
+        if h >= 24 or "倒计时" in raw or "剩余" in raw:
+            return round(h + mins / 60.0 + secs / 3600.0, 2)
+
+    total_hours = 0.0
+    matched_any = False
+
+    for m in re.finditer(r"(\d+(?:\.\d+)?|[一二两三四五六七八九十半]+)\s*(?:个)?\s*(天|日|小时|时辰|分钟|分)", raw):
+        val = _parse_cn_or_arabic_number(m.group(1))
+        unit = m.group(2)
+        if val is None:
+            continue
+        matched_any = True
+        if unit in {"天", "日"}:
+            total_hours += val * 24.0
+        elif unit == "时辰":
+            total_hours += val * 2.0
+        elif unit == "小时":
+            total_hours += val
+        elif unit in {"分钟", "分"}:
+            total_hours += val / 60.0
+
+    if not matched_any:
+        if "半小时" in raw or "半个小时" in raw:
+            return 0.5
+        if "半天" in raw:
+            return 12.0
+        if "一夜" in raw or "一晚" in raw:
+            return 8.0
+        return None
+    return round(total_hours, 2)
+
+
+def format_remaining_hours(hours: float) -> str:
+    if hours <= 0:
+        return "已到期"
+    total_mins = int(round(hours * 60))
+    h, m = divmod(total_mins, 60)
+    if h >= 48 and m == 0 and h % 24 == 0:
+        return f"剩余 {h // 24} 天"
+    if m == 0:
+        return f"剩余 {h} 小时"
+    return f"剩余 {h} 小时 {m} 分"
+
+
+def reconcile_deadlines_with_timeline(
+    data: dict[str, Any],
+    *,
+    elapsed_hours: float | None,
+    explicitly_updated_ids: set[str],
+) -> None:
+    """Deterministically advance active countdowns on time_advance and close resolved items."""
+    deadlines = data.get("deadline_constraints")
+    if not isinstance(deadlines, dict) or not deadlines:
+        return
+
+    resolved_keys: set[str] = set()
+    for cid, cval in (data.get("conflict_progress") or {}).items():
+        if isinstance(cval, dict) and str(cval.get("status") or "").lower() in {"resolved", "closed", "completed", "abandoned"}:
+            resolved_keys.add(str(cid))
+    for fid, fval in (data.get("foreshadowing") or {}).items():
+        if isinstance(fval, dict) and str(fval.get("status") or "").lower() in {"resolved", "abandoned"}:
+            resolved_keys.add(str(fid))
+
+    for did, entry in list(deadlines.items()):
+        if not isinstance(entry, dict):
+            continue
+        if str(entry.get("status") or "active") != "active":
+            continue
+        # 1) Auto-close if an associated conflict or foreshadow has already resolved
+        trigger_txt = str(entry.get("trigger") or "")
+        due_txt = str(entry.get("due_at") or "")
+        if any(rk and (rk in did or did in rk or rk in trigger_txt) for rk in resolved_keys):
+            entry["status"] = "expired"
+            entry["overdue"] = False
+            entry["due_at"] = "已完结"
+            continue
+
+        # 2) Auto-decrement remaining countdown when elapsed_hours > 0 and LLM didn't manually update it
+        if elapsed_hours and elapsed_hours > 0 and did not in explicitly_updated_ids:
+            rem = parse_duration_hours(due_txt) or parse_duration_hours(trigger_txt)
+            if rem is not None:
+                next_rem = round(rem - elapsed_hours, 2)
+                if next_rem <= 0:
+                    entry["status"] = "expired"
+                    entry["overdue"] = True
+                    entry["due_at"] = "已到期"
+                else:
+                    entry["due_at"] = format_remaining_hours(next_rem)
+
+
 def apply_changes(
     prev: FactSnapshot, changes: list[Change], *, chapter_num: int = 1
 ) -> FactSnapshot:
     """Deterministically reduce CHANGES into the next 15-dimensional snapshot."""
     data = prev.model_dump(mode="json")
+    elapsed_hours_total = 0.0
+    explicitly_updated_deadlines: set[str] = set()
 
     for change in changes:
         kind = change.kind
@@ -522,6 +649,9 @@ def apply_changes(
                     event=change.event,
                 ).model_dump()
             )
+            parsed_elapsed = parse_duration_hours(change.elapsed)
+            if parsed_elapsed and parsed_elapsed > 0:
+                elapsed_hours_total += parsed_elapsed
 
         elif kind == "character_move":
             data["character_locations"][change.character_id] = CharacterLocation(
@@ -560,6 +690,7 @@ def apply_changes(
             )
 
         elif kind == "deadline_constraint_change":
+            explicitly_updated_deadlines.add(change.deadline_id)
             status = {
                 "create": "active",
                 "update": "active",
@@ -575,6 +706,13 @@ def apply_changes(
 
         else:  # pragma: no cover - discriminated union makes this unreachable
             raise ChangeParseError(f"unknown change kind: {kind}")
+
+    # Deterministic timeline -> deadline countdown synchronization & stale cleanup
+    reconcile_deadlines_with_timeline(
+        data,
+        elapsed_hours=elapsed_hours_total if elapsed_hours_total > 0 else None,
+        explicitly_updated_ids=explicitly_updated_deadlines,
+    )
 
     # Ensure every dimension has a well-typed shape even when untouched.
     data.setdefault("character_appearances", {})

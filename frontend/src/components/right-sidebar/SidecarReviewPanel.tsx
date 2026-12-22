@@ -286,7 +286,9 @@ export function SidecarReviewPanel() {
                       {CATEGORY_LABELS[warning.category] ?? warning.category}
                     </Badge>
                     <span className="font-mono text-[10px] text-muted-foreground">
-                      第 {warning.paragraph_index + 1} 段
+                      {warning.paragraph_index >= 0
+                        ? `第 ${warning.paragraph_index + 1} 段`
+                        : '全章级'}
                     </span>
                   </div>
                 </div>
@@ -295,9 +297,11 @@ export function SidecarReviewPanel() {
                   {warning.title}
                 </h4>
 
-                <div className="mt-1.5 rounded border-l-2 border-amber-500 bg-amber-50/80 px-2 py-1 font-serif text-[11.5px] text-stone-800">
-                  “{warning.excerpt}”
-                </div>
+                {warning.excerpt.trim() && (
+                  <div className="mt-1.5 rounded border-l-2 border-amber-500 bg-amber-50/80 px-2 py-1 font-serif text-[11.5px] text-stone-800">
+                    “{warning.excerpt}”
+                  </div>
+                )}
 
                 <p className="mt-1.5 text-[11px] leading-relaxed text-stone-600">
                   {warning.reason}
@@ -325,18 +329,20 @@ export function SidecarReviewPanel() {
                         <ShieldCheck className="h-3 w-3" />
                         标记为刻意设定（豁免并沉淀规则）
                       </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          focusIssueInEditor(warning.paragraph_index, warning.id)
-                        }}
-                      >
-                        <Crosshair className="h-3 w-3" />
-                        定位段落
-                      </Button>
+                      {(warning.paragraph_index >= 0 || warning.excerpt.trim()) && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            focusIssueInEditor(warning.paragraph_index, warning.id)
+                          }}
+                        >
+                          <Crosshair className="h-3 w-3" />
+                          定位段落
+                        </Button>
+                      )}
                       <Button
                         type="button"
                         variant="ghost"
@@ -404,62 +410,83 @@ export function SidecarReviewPanel() {
                 </div>
 
                 {/* 原文 -> 建议替换 Diff 视图 */}
-                <div className="mt-2 space-y-1.5 font-serif text-[11.5px] leading-relaxed">
-                  <div className="rounded bg-red-50/80 px-2 py-1.5 text-red-900/90 line-through decoration-red-400">
-                    {diff.original_text}
-                  </div>
-                  <div className="rounded bg-teal-50/90 px-2 py-1.5 text-teal-950">
-                    {diff.suggested_text}
-                  </div>
-                </div>
+                {(() => {
+                  const canAdopt = Boolean(
+                    diff.suggested_text && diff.suggested_text.trim().length >= 2
+                  )
+                  return (
+                    <>
+                      <div className="mt-2 space-y-1.5 font-serif text-[11.5px] leading-relaxed">
+                        <div className="rounded bg-red-50/80 px-2 py-1.5 text-red-900/90 line-through decoration-red-400">
+                          {diff.original_text}
+                        </div>
+                        {canAdopt ? (
+                          <div className="rounded bg-teal-50/90 px-2 py-1.5 text-teal-950">
+                            {diff.suggested_text}
+                          </div>
+                        ) : (
+                          <div className="rounded bg-stone-100/90 px-2 py-1 text-[10.5px] text-stone-500">
+                            仅规则标黄提示（未生成替代句），请点击「定位」后手工微调
+                          </div>
+                        )}
+                      </div>
 
-                <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
-                  {diff.reason}
-                </p>
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                        {diff.reason}
+                      </p>
 
-                {isPending && (
-                  <div className="mt-2.5 flex items-center justify-between gap-1.5">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        dismissDeslopDiff(diff.id)
-                      }}
-                    >
-                      <X className="h-3 w-3" />
-                      忽略
-                    </Button>
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          focusIssueInEditor(diff.paragraph_index, diff.id)
-                        }}
-                      >
-                        <Crosshair className="h-3 w-3" />
-                        定位
-                      </Button>
-                      <Button
-                        id={`btn-adopt-${diff.id}`}
-                        type="button"
-                        variant="teal"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          adoptDeslopDiff(diff.id)
-                        }}
-                      >
-                        <Check className="h-3 w-3" />
-                        一键采纳替换
-                      </Button>
-                    </div>
-                  </div>
-                )}
+                      {isPending && (
+                        <div className="mt-2.5 flex items-center justify-between gap-1.5">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              dismissDeslopDiff(diff.id)
+                            }}
+                          >
+                            <X className="h-3 w-3" />
+                            忽略
+                          </Button>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                focusIssueInEditor(diff.paragraph_index, diff.id)
+                              }}
+                            >
+                              <Crosshair className="h-3 w-3" />
+                              定位
+                            </Button>
+                            <Button
+                              id={`btn-adopt-${diff.id}`}
+                              type="button"
+                              variant="teal"
+                              size="sm"
+                              disabled={!canAdopt}
+                              title={
+                                canAdopt
+                                  ? '无抖动替换为建议表述'
+                                  : '无有效替代文本，已禁用一键替换防止误删正文'
+                              }
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                adoptDeslopDiff(diff.id)
+                              }}
+                            >
+                              <Check className="h-3 w-3" />
+                              一键采纳替换
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )
+                })()}
 
                 {isDismissed && (
                   <div className="mt-2 text-right text-[11px] text-muted-foreground">

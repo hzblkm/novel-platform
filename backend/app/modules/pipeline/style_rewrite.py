@@ -19,6 +19,10 @@ from app.core.errors import ApiError, ConflictError, NotFoundError
 from app.modules.ledger.diff import diff_fact_snapshots
 from app.modules.ledger.models import FactSnapshot
 from app.modules.ledger.reducer import apply_changes, parse_changes
+from app.modules.pipeline.deslop import (
+    check_rewrite_overlap,
+    scan_parallel_sentence_paragraphs,
+)
 from app.modules.trend_profile.lexicons import (
     DEFAULT_BANNED_LEXICONS_KEY,
     DEFAULT_BANNED_PHRASES_TOP,
@@ -259,8 +263,9 @@ def _build_rewrite_messages(
                 "你是中文长篇网文文风润色专家。请对给定章节做【去AI味与语感对齐重写】。\n"
                 "【Ledger-Invariant 硬护栏（严禁违反）】\n"
                 "1. 本章所有人物状态、地点迁移、伤势、物品归属、阵营立场、冲突结果与伏笔推进为只读事实，绝不允许改写或新增；\n"
-                "2. 仅允许优化句式、动作描写与对话节奏，消除 AI 套话与禁用词；\n"
-                "3. 润色后正文末尾必须另起一行输出 `---CHANGES---` 并将给定的基准 CHANGES JSON 原样输出。"
+                "2. 仅允许优化句式、动作描写与对话节奏，消除 AI 套话与禁用词，严禁输出 --- 分割线或 Markdown 星号/井号；\n"
+                "3. 量化修订约束：凡涉及改写的句子，与原句连续逐字重合不超过 8 字；禁止单段 60% 以上句子使用相同平行结构；\n"
+                "4. 润色后正文末尾必须另起一行输出 `---CHANGES---` 并将给定的基准 CHANGES JSON 原样输出。"
             ),
         },
         {
@@ -387,6 +392,14 @@ async def rewrite_chapter_style(
         rewritten_snapshot = apply_changes(
             prev_snapshot, rewritten_changes, chapter_num=chapter_num
         )
+        # Preserve auto-synthesized chapter_end_state anchor if absent from raw CHANGES
+        if (
+            "chapter_end_state" in baseline_snapshot.plot_nodes
+            and "chapter_end_state" not in rewritten_snapshot.plot_nodes
+        ):
+            rewritten_snapshot.plot_nodes["chapter_end_state"] = baseline_snapshot.plot_nodes[
+                "chapter_end_state"
+            ].model_copy(deep=True)
         ledger_diff = diff_fact_snapshots(baseline_snapshot, rewritten_snapshot)
 
         if not ledger_diff:
@@ -411,6 +424,16 @@ async def rewrite_chapter_style(
         )
 
     hits_after_count, _ = _count_banned_hits(accepted_body, full_banned)
+    parallel_hits = scan_parallel_sentence_paragraphs(accepted_body, ratio_threshold=0.6)
+    overlap_violations: list[dict[str, Any]] = []
+    if hit_phrases:
+        orig_sents = [s.strip() for s in re.split(r"[。！？\n]+", original_body) if s.strip()]
+        new_sents = [s.strip() for s in re.split(r"[。！？\n]+", accepted_body) if s.strip()]
+        for idx, o_sent in enumerate(orig_sents):
+            if any(p in o_sent for p in hit_phrases) and idx < len(new_sents):
+                ov = check_rewrite_overlap(o_sent, new_sents[idx], max_consecutive=8)
+                if not ov["passed"]:
+                    overlap_violations.append(ov)
     new_word_count = len("".join(accepted_body.split()))
 
     update_values: dict[str, Any] = {
@@ -452,6 +475,8 @@ async def rewrite_chapter_style(
         "banned_hits_after": hits_after_count,
         "attempts": attempts_used,
         "ledger_diff": [],
+        "overlap_violations": overlap_violations,
+        "parallel_paragraph_hits": [h.__dict__ for h in parallel_hits],
         "word_count": new_word_count,
         "content": accepted_body,
     }

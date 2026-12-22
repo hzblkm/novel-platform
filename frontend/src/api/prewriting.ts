@@ -474,7 +474,37 @@ export interface OutlineChapterL3 {
   is_published?: boolean
   chapter_summary: string
   word_count?: number
+  scene_type?: string
   beats: ChapterBeat[]
+}
+
+export interface ExtendOutlineResponse {
+  book_id: string
+  volume_num: number
+  anchored_snapshot_chapter: number
+  remaining_before: number
+  chapter_start: number
+  chapter_end: number
+  generated_count: number
+  summary: string
+}
+
+export interface CheckpointReportResponse {
+  book_id: string
+  volume_num: number
+  latest_chapter_num: number
+  window_size: number
+  health_score: number
+  overdue_loops: Array<{
+    code: string
+    title: string
+    opened_chapter: number
+    age_chapters: number
+  }>
+  scene_distribution: Record<string, number>
+  pacing_warnings: string[]
+  stage_summary: string
+  persisted_to_volume: boolean
 }
 
 export interface OutlineTreeResponse {
@@ -1509,6 +1539,7 @@ function normalizeOutlineTree(raw: unknown, fallbackBookId: string): OutlineTree
       is_published: Boolean(ch.is_published ?? status === 'published'),
       chapter_summary: String(ch.chapter_summary ?? ch.outline_summary ?? ch.summary ?? fallbackSummary),
       word_count: ch.word_count != null ? Number(ch.word_count) : undefined,
+      scene_type: typeof ch.scene_type === 'string' ? ch.scene_type : '',
       beats,
     }
   })
@@ -4325,4 +4356,67 @@ export async function switchBookBranchMode(
     alignment_warnings: asStringArray(raw.alignment_warnings),
     alignment_ok: Boolean(raw.alignment_ok ?? true),
   }
+}
+
+export async function extendOutlineChapters(
+  bookId: string,
+  req: { batch_size?: number; volume_num?: number } = {}
+): Promise<ExtendOutlineResponse> {
+  const batchSize = req.batch_size ?? 10
+  if (IS_MOCK_MODE) {
+    await sleep(360)
+    const tree = getOrCreateMockTree(bookId)
+    const start = (tree.chapters[tree.chapters.length - 1]?.chapter_num ?? 0) + 1
+    const end = start + batchSize - 1
+    return {
+      book_id: bookId,
+      volume_num: req.volume_num ?? 1,
+      anchored_snapshot_chapter: Math.max(1, start - 1),
+      remaining_before: 0,
+      chapter_start: start,
+      chapter_end: end,
+      generated_count: batchSize,
+      summary: `已模拟滚动续生第 ${start}–${end} 章带 scene_type 标签的 L3 细纲。`,
+    }
+  }
+
+  return prewritingFetch<ExtendOutlineResponse>(
+    `/api/v1/books/${encodeURIComponent(bookId)}/outline/chapters/extend`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ batch_size: batchSize, volume_num: req.volume_num ?? null }),
+    }
+  )
+}
+
+export async function runOutlineCheckpoint(
+  bookId: string,
+  req: { window_size?: number; volume_num?: number } = {}
+): Promise<CheckpointReportResponse> {
+  if (IS_MOCK_MODE) {
+    await sleep(320)
+    return {
+      book_id: bookId,
+      volume_num: req.volume_num ?? 1,
+      latest_chapter_num: 10,
+      window_size: req.window_size ?? 10,
+      health_score: 88,
+      overdue_loops: [],
+      scene_distribution: { 压迫蓄力: 3, 信息差反转: 3, 爽点兑现: 3, 换图过渡: 1 },
+      pacing_warnings: [],
+      stage_summary: '【阶段卷摘要 · Mock】主线节奏健康，场面分布均衡。',
+      persisted_to_volume: true,
+    }
+  }
+
+  return prewritingFetch<CheckpointReportResponse>(
+    `/api/v1/books/${encodeURIComponent(bookId)}/outline/checkpoint`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        window_size: req.window_size ?? 10,
+        volume_num: req.volume_num ?? null,
+      }),
+    }
+  )
 }

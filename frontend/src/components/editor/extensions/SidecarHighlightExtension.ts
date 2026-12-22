@@ -50,12 +50,54 @@ function findRangeInParagraph(
   slot: ParagraphSlot,
   needle: string
 ): { from: number; to: number } | null {
-  if (!needle) return null
-  const matchIdx = slot.text.indexOf(needle)
+  const cleaned = needle.trim()
+  if (!cleaned) return null
+  let matchIdx = slot.text.indexOf(cleaned)
+  let matchLen = cleaned.length
+
+  // Fallback 1: normalize whitespace between slot text and needle
+  if (matchIdx === -1) {
+    const compactNeedle = cleaned.replace(/\s+/g, '')
+    if (compactNeedle.length >= 2) {
+      const charMap: number[] = []
+      let compactSlot = ''
+      for (let i = 0; i < slot.text.length; i++) {
+        if (!/\s/.test(slot.text[i])) {
+          charMap.push(i)
+          compactSlot += slot.text[i]
+        }
+      }
+      const cIdx = compactSlot.indexOf(compactNeedle)
+      if (cIdx !== -1) {
+        const origStart = charMap[cIdx]
+        const origEnd = charMap[cIdx + compactNeedle.length - 1] + 1
+        matchIdx = origStart
+        matchLen = origEnd - origStart
+      }
+    }
+  }
+
+  // Fallback 2: if snippet had surrounding context that crossed sentence/line boundary, try core sub-clause
+  if (matchIdx === -1 && cleaned.length >= 8) {
+    const parts = cleaned
+      .split(/\s+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 4)
+      .sort((a, b) => b.length - a.length)
+    for (const part of parts) {
+      const idx = slot.text.indexOf(part)
+      if (idx !== -1) {
+        matchIdx = idx
+        matchLen = part.length
+        break
+      }
+    }
+  }
+
   if (matchIdx === -1) return null
 
   const targetStart = matchIdx
-  const targetEnd = matchIdx + needle.length
+  const targetEnd = matchIdx + matchLen
   let accumulated = 0
   let pmFrom: number | null = null
   let pmTo: number | null = null
@@ -134,16 +176,17 @@ function buildDecorations(
   const decorations: Decoration[] = []
   const slots = getParagraphSlots(doc)
 
-  // 1. gate_warning：段落级黄色预警 + 精确句段内联标黄
+  // 1. gate_warning：段落级黄色预警 + 精确句段内联标黄（章节级 paragraph_index < 0 不误标第 1 段）
   for (const warning of warnings) {
     if (warning.status !== 'pending') continue
     const isActive = activeIssueId === warning.id
 
-    // 若用户插入了段落，先尝试按 excerpt 校准真实段落位置
-    let targetSlot = slots[warning.paragraph_index]
-    const excerptHit = warning.excerpt
-      ? findTextRangeInDoc(doc, warning.excerpt, warning.paragraph_index)
+    const excerptHit = warning.excerpt.trim()
+      ? findTextRangeInDoc(doc, warning.excerpt, warning.paragraph_index >= 0 ? warning.paragraph_index : undefined)
       : null
+
+    let targetSlot =
+      warning.paragraph_index >= 0 ? slots[warning.paragraph_index] : undefined
 
     if (excerptHit) {
       targetSlot = slots[excerptHit.paragraphIndex]

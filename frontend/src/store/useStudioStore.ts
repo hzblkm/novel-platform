@@ -33,6 +33,7 @@ import {
   patchOpenLoop,
   patchSnapshot,
   rerunChapterReviewApi,
+  resyncChapterSnapshotApi,
   resumeWorkflowStream,
   type ChapterReviewResponse,
   saveByokSettingsApi,
@@ -60,6 +61,7 @@ import type {
   FactSnapshot,
   GateWarning,
   HardConstraintRule,
+  HookOption,
   LoreDocument,
   OpenLoop,
   OptimisticLockConflict,
@@ -136,6 +138,7 @@ interface StudioState {
   isStyleRewriting: boolean
   chapterReview: ChapterReviewResponse | null
   isReviewingChapter: boolean
+  isResyncingSnapshot: boolean
   loadChapterReview: (bookId: string, chapterNum: number) => Promise<void>
   rerunActiveChapterReview: () => Promise<void>
 
@@ -175,6 +178,8 @@ interface StudioState {
   // Outline Human-in-the-Loop State
   outlineText: string
   outlineWaitMessage: string
+  outlineHookOptions: HookOption[]
+  selectedHookIndex: number | null
   isOutlineConfirmed: boolean
 
   // Sidecar Review State
@@ -191,6 +196,7 @@ interface StudioState {
   hydrateWorkspace: () => Promise<void>
   refreshActiveBook: (bookId?: string, preferredChapterNum?: number) => Promise<void>
   createNextChapter: () => Promise<void>
+  renameChapter: (chapterId: string, nextTitle: string) => Promise<void>
   showToast: (message: string, tone?: StudioToast['tone']) => void
   dismissToast: () => void
   selectChapter: (chapterId: string) => void
@@ -198,6 +204,7 @@ interface StudioState {
   setInstruction: (value: string) => void
   setTargetWordCount: (count: number) => void
   setOutlineText: (text: string) => void
+  selectOutlineHook: (index: number | null) => void
   setActiveIssueId: (id: string | null) => void
   updateLiveStats: (wordCount: number, paragraphIndex: number) => void
   updateChapterContent: (chapterId: string, content: string, wordCount: number) => void
@@ -235,6 +242,7 @@ interface StudioState {
   // Snapshot & OpenLoop Manual Calibration Actions
   simulateHistoricalChapterEdit: (chapterId: string) => void
   reconcileFactSnapshot: () => void
+  resyncActiveChapterSnapshot: () => Promise<void>
   updateSnapshotDimension: (dimKey: string, nextValue: string) => void
   updateOpenLoopItem: (
     loopId: string,
@@ -383,7 +391,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
         }
         set({
           workflowStep: 'wait_confirm',
+          outlineText: msg.data.outline_full || get().outlineText,
           outlineWaitMessage: msg.data.message,
+          outlineHookOptions: msg.data.hook_options ?? [],
+          selectedHookIndex:
+            msg.data.hook_options && msg.data.hook_options.length > 0 ? 0 : null,
           isOutlineConfirmed: false,
         })
         break
@@ -413,6 +425,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       case 'completed': {
         set((s) => ({
           workflowStep: 'completed',
+          workflowLabel: '本章生成并落库完成',
           workflowProgress: 100,
           isStreamingDraft: false,
           lastError: null,
@@ -423,6 +436,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
               ch.id === s.activeChapterId
                 ? {
                     ...ch,
+                    title: msg.data.chapter_title?.trim() || ch.title,
                     word_count: msg.data.total_chars,
                     version: msg.data.version,
                   }
@@ -523,6 +537,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     isStyleRewriting: false,
     chapterReview: null,
     isReviewingChapter: false,
+    isResyncingSnapshot: false,
 
     books: IS_MOCK_MODE ? INITIAL_BOOKS : [],
     activeBookId: IS_MOCK_MODE ? initialPrimaryBook.id : '',
@@ -556,6 +571,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
     outlineText: '',
     outlineWaitMessage: '',
+    outlineHookOptions: [],
+    selectedHookIndex: null,
     isOutlineConfirmed: false,
 
     gateWarnings: [],
@@ -768,6 +785,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       })
       editorBridge?.loadChapterContent(chapter.content)
       if (!IS_MOCK_MODE && state.activeBookId) {
+        void get().loadChapterReview(state.activeBookId, chapter.number)
         void listSnapshotsApi(state.activeBookId)
           .then((snapshots) => {
             const hit = snapshots.find((s) => s.chapter_num === chapter.number) ?? snapshots[0]
@@ -787,10 +805,59 @@ export const useStudioStore = create<StudioState>((set, get) => {
       }
     },
 
+    renameChapter: async (chapterId, nextTitle) => {
+      const cleaned = nextTitle.trim()
+      if (!cleaned) return
+      const state = get()
+      const target = findChapter(state.volumes, chapterId)
+      if (!target || target.title === cleaned) return
+
+      if (!IS_MOCK_MODE && state.activeBookId) {
+        try {
+          const res = await patchChapter(
+            state.activeBookId,
+            target.number,
+            { title: cleaned },
+            target.version
+          )
+          set((s) => ({
+            volumes: s.volumes.map((vol) => ({
+              ...vol,
+              chapters: vol.chapters.map((ch) =>
+                ch.id === chapterId
+                  ? { ...ch, title: cleaned, version: res.version }
+                  : ch
+              ),
+            })),
+          }))
+          get().showToast(`已重命名为「第${target.number}章 ${cleaned}」`, 'success')
+        } catch (err) {
+          get().showToast(
+            `改名失败（${err instanceof Error ? err.message : '版本冲突'}）`,
+            'warning'
+          )
+        }
+        return
+      }
+
+      set((s) => ({
+        volumes: s.volumes.map((vol) => ({
+          ...vol,
+          chapters: vol.chapters.map((ch) =>
+            ch.id === chapterId
+              ? { ...ch, title: cleaned, version: ch.version + 1 }
+              : ch
+          ),
+        })),
+      }))
+      get().showToast(`已重命名为「第${target.number}章 ${cleaned}」`, 'success')
+    },
+
     setStylePreset: (preset) => set({ stylePreset: preset }),
     setInstruction: (value) => set({ instruction: value }),
     setTargetWordCount: (count) => set({ targetWordCount: count }),
     setOutlineText: (text) => set({ outlineText: text }),
+    selectOutlineHook: (index) => set({ selectedHookIndex: index }),
     setActiveIssueId: (id) => set({ activeIssueId: id }),
 
     updateLiveStats: (wordCount, paragraphIndex) =>
@@ -1587,6 +1654,64 @@ export const useStudioStore = create<StudioState>((set, get) => {
       get().showToast(`已调用 patchSnapshot 校对同步（v${nextVersion}）`, 'success')
     },
 
+    resyncActiveChapterSnapshot: async () => {
+      const state = get()
+      const activeChapter = findChapter(state.volumes, state.activeChapterId)
+      if (!activeChapter || !activeChapter.content.trim()) {
+        get().showToast('当前章节正文为空，无法按正文重新同步快照', 'warning')
+        return
+      }
+      if (IS_MOCK_MODE || !state.activeBookId) {
+        get().showToast('Mock 模式下已模拟按当前正文重同步 15 维快照与 RAG 向量', 'success')
+        return
+      }
+      set({ isResyncingSnapshot: true })
+      try {
+        const res = await resyncChapterSnapshotApi(state.activeBookId, activeChapter.number)
+        const bookMeta = get().books.find((b) => b.id === state.activeBookId)
+        set((s) => ({
+          isResyncingSnapshot: false,
+          factSnapshot: mapSnapshotSummary(
+            {
+              id: s.factSnapshot.id,
+              workspace_id: bookMeta?.workspace_id || DEFAULT_WORKSPACE_ID,
+              created_by: bookMeta?.created_by || DEFAULT_WORKSPACE_ID,
+              book_id: state.activeBookId,
+              chapter_num: activeChapter.number,
+              facts: res.facts,
+              is_dirty: false,
+              version: res.version,
+              updated_at: new Date().toISOString(),
+            },
+            state.activeBookId,
+            bookMeta?.workspace_id || DEFAULT_WORKSPACE_ID,
+            bookMeta?.created_by || DEFAULT_WORKSPACE_ID,
+            activeChapter.number
+          ),
+          volumes: s.volumes.map((vol) => ({
+            ...vol,
+            chapters: vol.chapters.map((ch) =>
+              ch.number === activeChapter.number
+                ? { ...ch, is_dirty: false }
+                : ch.number > activeChapter.number && res.downstream_dirty_count > 0
+                  ? { ...ch, is_dirty: true }
+                  : ch
+            ),
+          })),
+        }))
+        get().showToast(
+          `已按当前正文重同步快照（v${res.version}，提取 ${res.changes_count} 条变更，重建 ${res.reindexed_chunks} 条 RAG 切片）`,
+          'success'
+        )
+      } catch (err) {
+        set({ isResyncingSnapshot: false })
+        get().showToast(
+          `重同步快照失败：${err instanceof Error ? err.message : '未知错误'}`,
+          'warning'
+        )
+      }
+    },
+
     updateSnapshotDimension: (dimKey, nextValue) => {
       const trimmed = nextValue.trim()
       if (!trimmed) return
@@ -1911,13 +2036,21 @@ export const useStudioStore = create<StudioState>((set, get) => {
         })
         return
       }
+      const chosenHook =
+        state.selectedHookIndex !== null
+          ? state.outlineHookOptions[state.selectedHookIndex]
+          : null
+      const finalOutlineNote = chosenHook
+        ? `${state.outlineText.trim()}\n\n【选定章尾断章钩子（${chosenHook.direction}）】${chosenHook.text}`
+        : state.outlineText
+
       editorBridge?.resetForStreaming()
       set({
         isOutlineConfirmed: true,
         isStreamingDraft: true,
         liveWordCount: 0,
       })
-      activeStreamHandle.confirmOutline(state.outlineText)
+      activeStreamHandle.confirmOutline(finalOutlineNote)
     },
 
     cancelGeneration: () => {
@@ -2084,13 +2217,20 @@ export const useStudioStore = create<StudioState>((set, get) => {
           const rule = isObj ? String(v.rule ?? '门禁提示') : '规则门禁提示'
           const msg = isObj ? String(v.message ?? v.reason ?? '') : String(v)
           if (!msg) return
+          const snippet = isObj ? String(v.snippet ?? '').trim() : ''
+          const pIdx =
+            isObj && typeof v.paragraph_index === 'number'
+              ? v.paragraph_index
+              : snippet
+                ? 0
+                : -1
           gateWarnings.push({
             id: `rev-local-${chapterNum}-${idx}`,
-            paragraph_index: 0,
+            paragraph_index: pIdx,
             category: 'hard_constraint',
             severity: isObj && v.severity === 'error' ? 'error' : 'warning',
             title: rule,
-            excerpt: '',
+            excerpt: snippet,
             reason: msg,
             suggestion: '建议结合 15 维快照与文风契约核对对应段落',
             status: 'pending',
@@ -2100,13 +2240,20 @@ export const useStudioStore = create<StudioState>((set, get) => {
           const isObj = typeof w === 'object' && w !== null
           const msg = isObj ? String(w.message ?? w.reason ?? '') : String(w)
           if (!msg) return
+          const snippet = isObj ? String(w.snippet ?? '').trim() : ''
+          const pIdx =
+            isObj && typeof w.paragraph_index === 'number'
+              ? w.paragraph_index
+              : snippet
+                ? 0
+                : -1
           gateWarnings.push({
             id: `rev-sidecar-${chapterNum}-${idx}`,
-            paragraph_index: 0,
+            paragraph_index: pIdx,
             category: 'semantic_consistency',
             severity: 'warning',
             title: isObj ? String(w.rule ?? '语义门禁提示') : '语义门禁提示',
-            excerpt: isObj ? String(w.snippet ?? '') : '',
+            excerpt: snippet,
             reason: msg,
             suggestion: '建议微调对应表述以保持事实账本一致',
             status: 'pending',
@@ -2119,11 +2266,18 @@ export const useStudioStore = create<StudioState>((set, get) => {
             : /parallelism|em-dash|quote|connective/.test(rule)
               ? '翻译腔'
               : '高频套话'
+          const paraIdx =
+            typeof h.paragraph_index === 'number'
+              ? Math.max(0, h.paragraph_index)
+              : typeof h.line === 'number'
+                ? Math.max(0, h.line - 1)
+                : 0
+          const exactNeedle = String(h.match_text ?? '').trim() || String(h.snippet ?? '').trim()
           return {
             id: `rev-deslop-${chapterNum}-${idx}`,
-            paragraph_index: typeof h.line === 'number' ? Math.max(0, h.line - 1) : 0,
+            paragraph_index: paraIdx,
             slop_type: slopType,
-            original_text: String(h.snippet ?? ''),
+            original_text: exactNeedle,
             suggested_text: '',
             reason: `[${rule || '去AI味'}] ${String(h.message ?? '去 AI 味提示')}`,
             status: 'pending',
@@ -2539,6 +2693,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const state = get()
       const target = state.deslopDiffs.find((d) => d.id === diffId)
       if (!target || target.status !== 'pending') return false
+      if (!target.suggested_text || target.suggested_text.trim().length < 2) {
+        get().showToast('该项仅有规则标黄提示，无替代文本，请定位后手动修改', 'warning')
+        return false
+      }
 
       const replaced =
         editorBridge?.replaceExactText(

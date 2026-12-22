@@ -31,6 +31,8 @@ export function StateSnapshotPanel() {
   const openLoops = useStudioStore((s) => s.openLoops)
   const loreDocuments = useStudioStore((s) => s.loreDocuments)
   const reconcileFactSnapshot = useStudioStore((s) => s.reconcileFactSnapshot)
+  const resyncActiveChapterSnapshot = useStudioStore((s) => s.resyncActiveChapterSnapshot)
+  const isResyncingSnapshot = useStudioStore((s) => s.isResyncingSnapshot)
   const updateSnapshotDimension = useStudioStore((s) => s.updateSnapshotDimension)
   const updateOpenLoopItem = useStudioStore((s) => s.updateOpenLoopItem)
 
@@ -156,18 +158,31 @@ export function StateSnapshotPanel() {
           value="snapshot"
           className="mt-2.5 flex-1 overflow-y-auto pb-4 pr-0.5"
         >
-          <div className="mb-2 flex items-center justify-between px-0.5">
+          <div className="mb-2 flex items-center justify-between gap-1.5 px-0.5">
             <span className="text-[11px] text-muted-foreground">
-              第 {factSnapshot.chapter_number} 章事实锚点（悬停可内联微调）
+              第 {factSnapshot.chapter_number} 章事实锚点
             </span>
-            {factSnapshot.is_dirty ? (
-              <Badge variant="amber">待校对</Badge>
-            ) : (
-              <Badge variant="teal">
-                <CheckCircle2 className="h-3 w-3" />
-                已同步 v{factSnapshot.version}
-              </Badge>
-            )}
+            <div className="flex items-center gap-1.5">
+              <button
+                id="btn-resync-snapshot-from-prose"
+                type="button"
+                disabled={isResyncingSnapshot}
+                onClick={() => void resyncActiveChapterSnapshot()}
+                title="按当前最新正文重新提取 15 维快照并重建本章 RAG 向量切片"
+                className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-stone-700 hover:bg-muted disabled:opacity-50"
+              >
+                <RefreshCw className={cn('h-2.5 w-2.5', isResyncingSnapshot && 'animate-spin')} />
+                {isResyncingSnapshot ? '重同步中…' : '按正文重同步'}
+              </button>
+              {factSnapshot.is_dirty ? (
+                <Badge variant="amber">待校对</Badge>
+              ) : (
+                <Badge variant="teal">
+                  <CheckCircle2 className="h-3 w-3" />
+                  v{factSnapshot.version}
+                </Badge>
+              )}
+            </div>
           </div>
 
           <div className="space-y-3">

@@ -31,17 +31,30 @@ from app.modules.outline.schemas import (
     ChapterBeatsUpdate,
     CharacterNode,
     CharacterTreeData,
+    CheckpointRequest,
+    CheckpointResponse,
+    ExtendOutlineRequest,
+    ExtendOutlineResponse,
     FactionBond,
     OutlineBookRequest,
     OutlineBookResponse,
     OutlineChapterSummary,
     OutlineModule,
     OutlineTreeResponse,
+    OverdueLoopItem,
     VolumeGenerateRequest,
     VolumeGenerateResponse,
     VolumeSummary,
 )
 from app.repositories.base import StateStore
+
+SCENE_TYPES: tuple[str, ...] = ("压迫蓄力", "信息差反转", "爽点兑现", "换图过渡")
+
+
+def _pick_scene_type(chapter_num: int, position_in_batch: int = 0) -> str:
+    """Balanced commercial web-novel pacing cadence across chapters."""
+    cadence = ("压迫蓄力", "信息差反转", "爽点兑现", "压迫蓄力", "爽点兑现", "换图过渡")
+    return cadence[(max(1, chapter_num) - 1 + position_in_batch) % len(cadence)]
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +208,7 @@ def _to_chapter_summary(row: dict[str, Any]) -> OutlineChapterSummary:
         word_count=int(row.get("word_count") or 0),
         beats=beats,
         outline_word_count=owc,
+        scene_type=str(row.get("scene_type") or ""),
         version=int(row["version"]),
     )
 
@@ -328,7 +342,7 @@ async def get_outline_tree(
     )
     chapter_rows = await store.fetch_all(
         "SELECT id, book_id, num, title, status, is_published, word_count, "
-        "beats, outline_word_count, version "
+        "beats, outline_word_count, COALESCE(to_jsonb(chapters)->>'scene_type', '') AS scene_type, version "
         "FROM chapters WHERE book_id = :book AND workspace_id = :ws ORDER BY num ASC",
         {"book": book_id, "ws": workspace_id},
     )
@@ -1134,16 +1148,17 @@ async def batch_generate_beats(
         row = await store.fetch_one(
             "INSERT INTO chapters "
             "(workspace_id, book_id, num, title, content, status, is_published, word_count, "
-            "beats, outline_word_count, created_by) "
-            "VALUES (:ws, :book, :num, :title, '', 'draft', false, 0, CAST(:beats AS jsonb), :owc, :uid) "
+            "beats, outline_word_count, scene_type, created_by) "
+            "VALUES (:ws, :book, :num, :title, '', 'draft', false, 0, CAST(:beats AS jsonb), :owc, :scene_type, :uid) "
             "ON CONFLICT (book_id, num) DO UPDATE SET "
             "title = CASE WHEN chapters.title = '' OR chapters.title = '初章' OR chapters.title = ('第' || chapters.num || '章') "
             "             THEN EXCLUDED.title ELSE chapters.title END, "
             "beats = EXCLUDED.beats, "
             "outline_word_count = EXCLUDED.outline_word_count, "
+            "scene_type = CASE WHEN chapters.scene_type = '' THEN EXCLUDED.scene_type ELSE chapters.scene_type END, "
             "version = chapters.version + 1, "
             "updated_at = now() "
-            "RETURNING id, book_id, num, title, status, is_published, word_count, beats, outline_word_count, version",
+            "RETURNING id, book_id, num, title, status, is_published, word_count, beats, outline_word_count, scene_type, version",
             {
                 "ws": workspace_id,
                 "book": book_id,
@@ -1151,6 +1166,7 @@ async def batch_generate_beats(
                 "title": ch_title,
                 "beats": json.dumps(beats_payload, ensure_ascii=False),
                 "owc": owc,
+                "scene_type": _pick_scene_type(ch_num),
                 "uid": user_id,
             },
         )
@@ -1197,12 +1213,13 @@ async def update_chapter_beats(
 
     if existing is None:
         title = (payload.title or "").strip() or f"第{chapter_num}章"
+        scene_type = (payload.scene_type or "").strip() or _pick_scene_type(chapter_num)
         row = await store.fetch_one(
             "INSERT INTO chapters "
             "(workspace_id, book_id, num, title, content, status, is_published, word_count, "
-            "beats, outline_word_count, created_by) "
-            "VALUES (:ws, :book, :num, :title, '', 'draft', false, 0, CAST(:beats AS jsonb), :owc, :uid) "
-            "RETURNING id, book_id, num, title, status, is_published, word_count, beats, outline_word_count, version",
+            "beats, outline_word_count, scene_type, created_by) "
+            "VALUES (:ws, :book, :num, :title, '', 'draft', false, 0, CAST(:beats AS jsonb), :owc, :scene_type, :uid) "
+            "RETURNING id, book_id, num, title, status, is_published, word_count, beats, outline_word_count, scene_type, version",
             {
                 "ws": workspace_id,
                 "book": book_id,
@@ -1210,6 +1227,7 @@ async def update_chapter_beats(
                 "title": title,
                 "beats": beats_json,
                 "owc": owc,
+                "scene_type": scene_type,
                 "uid": user_id,
             },
         )
@@ -1218,21 +1236,26 @@ async def update_chapter_beats(
 
     target_version = expected_version if expected_version is not None else int(existing["version"])
     new_title = payload.title.strip() if payload.title is not None and payload.title.strip() else str(existing["title"])
+    scene_clause = ", scene_type = :scene_type" if payload.scene_type is not None else ""
+    update_params: dict[str, Any] = {
+        "title": new_title,
+        "beats": beats_json,
+        "owc": owc,
+        "id": str(existing["id"]),
+        "ws": workspace_id,
+        "expected": target_version,
+    }
+    if payload.scene_type is not None:
+        update_params["scene_type"] = payload.scene_type.strip()
 
     updated = await store.fetch_one(
         "UPDATE chapters "
-        "SET title = :title, beats = CAST(:beats AS jsonb), outline_word_count = :owc, "
+        f"SET title = :title, beats = CAST(:beats AS jsonb), outline_word_count = :owc{scene_clause}, "
         "version = version + 1, updated_at = now() "
         "WHERE id = :id AND workspace_id = :ws AND version = :expected "
-        "RETURNING id, book_id, num, title, status, is_published, word_count, beats, outline_word_count, version",
-        {
-            "title": new_title,
-            "beats": beats_json,
-            "owc": owc,
-            "id": str(existing["id"]),
-            "ws": workspace_id,
-            "expected": target_version,
-        },
+        "RETURNING id, book_id, num, title, status, is_published, word_count, beats, outline_word_count, "
+        "COALESCE(to_jsonb(chapters)->>'scene_type', '') AS scene_type, version",
+        update_params,
     )
     if updated is None:
         raise ConflictError("chapter version conflict")
@@ -1448,4 +1471,364 @@ async def switch_branch_mode(
         anchored_gold_chapters=anchored_gold_chapters,
         alignment_warnings=alignment_warnings,
         alignment_ok=len(alignment_warnings) == 0,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 8. W6-M4: Rolling L3 outline extension (10-20 chapters) with scene_type tags
+# ---------------------------------------------------------------------------
+
+
+def _compact_snapshot_summary(raw_facts: Any) -> str:
+    parsed = _parse_json(raw_facts, {})
+    if not parsed:
+        return "暂无已记录15维快照"
+    if isinstance(parsed, dict):
+        bits: list[str] = []
+        chars = parsed.get("character_states")
+        if isinstance(chars, dict) and chars:
+            bits.append("角色：" + "、".join(list(chars.keys())[:4]))
+        locs = parsed.get("location_states")
+        if isinstance(locs, dict) and locs:
+            cur = locs.get("当前地点")
+            if isinstance(cur, dict) and cur.get("status"):
+                bits.append(f"地点：{cur['status']}")
+            else:
+                bits.append("地点：" + "、".join(list(locs.keys())[:2]))
+        items = parsed.get("item_states")
+        if isinstance(items, dict) and items:
+            bits.append("持有物：" + "、".join(list(items.keys())[:4]))
+        if bits:
+            return "；".join(bits)
+    return json.dumps(parsed, ensure_ascii=False)[:180]
+
+
+async def extend_outline_chapters(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    book_id: str,
+    user_id: str,
+    payload: ExtendOutlineRequest,
+) -> ExtendOutlineResponse:
+    """Extend L3 chapter outlines by 10-20 chapters anchored on latest 15-dim snapshot & open loops."""
+    book = await _load_book(store, workspace_id, book_id)
+
+    # Latest clean 15-dim snapshot
+    snap_row = await store.fetch_one(
+        "SELECT chapter_num, facts FROM fact_snapshots "
+        "WHERE workspace_id = :ws AND book_id = :book AND is_dirty = false "
+        "ORDER BY chapter_num DESC LIMIT 1",
+        {"ws": workspace_id, "book": book_id},
+    )
+    anchored_ch = int(snap_row["chapter_num"]) if snap_row else 0
+    snap_brief = _compact_snapshot_summary(snap_row["facts"] if snap_row else {})
+
+    loop_rows = await store.fetch_all(
+        "SELECT code, title, opened_chapter FROM open_loops "
+        "WHERE workspace_id = :ws AND book_id = :book AND status = 'open' "
+        "ORDER BY opened_chapter ASC NULLS LAST LIMIT 12",
+        {"ws": workspace_id, "book": book_id},
+    )
+
+    ch_rows = await store.fetch_all(
+        "SELECT num, is_published, jsonb_array_length(beats) AS beats_len "
+        "FROM chapters WHERE workspace_id = :ws AND book_id = :book ORDER BY num ASC",
+        {"ws": workspace_id, "book": book_id},
+    )
+    max_written = max((int(r["num"]) for r in ch_rows if r.get("is_published")), default=0)
+    max_outlined = max(
+        (int(r["num"]) for r in ch_rows if int(r.get("beats_len") or 0) > 0),
+        default=max_written,
+    )
+    remaining_before = max(0, max_outlined - max_written)
+    start_num = max(max_outlined + 1, max_written + 1)
+    end_num = start_num + payload.batch_size - 1
+
+    # Ensure a target volume exists and covers [start_num, end_num]
+    vol_row = None
+    if payload.volume_num is not None:
+        vol_row = await store.fetch_one(
+            "SELECT * FROM book_volumes WHERE workspace_id = :ws AND book_id = :book AND volume_num = :v",
+            {"ws": workspace_id, "book": book_id, "v": payload.volume_num},
+        )
+    if vol_row is None:
+        vol_row = await store.fetch_one(
+            "SELECT * FROM book_volumes WHERE workspace_id = :ws AND book_id = :book "
+            "ORDER BY volume_num DESC LIMIT 1",
+            {"ws": workspace_id, "book": book_id},
+        )
+    if vol_row is None:
+        vol_num = payload.volume_num or 1
+        vol_row = await store.fetch_one(
+            "INSERT INTO book_volumes (workspace_id, book_id, volume_num, title, chapter_start, chapter_end, summary, climax_design, planned_loops, status, created_by) "
+            "VALUES (:ws, :book, :v, :title, 1, :cend, :summary, :climax, '[]'::jsonb, 'planned', :uid) RETURNING *",
+            {
+                "ws": workspace_id,
+                "book": book_id,
+                "v": vol_num,
+                "title": f"第{vol_num}卷 · 破局进阶",
+                "cend": max(end_num, 30),
+                "summary": f"基于第{anchored_ch}章15维事实账本延展的主线推进卷。",
+                "climax": "阶段终极反杀与关键伏笔兑现。",
+                "uid": user_id,
+            },
+        )
+    else:
+        vol_num = int(vol_row["volume_num"])
+        if int(vol_row["chapter_end"]) < end_num:
+            await store.execute(
+                "UPDATE book_volumes SET chapter_end = :cend, version = version + 1, updated_at = now() "
+                "WHERE id = :id AND workspace_id = :ws",
+                {"cend": end_num, "id": str(vol_row["id"]), "ws": workspace_id},
+            )
+
+    saved: list[OutlineChapterSummary] = []
+    scene_focus_map = {
+        "压迫蓄力": ("危机压境", "外部势力步步紧逼，压缩主角资源与时间窗口"),
+        "信息差反转": ("暗牌识破", "主角借助独知信息差提前布防并反客为主"),
+        "爽点兑现": ("越级反杀", "底牌兑现完成当场打脸或实利收获"),
+        "换图过渡": ("入局新图", "携战利品与新线索切入更高层级舞台"),
+    }
+
+    for offset in range(payload.batch_size):
+        ch_num = start_num + offset
+        s_type = _pick_scene_type(ch_num, 0)
+        title_stem, focus_desc = scene_focus_map[s_type]
+        loop_ref = loop_rows[offset % len(loop_rows)] if loop_rows else None
+        loop_note = (
+            f"呼应活跃伏笔【{loop_ref['code']}】（{loop_ref['title'] or '主线线索'}）"
+            if loop_ref
+            else "推进当前阶段主线矛盾"
+        )
+        ch_title = f"{title_stem}·{ch_num}"
+        beats = [
+            ChapterBeatItem(
+                beat_index=1,
+                beat_type="hook",
+                title=f"承接上章 · {s_type}开局",
+                summary=f"紧接前章场景与时间锚点切入第{ch_num}章冲突。",
+                detail=f"基于第{anchored_ch}章事实账本（{snap_brief[:120]}），无跳步衔接现场局势。",
+                word_budget=450,
+            ),
+            ChapterBeatItem(
+                beat_index=2,
+                beat_type="conflict",
+                title=f"{s_type}核心交锋",
+                summary=focus_desc,
+                detail=f"{focus_desc}；严格遵守信息差边界，不得让不知情配角透视主角底牌。",
+                word_budget=650,
+            ),
+            ChapterBeatItem(
+                beat_index=3,
+                beat_type="turn",
+                title="伏笔推进与筹码变现",
+                summary=loop_note,
+                detail=f"{loop_note}，通过具体动作和物品/资源流转推动局势变化。",
+                word_budget=600,
+            ),
+            ChapterBeatItem(
+                beat_index=4,
+                beat_type="cliffhanger",
+                title="章尾断章钩子",
+                summary="抛出下一章紧迫压力或新线索。",
+                detail="结尾停在具体动作、倒计时压迫或突发变故，杜绝空泛总结腔。",
+                word_budget=400,
+            ),
+        ]
+        owc = compute_outline_word_count(beats)
+        row = await store.fetch_one(
+            "INSERT INTO chapters "
+            "(workspace_id, book_id, num, title, content, status, is_published, word_count, "
+            "beats, outline_word_count, scene_type, created_by) "
+            "VALUES (:ws, :book, :num, :title, '', 'draft', false, 0, CAST(:beats AS jsonb), :owc, :scene_type, :uid) "
+            "ON CONFLICT (book_id, num) DO UPDATE SET "
+            "beats = EXCLUDED.beats, outline_word_count = EXCLUDED.outline_word_count, "
+            "scene_type = EXCLUDED.scene_type, version = chapters.version + 1, updated_at = now() "
+            "RETURNING id, book_id, num, title, status, is_published, word_count, beats, outline_word_count, scene_type, version",
+            {
+                "ws": workspace_id,
+                "book": book_id,
+                "num": ch_num,
+                "title": ch_title,
+                "beats": json.dumps([b.model_dump() for b in beats], ensure_ascii=False),
+                "owc": owc,
+                "scene_type": s_type,
+                "uid": user_id,
+            },
+        )
+        assert row is not None
+        saved.append(_to_chapter_summary(row))
+
+    return ExtendOutlineResponse(
+        book_id=book["id"],
+        volume_num=vol_num,
+        anchored_snapshot_chapter=anchored_ch,
+        remaining_before=remaining_before,
+        chapter_start=start_num,
+        chapter_end=end_num,
+        generated_count=len(saved),
+        chapters=saved,
+        summary=(
+            f"已基于第 {anchored_ch} 章 15 维快照与 {len(loop_rows)} 条活跃伏笔，"
+            f"滚动续生第 {start_num}–{end_num} 章（共 {len(saved)} 章）带 scene_type 标签的 L3 细纲。"
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# 9. W6-M4: Per-10-chapter / Volume-end Checkpoint Macro Health Audit
+# ---------------------------------------------------------------------------
+
+
+async def run_outline_checkpoint(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    book_id: str,
+    payload: CheckpointRequest,
+) -> CheckpointResponse:
+    """Audit long-open loops, recent 10-chapter scene_type pacing balance, and persist stage summary."""
+    book = await _load_book(store, workspace_id, book_id)
+
+    ch_rows = await store.fetch_all(
+        "SELECT num, title, is_published, word_count, content, "
+        "COALESCE(to_jsonb(chapters)->>'scene_type', '') AS scene_type "
+        "FROM chapters WHERE workspace_id = :ws AND book_id = :book ORDER BY num ASC",
+        {"ws": workspace_id, "book": book_id},
+    )
+    published_rows = [r for r in ch_rows if r.get("is_published") or int(r.get("word_count") or 0) > 0]
+    latest_ch = max((int(r["num"]) for r in (published_rows or ch_rows)), default=0)
+
+    # 1. Check overdue open_loops (>= 10 chapters unclosed)
+    loop_rows = await store.fetch_all(
+        "SELECT code, title, opened_chapter FROM open_loops "
+        "WHERE workspace_id = :ws AND book_id = :book AND status = 'open' "
+        "ORDER BY opened_chapter ASC NULLS LAST",
+        {"ws": workspace_id, "book": book_id},
+    )
+    overdue_loops: list[OverdueLoopItem] = []
+    for lr in loop_rows:
+        opened = int(lr.get("opened_chapter") or 1)
+        age = max(0, latest_ch - opened)
+        if age >= 10:
+            overdue_loops.append(
+                OverdueLoopItem(
+                    code=str(lr["code"]),
+                    title=str(lr.get("title") or lr["code"]),
+                    opened_chapter=opened,
+                    age_chapters=age,
+                )
+            )
+
+    # 2. Audit scene_type distribution across the recent window_size chapters
+    window_rows = (published_rows or ch_rows)[-payload.window_size :]
+    dist: dict[str, int] = {st: 0 for st in SCENE_TYPES}
+    untagged = 0
+    for r in window_rows:
+        st = str(r.get("scene_type") or "").strip()
+        if st in dist:
+            dist[st] += 1
+        else:
+            untagged += 1
+    if untagged > 0:
+        dist["未标注"] = untagged
+
+    pacing_warnings: list[str] = []
+    if overdue_loops:
+        codes = "、".join(item.code for item in overdue_loops[:5])
+        pacing_warnings.append(
+            f"检测到 {len(overdue_loops)} 条超过 10 章未闭合伏笔（{codes}），建议在后续 3 章内安排阶段推进或回收。"
+        )
+    tagged_total = sum(v for k, v in dist.items() if k != "未标注")
+    if tagged_total >= 4:
+        for st in SCENE_TYPES:
+            if dist[st] / tagged_total >= 0.6:
+                pacing_warnings.append(
+                    f"近 {len(window_rows)} 章「{st}」占比高达 {round(dist[st] / tagged_total * 100)}%，节奏单一，建议穿插其他场面类型。"
+                )
+        if dist["爽点兑现"] == 0:
+            pacing_warnings.append(f"近 {len(window_rows)} 章缺少「爽点兑现」场面，注意留存反馈。")
+        if dist["信息差反转"] == 0 and tagged_total >= 6:
+            pacing_warnings.append(f"近 {len(window_rows)} 章缺少「信息差反转」场面，可适当制造反转钩子。")
+    elif untagged > 0 and len(window_rows) >= 3:
+        pacing_warnings.append(
+            f"近 {len(window_rows)} 章中有 {untagged} 章未标注 scene_type，建议在续批细纲或章纲中补标以便节奏体检。"
+        )
+
+    # 3. Generate compact stage summary for long-book context compression
+    snap_row = await store.fetch_one(
+        "SELECT chapter_num, facts FROM fact_snapshots "
+        "WHERE workspace_id = :ws AND book_id = :book ORDER BY chapter_num DESC LIMIT 1",
+        {"ws": workspace_id, "book": book_id},
+    )
+    snap_brief = _compact_snapshot_summary(snap_row["facts"] if snap_row else {})
+    chapter_titles = " → ".join(
+        f"第{r['num']}章({r['title']})" for r in window_rows[-6:]
+    ) or "暂无已写章节"
+    open_summary = (
+        "、".join(f"{lr['code']}" for lr in loop_rows[:6])
+        if loop_rows
+        else "暂无未闭合伏笔"
+    )
+    stage_summary = (
+        f"【阶段卷摘要 · 截至第 {latest_ch} 章】近期主线脉络：{chapter_titles}。"
+        f"当前15维账本锚点：{snap_brief[:220]}。活跃伏笔：{open_summary}。"
+    )
+
+    health_score = max(
+        30,
+        100 - len(overdue_loops) * 10 - len(pacing_warnings) * 8,
+    )
+
+    # Persist stage summary & report to target volume when present
+    vol_row = None
+    if payload.volume_num is not None:
+        vol_row = await store.fetch_one(
+            "SELECT id, volume_num FROM book_volumes WHERE workspace_id = :ws AND book_id = :book AND volume_num = :v",
+            {"ws": workspace_id, "book": book_id, "v": payload.volume_num},
+        )
+    if vol_row is None:
+        vol_row = await store.fetch_one(
+            "SELECT id, volume_num FROM book_volumes WHERE workspace_id = :ws AND book_id = :book "
+            "ORDER BY volume_num DESC LIMIT 1",
+            {"ws": workspace_id, "book": book_id},
+        )
+    persisted = False
+    vol_num = int(vol_row["volume_num"]) if vol_row else (payload.volume_num or 1)
+    if vol_row is not None:
+        report_json = json.dumps(
+            {
+                "latest_chapter_num": latest_ch,
+                "health_score": health_score,
+                "overdue_loops": [item.model_dump() for item in overdue_loops],
+                "scene_distribution": dist,
+                "pacing_warnings": pacing_warnings,
+                "stage_summary": stage_summary,
+            },
+            ensure_ascii=False,
+        )
+        await store.execute(
+            "UPDATE book_volumes SET summary = :summary, checkpoint_report = CAST(:rep AS jsonb), "
+            "version = version + 1, updated_at = now() WHERE id = :id AND workspace_id = :ws",
+            {
+                "summary": stage_summary,
+                "rep": report_json,
+                "id": str(vol_row["id"]),
+                "ws": workspace_id,
+            },
+        )
+        persisted = True
+
+    return CheckpointResponse(
+        book_id=book["id"],
+        volume_num=vol_num,
+        latest_chapter_num=latest_ch,
+        window_size=payload.window_size,
+        health_score=health_score,
+        overdue_loops=overdue_loops,
+        scene_distribution=dist,
+        pacing_warnings=pacing_warnings,
+        stage_summary=stage_summary,
+        persisted_to_volume=persisted,
     )

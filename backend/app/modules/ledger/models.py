@@ -186,18 +186,79 @@ def _sanitize_character_state(data: dict[str, Any], existing: dict[str, Any] | N
     return merged
 
 
-def _sanitize_timeline_event(data: dict[str, Any], default_chapter: int = 1) -> dict[str, Any]:
-    raw_ch = data.get("chapter_num", default_chapter)
-    try:
-        ch_num = int(raw_ch)
-    except (TypeError, ValueError):
-        ch_num = default_chapter
+def _unwrap_nested_timeline_event(data: Any, default_chapter: int = 1) -> dict[str, Any]:
+    """Recursively unwrap accidentally nested JSON timeline strings (anti-recursion bug)."""
+    cur: Any = data
+    period = ""
+    elapsed = ""
+    event_text = ""
+    ch_num = default_chapter
+
+    for _ in range(6):
+        if isinstance(cur, str):
+            parsed = _safe_json_loads(cur)
+            if isinstance(parsed, dict):
+                cur = parsed
+                continue
+            # Also support human-readable '第X章 · period｜elapsed｜event' or 'period｜elapsed｜event'
+            cleaned = cur.strip()
+            if "｜" in cleaned or "|" in cleaned:
+                parts = [p.strip() for p in cleaned.replace("|", "｜").split("｜") if p.strip()]
+                if parts:
+                    first = parts[0]
+                    if first.startswith("第") and "章" in first and "·" in first:
+                        first = first.split("·", 1)[1].strip()
+                    if len(parts) >= 3:
+                        period = period or first
+                        elapsed = elapsed or parts[1].removeprefix("历经").strip()
+                        event_text = parts[2]
+                    elif len(parts) == 2:
+                        period = period or first
+                        event_text = parts[1]
+                    else:
+                        event_text = first
+            else:
+                event_text = cleaned
+            break
+
+        if isinstance(cur, dict):
+            raw_ch = cur.get("chapter_num")
+            if raw_ch is not None:
+                try:
+                    ch_num = int(raw_ch)
+                except (TypeError, ValueError):
+                    pass
+            cur_period = str(cur.get("period") or "").strip()
+            cur_elapsed = str(cur.get("elapsed") or "").strip()
+            if cur_period and not period:
+                period = cur_period
+            if cur_elapsed and not elapsed:
+                elapsed = cur_elapsed
+            raw_ev = cur.get("event")
+            if isinstance(raw_ev, str):
+                inner = _safe_json_loads(raw_ev)
+                if isinstance(inner, dict):
+                    cur = inner
+                    continue
+                event_text = raw_ev.strip()
+            elif isinstance(raw_ev, dict):
+                cur = raw_ev
+                continue
+            else:
+                event_text = str(raw_ev or "").strip()
+            break
+        break
+
     return {
         "chapter_num": ch_num,
-        "period": str(data.get("period") or ""),
-        "elapsed": str(data.get("elapsed") or ""),
-        "event": str(data.get("event") or ""),
+        "period": period,
+        "elapsed": elapsed,
+        "event": event_text,
     }
+
+
+def _sanitize_timeline_event(data: dict[str, Any], default_chapter: int = 1) -> dict[str, Any]:
+    return _unwrap_nested_timeline_event(data, default_chapter=default_chapter)
 
 
 def _resolve_protagonist_key(chars: dict[str, dict[str, Any]]) -> str:
@@ -340,34 +401,30 @@ def normalize_snapshot_facts(
             continue
 
         if key == "timeline_anchor":
-            parsed = _safe_json_loads(val_str)
-            events = list(base.get("timeline") or [])
-            if isinstance(parsed, dict):
-                clean_ev = _sanitize_timeline_event(parsed, default_chapter=chapter_num)
-                events = [
-                    e
-                    for e in events
-                    if not (
-                        isinstance(e, dict)
-                        and e.get("chapter_num") == clean_ev["chapter_num"]
-                    )
-                ]
-                events.insert(0, clean_ev)
-                base["timeline"] = events
-            elif val_str:
-                updated = False
-                for idx, ev in enumerate(events):
-                    if isinstance(ev, dict) and ev.get("chapter_num") == chapter_num:
-                        ev_copy = _sanitize_timeline_event(ev, default_chapter=chapter_num)
-                        ev_copy["event"] = val_str
-                        events[idx] = ev_copy
-                        updated = True
-                        break
-                if not updated:
-                    events.append(
-                        {"chapter_num": chapter_num, "period": "", "elapsed": "", "event": val_str}
-                    )
-                base["timeline"] = events
+            clean_ev = _unwrap_nested_timeline_event(val_str, default_chapter=chapter_num)
+            events = [
+                _sanitize_timeline_event(e, default_chapter=chapter_num)
+                for e in (base.get("timeline") or [])
+                if isinstance(e, dict)
+            ]
+            # Merge with existing event of the same chapter_num so partial text edits keep period/elapsed
+            existing_match = next(
+                (e for e in events if e.get("chapter_num") == clean_ev["chapter_num"]),
+                None,
+            )
+            if existing_match is not None:
+                merged_ev = {
+                    "chapter_num": clean_ev["chapter_num"],
+                    "period": clean_ev["period"] or existing_match.get("period", ""),
+                    "elapsed": clean_ev["elapsed"] or existing_match.get("elapsed", ""),
+                    "event": clean_ev["event"] or existing_match.get("event", ""),
+                }
+            else:
+                merged_ev = clean_ev
+            events = [e for e in events if e.get("chapter_num") != merged_ev["chapter_num"]]
+            events.append(merged_ev)
+            events.sort(key=lambda e: int(e.get("chapter_num") or 0))
+            base["timeline"] = events
         elif key == "present_characters":
             parsed_chars = _parse_character_entries(val_str)
             if parsed_chars:

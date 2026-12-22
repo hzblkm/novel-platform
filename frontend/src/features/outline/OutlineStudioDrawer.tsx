@@ -25,15 +25,18 @@ import {
 import {
   batchGenerateVolumeBeats,
   calibrateOutlineBySnapshots,
+  extendOutlineChapters,
   generateBookOutlineL1,
   generateVolumesL2,
   getOutlineTree,
   renderBeatsToOutlineText,
+  runOutlineCheckpoint,
   switchBookBranchMode,
   updateChapterBeats,
   type BranchMode,
   type CalibrateOutlineResponse,
   type ChapterBeat,
+  type CheckpointReportResponse,
   type OutlineBookModule,
   type OutlineChapterL3,
   type OutlineTreeResponse,
@@ -77,6 +80,7 @@ export function OutlineStudioDrawer() {
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [branchNotice, setBranchNotice] = useState<SwitchBranchResponse | null>(null)
   const [calibrateNotice, setCalibrateNotice] = useState<CalibrateOutlineResponse | null>(null)
+  const [checkpointNotice, setCheckpointNotice] = useState<CheckpointReportResponse | null>(null)
 
   // L1 本地可编辑 Markdown 缓存
   const [l1MainlineDraft, setL1MainlineDraft] = useState('')
@@ -199,6 +203,43 @@ export function OutlineStudioDrawer() {
     }
   }
 
+  const handleExtendOutline = async () => {
+    if (!activeBookId) return
+    setBusyAction('extend_outline')
+    try {
+      const res = await extendOutlineChapters(activeBookId, { batch_size: 10 })
+      await loadTree()
+      showToast(res.summary, 'success')
+    } catch (err) {
+      showToast(
+        `续生下一批细纲失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const handleRunCheckpoint = async () => {
+    if (!activeBookId) return
+    setBusyAction('checkpoint')
+    try {
+      const res = await runOutlineCheckpoint(activeBookId, { window_size: 10 })
+      setCheckpointNotice(res)
+      await loadTree()
+      showToast(
+        `阶段体检完成（健康分 ${res.health_score}/100，超期伏笔 ${res.overdue_loops.length} 条）`,
+        res.pacing_warnings.length > 0 ? 'warning' : 'success'
+      )
+    } catch (err) {
+      showToast(
+        `宏观体检失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setBusyAction(null)
+    }
+  }
   const handleRefreshL1 = async (module: OutlineBookModule) => {
     if (!activeBookId) return
     setBusyAction(`l1_${module}`)
@@ -425,6 +466,30 @@ export function OutlineStudioDrawer() {
             </Button>
 
             <Button
+              id="btn-extend-outline-batch"
+              variant="outline"
+              size="sm"
+              disabled={busyAction !== null || !activeBookId}
+              onClick={() => void handleExtendOutline()}
+              title="基于最新 15 维账本与活跃伏笔滚动续生下一批 10 章带 scene_type 的 L3 细纲"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {busyAction === 'extend_outline' ? '续生中…' : '续生下一批 (+10章)'}
+            </Button>
+
+            <Button
+              id="btn-outline-checkpoint"
+              variant="outline"
+              size="sm"
+              disabled={busyAction !== null || !activeBookId}
+              onClick={() => void handleRunCheckpoint()}
+              title="每 10 章 / 卷末宏观体检：核查长期未闭合伏笔、近 10 章场面分布并生成阶段卷摘要"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {busyAction === 'checkpoint' ? '体检中…' : '阶段宏观体检'}
+            </Button>
+
+            <Button
               id="btn-calibrate-outline"
               variant="teal"
               size="sm"
@@ -443,9 +508,56 @@ export function OutlineStudioDrawer() {
           </div>
         </div>
 
-        {/* 分支切换预警横幅 & 滚动校准反馈横幅 */}
-        {(branchNotice || calibrateNotice) && (
+        {/* 分支切换预警横幅 & 滚动校准反馈横幅 & Checkpoint 宏观体检报告 */}
+        {(branchNotice || calibrateNotice || checkpointNotice) && (
           <div className="shrink-0 space-y-2 border-b bg-card/80 px-5 py-2.5">
+            {checkpointNotice && (
+              <div
+                id="outline-checkpoint-banner"
+                className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-stone-300 bg-stone-50/90 px-3 py-2 text-xs text-stone-900"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 font-semibold">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-teal-700" />
+                    <span>
+                      第 {checkpointNotice.volume_num} 卷宏观体检（截至第 {checkpointNotice.latest_chapter_num} 章）
+                    </span>
+                    <Badge
+                      variant={checkpointNotice.health_score >= 80 ? 'teal' : 'amber'}
+                      className="font-mono text-[10px]"
+                    >
+                      健康分 {checkpointNotice.health_score}/100
+                    </Badge>
+                    <Badge
+                      variant={checkpointNotice.overdue_loops.length > 0 ? 'danger' : 'muted'}
+                      className="font-mono text-[10px]"
+                    >
+                      超10章未闭合伏笔 {checkpointNotice.overdue_loops.length} 条
+                    </Badge>
+                    {Object.entries(checkpointNotice.scene_distribution).map(([k, v]) => (
+                      <Badge key={k} variant="outline" className="text-[10px]">
+                        {k}:{v}
+                      </Badge>
+                    ))}
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-stone-700">
+                    {checkpointNotice.stage_summary}
+                  </p>
+                  {checkpointNotice.pacing_warnings.map((w, idx) => (
+                    <div key={idx} className="text-[11px] text-amber-900">
+                      • {w}
+                    </div>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCheckpointNotice(null)}
+                  className="rounded p-0.5 opacity-60 hover:opacity-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
             {branchNotice && (
               <div
                 id="branch-switch-banner"
@@ -645,13 +757,31 @@ export function OutlineStudioDrawer() {
                                   <div className="truncate text-[11.5px] font-medium">
                                     第{ch.chapter_num}章 · {ch.title}
                                   </div>
-                                  <div className="text-[10px] text-muted-foreground">
-                                    {ch.beats.length} 节拍 ·{' '}
-                                    {ch.is_published || ch.status === 'published'
-                                      ? '已发布'
-                                      : ch.status === 'writing'
-                                        ? '写作中'
-                                        : '待撰写'}
+                                  <div className="flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+                                    <span>
+                                      {ch.beats.length} 节拍 ·{' '}
+                                      {ch.is_published || ch.status === 'published'
+                                        ? '已发布'
+                                        : ch.status === 'writing'
+                                          ? '写作中'
+                                          : '待撰写'}
+                                    </span>
+                                    {ch.scene_type && (
+                                      <Badge
+                                        variant={
+                                          ch.scene_type === '爽点兑现'
+                                            ? 'teal'
+                                            : ch.scene_type === '压迫蓄力'
+                                              ? 'danger'
+                                              : ch.scene_type === '信息差反转'
+                                                ? 'amber'
+                                                : 'secondary'
+                                        }
+                                        className="px-1 py-0 text-[9px]"
+                                      >
+                                        {ch.scene_type}
+                                      </Badge>
+                                    )}
                                   </div>
                                 </div>
                                 <Badge

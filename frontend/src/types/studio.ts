@@ -210,10 +210,18 @@ export interface OutlineDeltaPayload {
   delta: string
 }
 
+export interface HookOption {
+  direction: string
+  title: string
+  text: string
+}
+
 export interface WaitConfirmPayload {
   workflow_id: string
   outline_full: string
   message: string
+  hook_options?: HookOption[]
+  chapter_title?: string
 }
 
 export interface DraftDeltaPayload {
@@ -238,6 +246,7 @@ export interface CompletedPayload {
   warnings_count: number
   deslop_count: number
   version: number
+  chapter_title?: string
 }
 
 export interface ErrorPayload {

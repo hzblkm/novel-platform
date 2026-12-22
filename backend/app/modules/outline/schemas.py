@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 BranchMode = Literal["A_gold_first", "B_outline_first"]
 OutlineModule = Literal["all", "mainline", "power_system", "character_tree", "faction_bonds"]
+SceneType = Literal["", "压迫蓄力", "信息差反转", "爽点兑现", "换图过渡"]
 
 
 class CharacterNode(BaseModel):
@@ -101,6 +102,7 @@ class OutlineChapterSummary(BaseModel):
     word_count: int
     beats: list[ChapterBeatItem] = Field(default_factory=list)
     outline_word_count: int
+    scene_type: str = ""
     version: int
 
 
@@ -115,6 +117,49 @@ class BatchBeatsResponse(BaseModel):
 class ChapterBeatsUpdate(BaseModel):
     beats: list[ChapterBeatItem]
     title: str | None = None
+    scene_type: str | None = None
+
+
+class ExtendOutlineRequest(BaseModel):
+    batch_size: int = Field(default=10, ge=5, le=20)
+    volume_num: int | None = Field(default=None, ge=1)
+
+
+class ExtendOutlineResponse(BaseModel):
+    book_id: UUID
+    volume_num: int
+    anchored_snapshot_chapter: int
+    remaining_before: int
+    chapter_start: int
+    chapter_end: int
+    generated_count: int
+    chapters: list[OutlineChapterSummary] = Field(default_factory=list)
+    summary: str
+
+
+class CheckpointRequest(BaseModel):
+    window_size: int = Field(default=10, ge=3, le=30)
+    volume_num: int | None = Field(default=None, ge=1)
+
+
+class OverdueLoopItem(BaseModel):
+    code: str
+    title: str
+    opened_chapter: int
+    age_chapters: int
+
+
+class CheckpointResponse(BaseModel):
+    book_id: UUID
+    volume_num: int
+    latest_chapter_num: int
+    window_size: int
+    health_score: int
+    overdue_loops: list[OverdueLoopItem] = Field(default_factory=list)
+    scene_distribution: dict[str, int] = Field(default_factory=dict)
+    pacing_warnings: list[str] = Field(default_factory=list)
+    stage_summary: str
+    persisted_to_volume: bool = False
 
 
 class CalibrateRequest(BaseModel):

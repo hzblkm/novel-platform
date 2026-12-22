@@ -28,10 +28,18 @@ from app.modules.ledger.service import (
     save_snapshot,
     sync_open_loops,
 )
-from app.modules.pipeline.deslop import scan_deslop, scan_profile_style_metrics
+from app.modules.pipeline.deslop import (
+    scan_cross_chapter_repetition,
+    scan_deslop,
+    scan_parallel_sentence_paragraphs,
+    scan_profile_style_metrics,
+)
 from app.modules.pipeline.gates import run_local_gates
 from app.modules.pipeline.semantic import MockLLM, run_sidecar
-from app.modules.rag.context_budget import build_chapter_context
+from app.modules.rag.context_budget import (
+    build_chapter_context,
+    format_secret_boundaries,
+)
 from app.modules.rag.embedding import build_embedding
 from app.modules.rag.service import index_document, search
 from app.modules.trend_profile.injector import (
@@ -49,6 +57,7 @@ from app.workflows.state_machine import (
     next_step,
     persist_progress,
 )
+from app.workflows.stream_bus import publish_stream_event
 
 NodeFn = Callable[["PipelineContext"], Awaitable[None]]
 
@@ -196,7 +205,14 @@ class LiteLLMChapterLLM:
                 "content": (
                     "你是资深长篇中文网文责编与大纲师。请严格根据提供的作品背景、写作指令、"
                     "上章快照、未闭合伏笔与历史片段，直接生成本章 3-4 个分场景的紧凑细纲"
-                    "（包含场景地点、核心冲突、伏笔呼应与章末钩子）。直接输出细纲正文，不要反问。"
+                    "（包含场景地点、核心冲突、伏笔呼应与章末钩子）。\n"
+                    "格式要求：\n"
+                    "1. 第一行单独输出建议章名：`【章名：4-8字网文钩子标题】`（不要带“第X章”前缀，不要空泛）；\n"
+                    "2. 紧接着输出 3-4 个分场景细纲正文，不要反问；\n"
+                    "3. 细纲末尾另起一段输出 `【章尾钩子候选】`，按以下 3 个不同方向各给 1 条≤45字的断章钩子：\n"
+                    "   1. [新危机] ...\n"
+                    "   2. [信息反转] ...\n"
+                    "   3. [倒计时] ..."
                 ),
             },
             {"role": "user", "content": user_content},
@@ -228,13 +244,13 @@ class LiteLLMChapterLLM:
                     "character_state_change / conflict_progress / plot_node / foreshadow_action / "
                     "location_state_change / location_feature / faction_state_change / time_advance / character_move / "
                     "item_transfer / secret_reveal / oath_constraint_change / deadline_constraint_change；\n"
-                    "   - 仅输出本章**实际发生变化**的维度，且必须填写具体语义值：\n"
-                    "     * character_state_change 填 character_id 与 realm/psychological/key_event（可用 before/after 表示状态迁移）；\n"
-                    "     * location_feature 填 location_id + description + environment（数组），用于地点特征维度；\n"
-                    "     * character_move 填具体 origin/current/destination；\n"
-                    "     * time_advance 填 chapter_num/period/elapsed/event；\n"
-                    "     * foreshadow_action 填具体 foreshadow_id/note 与 action=setup|progress|payoff|abandon；\n"
-                    "     * secret_reveal 填 secret_id/method/content，item_transfer 填 item_id/holder；\n"
+                    "   - 每章**务必**检查并输出以下 5 类核心维度（只要本章有推进就不得遗漏）：\n"
+                    "     * time_advance：填 chapter_num/period/elapsed/event；\n"
+                    "     * location_state_change：填当前场景地点 location_id 与 status/trigger_event；\n"
+                    "     * character_state_change：填主角与核心配角 character_id、realm（境界实力）、psychological（伤势体能/心态）、key_event；\n"
+                    "     * item_transfer：填核心持有物增减 item_id/holder/status；\n"
+                    "     * plot_node：至少输出一条 node_id='chapter_end_state' 记录本章章末定格状态与悬念；\n"
+                    "     * 以及本章新增/推进的 location_feature、character_move、foreshadow_action、secret_reveal、deadline_constraint_change；\n"
                     "   - 字段别名会被容错解析（target/character→character_id，location→location_id，item→item_id，"
                     "conflict→conflict_id，after/note→语义文本），但建议优先使用上面的标准字段名；\n"
                     "   - 严禁输出空占位对象，严禁对已 resolved/abandoned 的旧伏笔重复输出 setup 或 progress。"
@@ -380,12 +396,22 @@ async def rag_retrieve_node(ctx: PipelineContext) -> None:
         ctx.artifacts.pop("profile_draft_slice", None)
         ctx.artifacts.pop("trend_profile_meta", None)
 
+    prev_tail = ""
+    if ctx.chapter_num > 1:
+        prev_ch = await ctx.store.fetch_one(
+            "SELECT content FROM chapters WHERE workspace_id = :ws AND book_id = :book AND num = :num",
+            {"ws": ctx.workspace_id, "book": ctx.book_id, "num": ctx.chapter_num - 1},
+        )
+        if prev_ch and prev_ch.get("content"):
+            prev_tail = str(prev_ch["content"]).strip()[-550:]
+
     bundle = build_chapter_context(
         style_preset=ctx.artifacts["style_preset"],
         chapter_outline=f"{book_header}\n本章写作指令：{hint}" if hint else book_header,
         previous_snapshot=previous,
         active_loops=loops,
         rag_hits=hits,
+        previous_tail=prev_tail,
     )
     ctx.artifacts["context_prompt"] = bundle.render()
     ctx.artifacts["context_summary"] = {
@@ -421,12 +447,99 @@ async def rag_retrieve_node(ctx: PipelineContext) -> None:
                 for cid, s in list(previous.character_states.items())[:8]
             )
         )
+    secret_boundary_hint = format_secret_boundaries(previous)
+    if secret_boundary_hint:
+        sidecar_bits.append(secret_boundary_hint[:450])
     ctx.artifacts["sidecar_snapshot_hint"] = "\n".join(sidecar_bits)
 
 
-STREAM_FLUSH_CHARS = 28
-STREAM_FLUSH_INTERVAL = 0.25
+STREAM_FLUSH_CHARS = 6
+STREAM_FLUSH_INTERVAL = 0.06
+DB_STREAM_FLUSH_INTERVAL = 0.65
 CHANGES_MARKER = "---CHANGES---"
+
+_CHAPTER_TITLE_TAG_RE = re.compile(r"^\s*【\s*章名\s*[:：]\s*([^】\n]{2,18})\s*】\s*\n?", re.MULTILINE)
+_GENERIC_TITLE_RE = re.compile(r"^(?:第\s*\d+\s*章|初章|未命名(?:章节)?|新章节)?$")
+
+
+def _clean_chapter_title(raw: str) -> str:
+    cleaned = re.sub(r"^\s*第\s*\d+\s*章[\s·:：\-—]*", "", raw.strip())
+    cleaned = re.sub(r"[《》【】\[\]\"'“”‘’*#`]", "", cleaned).strip()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    if len(cleaned) > 12:
+        cleaned = cleaned[:10].rstrip("，。！？、：；")
+    return cleaned
+
+
+def _extract_chapter_title(outline: str, draft_body: str, chapter_num: int) -> str:
+    for source in (outline, draft_body):
+        m = _CHAPTER_TITLE_TAG_RE.search(source or "")
+        if m:
+            candidate = _clean_chapter_title(m.group(1))
+            if len(candidate) >= 2:
+                return candidate
+    # Fallback: match '第X章 标题' in first 3 lines of outline
+    for line in (outline or "").splitlines()[:4]:
+        m2 = re.match(r"^\s*(?:【[^】]*】)?\s*第\s*\d+\s*章[\s·:：\-—]+([^\n（(]{2,14})", line)
+        if m2:
+            candidate = _clean_chapter_title(m2.group(1))
+            if len(candidate) >= 2:
+                return candidate
+    # Fallback: derive 4-8 char punchy hook from outline/draft first meaningful phrase
+    for source in (outline, draft_body):
+        for line in (source or "").splitlines():
+            s = re.sub(r"^[#*\-\d.\s【】\[\]：:]+", "", line).strip()
+            s = re.sub(r"^(?:本章细纲|场景[一二三四五1-5]|节拍\s*\d+|开篇|预设精细章纲)[^：:，。]*[：:]?", "", s).strip()
+            if len(s) >= 4:
+                clause = re.split(r"[，。！？；\n（(]", s)[0].strip()
+                clause = _clean_chapter_title(clause)
+                if 3 <= len(clause) <= 10:
+                    return clause
+                if len(clause) > 10:
+                    return clause[:8]
+    return f"第{chapter_num}章"
+
+
+_HOOK_SECTION_RE = re.compile(r"\n*\s*【\s*章尾钩子候选\s*】[\s\S]*$", re.MULTILINE)
+_HOOK_ITEM_RE = re.compile(
+    r"(?:^|\n)\s*(?:\d+[.、\s]*)?[\[【]\s*(新危机|信息反转|倒计时)\s*[\]】]\s*[:：\-—]?\s*([^\n]{4,120})"
+)
+
+
+def _extract_hook_options(outline: str, chapter_num: int) -> tuple[str, list[dict[str, str]]]:
+    """Parse 3 distinct chapter-ending cliffhanger hooks from outline, with deterministic fallback."""
+    options_by_dir: dict[str, str] = {}
+    for m in _HOOK_ITEM_RE.finditer(outline or ""):
+        direction = m.group(1).strip()
+        text = m.group(2).strip()
+        if direction and text and direction not in options_by_dir:
+            options_by_dir[direction] = text
+
+    clean_outline = _HOOK_SECTION_RE.sub("", outline or "").strip()
+    core_snippet = _extract_chapter_title(clean_outline, "", chapter_num)
+
+    defaults = [
+        ("新危机", "突发强敌逼近", f"本章刚稳住局面，更棘手的第三方强敌或幕后势力突然压境，逼主角即刻抉择（衔接「{core_snippet}」）。"),
+        ("信息反转", "关键底牌/真相反转", f"原本以为尘埃落定的线索突然露出隐藏反面，揭示此前被忽略的致命信息差。"),
+        ("倒计时", "死线压迫加速", f"核心时间死线骤然提前或触发新警报，留给主角筹谋的窗口被压缩到极限。"),
+    ]
+    hooks: list[dict[str, str]] = []
+    for direction, title, fallback_text in defaults:
+        hooks.append(
+            {
+                "direction": direction,
+                "title": title,
+                "text": options_by_dir.get(direction) or fallback_text,
+            }
+        )
+    return clean_outline or (outline or "").strip(), hooks
+def _is_generic_chapter_title(title: str | None, chapter_num: int) -> bool:
+    t = (title or "").strip()
+    if not t:
+        return True
+    if _GENERIC_TITLE_RE.match(t):
+        return True
+    return t in {f"第{chapter_num}章", f"第 {chapter_num} 章", "初章"}
 
 
 def _render_beats_outline(
@@ -479,7 +592,9 @@ async def outline_gen_node(ctx: PipelineContext) -> None:
                 chapter_num=ctx.chapter_num,
             )
             await ctx.emit_now("outline_delta", {"workflow_id": ctx.workflow_id, "delta": rendered})
+            _, hook_options = _extract_hook_options(rendered, ctx.chapter_num)
             ctx.artifacts["outline"] = rendered
+            ctx.artifacts["hook_options"] = hook_options
             ctx.artifacts["beats_injected"] = True
             ctx.artifacts["chapter_beats"] = raw_beats
             ctx.suspend = not bool(ctx.artifacts.get("auto_confirm"))
@@ -507,7 +622,12 @@ async def outline_gen_node(ctx: PipelineContext) -> None:
     outline = "".join(chunks).strip()
     if not outline:
         raise ApiError("outline generation returned empty content", status_code=502)
-    ctx.artifacts["outline"] = outline
+    clean_outline, hook_options = _extract_hook_options(outline, ctx.chapter_num)
+    ctx.artifacts["outline"] = clean_outline
+    ctx.artifacts["hook_options"] = hook_options
+    extracted_title = _extract_chapter_title(clean_outline, "", ctx.chapter_num)
+    if not _is_generic_chapter_title(extracted_title, ctx.chapter_num):
+        ctx.artifacts["chapter_title"] = extracted_title
     ctx.suspend = not bool(ctx.artifacts.get("auto_confirm"))
 
 
@@ -518,8 +638,10 @@ async def chapter_draft_node(ctx: PipelineContext) -> None:
     tail_buf = ""
     pending_emit = ""
     in_changes = False
+    head_checked = False
+    head_buf = ""
     paragraph_index = 0
-    keep_tail = len(CHANGES_MARKER) + 4
+    keep_tail = len(CHANGES_MARKER) + 12
     last_flush = time.monotonic()
 
     async def flush_emit(force: bool = False) -> None:
@@ -546,6 +668,23 @@ async def chapter_draft_node(ctx: PipelineContext) -> None:
         chunks.append(piece)
         if in_changes:
             continue
+        if not head_checked:
+            head_buf += piece
+            if "\n" not in head_buf and len(head_buf) < 28:
+                continue
+            m_tag = _CHAPTER_TITLE_TAG_RE.match(head_buf)
+            if m_tag:
+                cand = _clean_chapter_title(m_tag.group(1))
+                if len(cand) >= 2:
+                    ctx.artifacts["chapter_title"] = cand
+                piece = head_buf[m_tag.end() :]
+            else:
+                piece = head_buf
+            head_buf = ""
+            head_checked = True
+            if not piece:
+                continue
+
         tail_buf += piece
         marker_idx = tail_buf.find(CHANGES_MARKER)
         if marker_idx != -1:
@@ -562,6 +701,16 @@ async def chapter_draft_node(ctx: PipelineContext) -> None:
             pending_emit += safe_part
             await flush_emit(force=False)
 
+    if not head_checked and head_buf:
+        m_tag = _CHAPTER_TITLE_TAG_RE.match(head_buf)
+        if m_tag:
+            cand = _clean_chapter_title(m_tag.group(1))
+            if len(cand) >= 2:
+                ctx.artifacts["chapter_title"] = cand
+            tail_buf = head_buf[m_tag.end() :] + tail_buf
+        else:
+            tail_buf = head_buf + tail_buf
+
     if not in_changes and tail_buf:
         marker_idx = tail_buf.find(CHANGES_MARKER)
         if marker_idx != -1:
@@ -574,16 +723,59 @@ async def chapter_draft_node(ctx: PipelineContext) -> None:
     if not draft:
         raise ApiError("chapter draft generation returned empty content", status_code=502)
     ctx.artifacts["draft"] = draft
-    clean_body = draft.split(CHANGES_MARKER, 1)[0].strip()
+    clean_body = _strip_clean_body(draft)
     ctx.artifacts["total_chars"] = len(clean_body)
+    if not ctx.artifacts.get("chapter_title"):
+        extracted_title = _extract_chapter_title(
+            str(ctx.artifacts.get("outline") or ""), clean_body, ctx.chapter_num
+        )
+        if not _is_generic_chapter_title(extracted_title, ctx.chapter_num):
+            ctx.artifacts["chapter_title"] = extracted_title
+
+
+_MD_HR_LINE_RE = re.compile(r"^\s*(?:[-*_—=]{3,}|—{2,})\s*$")
+_MD_SECTION_NUM_LINE_RE = re.compile(
+    r"^\s*(?:#{1,6}\s*)?(?:\*{1,2}|_{1,2})?\s*(?:[（(]?[一二三四五六七八九十\d]{1,2}[）)]|[一二三四五六七八九十]{1,2}[、.]|Part\s*\d+|Section\s*\d+)\s*(?:\*{1,2}|_{1,2})?\s*$",
+    re.IGNORECASE,
+)
+_MD_HEADING_PREFIX_RE = re.compile(r"^\s*#{1,6}\s+")
+_MD_BOLD_RE = re.compile(r"\*\*([^*\n]+?)\*\*|__([^_\n]+?)__")
+_MD_ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+?)\*(?!\*)")
+_MD_INLINE_CODE_RE = re.compile(r"`([^`\n]+?)`")
+
+
+def sanitize_prose_markdown(text: str) -> str:
+    """Hard deterministic post-processor removing horizontal rules, section numbers and raw Markdown."""
+    cleaned_lines: list[str] = []
+    for raw_line in (text or "").replace("\r\n", "\n").splitlines():
+        line = raw_line.strip()
+        if not line:
+            cleaned_lines.append("")
+            continue
+        if _MD_HR_LINE_RE.match(line):
+            continue
+        if _MD_SECTION_NUM_LINE_RE.match(line):
+            continue
+        line = _MD_HEADING_PREFIX_RE.sub("", line)
+        line = _MD_BOLD_RE.sub(lambda m: m.group(1) or m.group(2) or "", line)
+        line = _MD_ITALIC_RE.sub(r"\1", line)
+        line = _MD_INLINE_CODE_RE.sub(r"\1", line)
+        # Strip any leftover stray asterisks or hashes at line boundaries
+        line = re.sub(r"^\s*[*#]+\s*|\s*[*#]+\s*$", "", line).strip()
+        if line:
+            cleaned_lines.append(line)
+    joined = "\n".join(cleaned_lines)
+    joined = re.sub(r"\n{3,}", "\n\n", joined)
+    return joined.strip()
 
 
 def _strip_clean_body(draft: str) -> str:
     body = draft.split(CHANGES_MARKER, 1)[0].rstrip()
+    body = _CHAPTER_TITLE_TAG_RE.sub("", body, count=1).lstrip()
     # Strip trailing dangling markdown code fence or inline backtick placed before ---CHANGES---
     while body.endswith("```") or body.endswith("`"):
         body = body[:-3].rstrip() if body.endswith("```") else body[:-1].rstrip()
-    return body
+    return sanitize_prose_markdown(body)
 
 
 @registry.register("hard_gates")
@@ -605,15 +797,64 @@ async def hard_gates_node(ctx: PipelineContext) -> None:
     )
     if known_entities:
         known_entities |= {"C1", "C2", "K1", "F1"}
+    ws_row = await ctx.store.fetch_one(
+        "SELECT settings FROM workspaces WHERE id = :ws",
+        {"ws": ctx.workspace_id},
+    )
+    world_bible_empty = True
+    if ws_row is not None:
+        ws_settings = ws_row.get("settings")
+        if isinstance(ws_settings, str):
+            try:
+                ws_settings = json.loads(ws_settings)
+            except ValueError:
+                ws_settings = {}
+        if isinstance(ws_settings, dict):
+            wb = (ws_settings.get("world_bibles") or {}).get(ctx.book_id)
+            if isinstance(wb, dict) and (wb.get("hardConstraints") or str(wb.get("synopsis") or "").strip()):
+                world_bible_empty = False
     result = run_local_gates(
         draft,
         known_entities=known_entities,
         min_chars=30,
         max_unknown=15,
+        chapter_num=ctx.chapter_num,
+        world_bible_empty=world_bible_empty,
     )
     clean_body = _strip_clean_body(draft)
-    hits = scan_deslop(clean_body)
+    hits = list(scan_deslop(clean_body))
+    hits.extend(scan_parallel_sentence_paragraphs(clean_body, ratio_threshold=0.6))
     local_warnings = list(result.violations)
+    if ctx.chapter_num > 1:
+        prev_rows = await ctx.store.fetch_all(
+            "SELECT content FROM chapters WHERE workspace_id = :ws AND book_id = :book "
+            "AND num >= :min_num AND num < :num ORDER BY num DESC LIMIT 3",
+            {
+                "ws": ctx.workspace_id,
+                "book": ctx.book_id,
+                "min_num": max(1, ctx.chapter_num - 3),
+                "num": ctx.chapter_num,
+            },
+        )
+        prev_texts = [str(r.get("content") or "") for r in prev_rows if r.get("content")]
+        rep_hits = scan_cross_chapter_repetition(
+            clean_body,
+            prev_texts,
+            ngram=12,
+            extra_ignore_terms=list(known_entities),
+        )
+        hits.extend(rep_hits)
+        for rh in rep_hits:
+            local_warnings.append(
+                {
+                    "rule": rh.rule,
+                    "message": rh.message,
+                    "severity": "warning",
+                    "scope": "paragraph",
+                    "paragraph_index": rh.paragraph_index,
+                    "snippet": rh.snippet,
+                }
+            )
     ctx.artifacts["style_dirty_flag"] = False
     ctx.artifacts["style_dirty_reason"] = ""
 
@@ -739,6 +980,17 @@ async def ledger_commit_node(ctx: PipelineContext) -> None:
         chapter_num=ctx.chapter_num - 1,
     )
     snapshot = apply_changes(previous, changes, chapter_num=ctx.chapter_num)
+    clean_body = _strip_clean_body(draft)
+    # Fallback: ensure chapter_end_state is never left blank after a real chapter commit
+    if "chapter_end_state" not in snapshot.plot_nodes and clean_body:
+        from app.modules.ledger.models import PlotNode
+
+        non_empty_paras = [p.strip() for p in clean_body.splitlines() if p.strip()]
+        tail_preview = (non_empty_paras[-1] if non_empty_paras else clean_body)[-120:]
+        snapshot.plot_nodes["chapter_end_state"] = PlotNode(
+            summary=tail_preview,
+            storyline="主线",
+        )
     await save_snapshot(
         ctx.store,
         workspace_id=ctx.workspace_id,
@@ -787,10 +1039,26 @@ async def ledger_commit_node(ctx: PipelineContext) -> None:
     )
     style_dirty_flag = bool(ctx.artifacts.get("style_dirty_flag", False))
     style_dirty_reason = str(ctx.artifacts.get("style_dirty_reason") or "")
+    existing_ch = await ctx.store.fetch_one(
+        "SELECT title FROM chapters WHERE workspace_id = :ws AND book_id = :book AND num = :num",
+        {"ws": ctx.workspace_id, "book": ctx.book_id, "num": ctx.chapter_num},
+    )
+    existing_title = str(existing_ch.get("title") or "").strip() if existing_ch else ""
+    auto_title = str(ctx.artifacts.get("chapter_title") or "").strip()
+    if not auto_title or _is_generic_chapter_title(auto_title, ctx.chapter_num):
+        auto_title = _extract_chapter_title(
+            str(ctx.artifacts.get("outline") or ""), clean_body, ctx.chapter_num
+        )
+    if existing_title and not _is_generic_chapter_title(existing_title, ctx.chapter_num):
+        final_title = existing_title
+    else:
+        final_title = auto_title or f"第{ctx.chapter_num}章"
+    ctx.artifacts["chapter_title"] = final_title
     await ctx.store.execute(
         "INSERT INTO chapters (workspace_id, book_id, num, title, content, status, is_published, word_count, style_dirty, style_dirty_reason, applied_profile_version, created_by) "
         "VALUES (:ws, :book, :num, :title, :content, 'published', true, :wc, :sdirty, :sreason, :applied_ver, :uid) "
         "ON CONFLICT (book_id, num) DO UPDATE SET "
+        "title = CASE WHEN chapters.title = '' OR chapters.title = '初章' OR chapters.title ~ '^第\\s*[0-9]+\\s*章$' THEN EXCLUDED.title ELSE chapters.title END, "
         "content = EXCLUDED.content, status = 'published', is_published = true, word_count = EXCLUDED.word_count, "
         "style_dirty = EXCLUDED.style_dirty, style_dirty_reason = EXCLUDED.style_dirty_reason, "
         "applied_profile_version = EXCLUDED.applied_profile_version, "
@@ -799,7 +1067,7 @@ async def ledger_commit_node(ctx: PipelineContext) -> None:
             "ws": ctx.workspace_id,
             "book": ctx.book_id,
             "num": ctx.chapter_num,
-            "title": f"第{ctx.chapter_num}章",
+            "title": final_title,
             "content": clean_body,
             "wc": word_count,
             "sdirty": style_dirty_flag,
@@ -844,19 +1112,30 @@ async def run_workflow(workflow_id: str, workspace_id: str) -> dict[str, Any]:
         node = registry.get("outline_gen" if step == "outline" else step)
         artifacts = dict(workflow["step_artifacts"])
 
+        last_db_flush = time.monotonic()
+
         async def _flush_stream_event(event: str, data: dict[str, Any]) -> None:
-            nonlocal workflow
+            nonlocal workflow, last_db_flush
             emitted.append((event, data))
+            ev_index = len(emitted)
             artifacts["stream_events"] = emitted
-            workflow = await persist_progress(
-                store,
-                workflow_id,
-                workspace_id,
-                int(workflow["version"]),
-                status="running",
-                current_step=step,
-                artifacts=artifacts,
+            published = await publish_stream_event(
+                workflow_id, event, data, event_index=ev_index
             )
+            now = time.monotonic()
+            # When Redis Pub/Sub is active, batch DB checkpoint writes to avoid
+            # locking PostgreSQL on every 6-char token while keeping DB durable.
+            if (not published) or (now - last_db_flush) >= DB_STREAM_FLUSH_INTERVAL:
+                workflow = await persist_progress(
+                    store,
+                    workflow_id,
+                    workspace_id,
+                    int(workflow["version"]),
+                    status="running",
+                    current_step=step,
+                    artifacts=artifacts,
+                )
+                last_db_flush = now
 
         ctx = PipelineContext(
             store=store,
@@ -896,6 +1175,18 @@ async def run_workflow(workflow_id: str, workspace_id: str) -> dict[str, Any]:
                         error=err_msg,
                     )
                 )
+                await asyncio.shield(
+                    publish_stream_event(
+                        workflow_id,
+                        "error",
+                        {
+                            "workflow_id": workflow_id,
+                            "code": f"{step.upper()}_ERROR",
+                            "step": step,
+                            "message": err_msg,
+                        },
+                    )
+                )
             except Exception:
                 pass
             raise
@@ -920,6 +1211,11 @@ async def run_workflow(workflow_id: str, workspace_id: str) -> dict[str, Any]:
             status=status,
             current_step=pointer,
             artifacts=ctx.artifacts,
+        )
+        await publish_stream_event(
+            workflow_id,
+            "wait_confirm" if status == "waiting_confirm" else "completed" if status == "completed" else "step_change",
+            {"workflow_id": workflow_id, "status": status, "current_step": pointer},
         )
         if status in {"waiting_confirm", "completed"}:
             break

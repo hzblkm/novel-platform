@@ -16,14 +16,43 @@ export function VolumeChapterTree() {
   const activeChapterId = useStudioStore((s) => s.activeChapterId)
   const selectChapter = useStudioStore((s) => s.selectChapter)
   const createNextChapter = useStudioStore((s) => s.createNextChapter)
+  const renameChapter = useStudioStore((s) => s.renameChapter)
   const simulateHistoricalChapterEdit = useStudioStore(
     (s) => s.simulateHistoricalChapterEdit
   )
 
   const [collapsedVols, setCollapsedVols] = useState<Record<string, boolean>>({})
+  const [editingChapterId, setEditingChapterId] = useState<string | null>(null)
+  const [editingTitle, setEditingTitle] = useState('')
 
   const toggleVolume = (volId: string) => {
     setCollapsedVols((prev) => ({ ...prev, [volId]: !prev[volId] }))
+  }
+
+  const formatChapterLabel = (num: number, title: string) => {
+    const t = (title || '').trim()
+    if (!t || t === `第${num}章` || t === `第 ${num} 章`) {
+      return `第${num}章`
+    }
+    const stripped = t.replace(new RegExp(`^第\\s*${num}\\s*章[\\s·:：\\-—]*`), '').trim()
+    return stripped ? `第${num}章 ${stripped}` : `第${num}章`
+  }
+
+  const startRename = (chapterId: string, num: number, currentTitle: string) => {
+    const stripped = (currentTitle || '')
+      .trim()
+      .replace(new RegExp(`^第\\s*${num}\\s*章[\\s·:：\\-—]*`), '')
+      .trim()
+    setEditingChapterId(chapterId)
+    setEditingTitle(stripped || currentTitle || '')
+  }
+
+  const commitRename = (chapterId: string) => {
+    const next = editingTitle.trim()
+    setEditingChapterId(null)
+    if (next) {
+      void renameChapter(chapterId, next)
+    }
   }
 
   return (
@@ -97,36 +126,66 @@ export function VolumeChapterTree() {
                             : 'text-stone-700 hover:bg-muted/80'
                         )}
                       >
-                        <button
-                          type="button"
-                          onClick={() => selectChapter(ch.id)}
-                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-                        >
-                          {ch.status === 'writing' ? (
-                            <PenLine
-                              className={cn(
-                                'h-3.5 w-3.5 shrink-0',
-                                isActive ? 'text-amber-300' : 'text-amber-600'
-                              )}
+                        {editingChapterId === ch.id ? (
+                          <div className="flex min-w-0 flex-1 items-center gap-1">
+                            <span className="shrink-0 text-[11px] opacity-75">
+                              第{ch.number}章
+                            </span>
+                            <input
+                              type="text"
+                              value={editingTitle}
+                              autoFocus
+                              onChange={(e) => setEditingTitle(e.target.value)}
+                              onBlur={() => commitRename(ch.id)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  commitRename(ch.id)
+                                } else if (e.key === 'Escape') {
+                                  setEditingChapterId(null)
+                                }
+                              }}
+                              onClick={(e) => e.stopPropagation()}
+                              className="h-5 min-w-0 flex-1 rounded border border-teal-500 bg-white px-1.5 text-xs text-stone-900 focus:outline-none"
+                              placeholder="输入4-8字章名"
                             />
-                          ) : (
-                            <FileText
-                              className={cn(
-                                'h-3.5 w-3.5 shrink-0',
-                                isActive ? 'text-stone-300' : 'text-stone-400'
-                              )}
-                            />
-                          )}
-                          <span className="truncate">
-                            第{ch.number}章 {ch.title}
-                          </span>
-                          {ch.is_dirty && (
-                            <span
-                              title="前文已修订，本章快照待校对"
-                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
-                            />
-                          )}
-                        </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => selectChapter(ch.id)}
+                            onDoubleClick={(e) => {
+                              e.stopPropagation()
+                              startRename(ch.id, ch.number, ch.title)
+                            }}
+                            title="单击切换章节，双击内联改名"
+                            className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                          >
+                            {ch.status === 'writing' ? (
+                              <PenLine
+                                className={cn(
+                                  'h-3.5 w-3.5 shrink-0',
+                                  isActive ? 'text-amber-300' : 'text-amber-600'
+                                )}
+                              />
+                            ) : (
+                              <FileText
+                                className={cn(
+                                  'h-3.5 w-3.5 shrink-0',
+                                  isActive ? 'text-stone-300' : 'text-stone-400'
+                                )}
+                              />
+                            )}
+                            <span className="truncate">
+                              {formatChapterLabel(ch.number, ch.title)}
+                            </span>
+                            {ch.is_dirty && (
+                              <span
+                                title="前文已修订，本章快照待校对"
+                                className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
+                              />
+                            )}
+                          </button>
+                        )}
 
                         <div className="flex shrink-0 items-center gap-1">
                           {ch.status === 'published' && (

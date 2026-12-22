@@ -14,8 +14,26 @@ class GateResult:
     violations: list[dict[str, Any]] = field(default_factory=list)
     change_count: int = 0
 
-    def add(self, rule: str, message: str, severity: str = "error") -> None:
-        self.violations.append({"rule": rule, "message": message, "severity": severity})
+    def add(
+        self,
+        rule: str,
+        message: str,
+        severity: str = "error",
+        *,
+        scope: str = "chapter",
+        paragraph_index: int = -1,
+        snippet: str = "",
+    ) -> None:
+        item: dict[str, Any] = {
+            "rule": rule,
+            "message": message,
+            "severity": severity,
+            "scope": scope,
+            "paragraph_index": paragraph_index,
+        }
+        if snippet:
+            item["snippet"] = snippet
+        self.violations.append(item)
 
 
 def referenced_ids(changes: list[Change]) -> set[str]:
@@ -36,6 +54,9 @@ def run_local_gates(
     min_chars: int = 50,
     max_unknown: int = 15,
     max_loose: int = 3,
+    chapter_num: int | None = None,
+    world_bible_empty: bool = False,
+    require_changes: bool = True,
 ) -> GateResult:
     known = known_entities or set()
     dead = dead_characters or set()
@@ -45,32 +66,46 @@ def run_local_gates(
     if len(draft_text.strip()) < min_chars:
         result.add("min_length", f"draft is shorter than {min_chars} characters")
 
-    # 协议校验：---CHANGES--- + JSON schema
-    try:
-        changes = parse_changes(draft_text)
-    except Exception as exc:  # ChangeParseError and any validation error
-        result.add("changes_protocol", str(exc))
-        changes = []
+    # 协议校验：---CHANGES--- + JSON schema（纯正文人工重审可显式关闭）
+    changes: list[Change] = []
+    if require_changes or "---CHANGES---" in draft_text:
+        try:
+            changes = parse_changes(draft_text)
+        except Exception as exc:  # ChangeParseError and any validation error
+            result.add("changes_protocol", str(exc))
+            changes = []
     result.change_count = len(changes)
 
     # 已死角色复出拦截
     for character in dead:
         if character in draft_text or character in referenced_ids(changes):
-            result.add("dead_character_return", f"dead character '{character}' appears in draft")
+            result.add(
+                "dead_character_return",
+                f"dead character '{character}' appears in draft",
+                scope="paragraph",
+                snippet=character,
+            )
 
-    # 未知实体突增检测（底账为空时降级为低优先级 warning，不阻塞门禁）
+    # 未知实体突增检测：世界观圣经为空或前 2 章开篇建档期放宽上限至 30 且降级为 warning；
+    # 底账为空时保留原有 max_unknown 阈值但降级为 warning 不阻塞门禁。
+    early_or_empty_bible = world_bible_empty or (chapter_num is not None and chapter_num <= 2)
+    effective_max_unknown = max(max_unknown, 30) if early_or_empty_bible else max_unknown
     unknown = referenced_ids(changes) - known
-    if len(unknown) > max_unknown:
-        severity = "warning" if not known else "error"
+    if len(unknown) > effective_max_unknown:
+        severity = "warning" if (early_or_empty_bible or not known) else "error"
         result.add(
             "unknown_entity_spike",
-            f"{len(unknown)} unregistered entities referenced (limit {max_unknown})",
+            f"{len(unknown)} unregistered entities referenced (limit {effective_max_unknown})",
             severity=severity,
+            scope="chapter",
+            paragraph_index=-1,
         )
     if len(loose) > max_loose:
         result.add(
             "loose_entity_spike",
             f"{len(loose)} unnamed extras without CHANGES records (limit {max_loose})",
+            scope="chapter",
+            paragraph_index=-1,
         )
 
     result.passed = not any(v.get("severity") == "error" for v in result.violations)
