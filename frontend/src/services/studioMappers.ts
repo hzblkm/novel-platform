@@ -159,21 +159,96 @@ export function mapSnapshotSummary(
       return segments.length > 0 ? segments.join('｜') : null
     }
 
+    const cleanPsychText = (rawPsych: string): string => {
+      const s = rawPsych.trim()
+      if (!s) return ''
+      // Handle Python dict repr or JSON string like {'before': '...', 'after': '...'}
+      if (s.startsWith('{') && s.endsWith('}')) {
+        const mAfter = s.match(/['"]after['"]\s*:\s*['"]([^'"]+)['"]/)
+        const mBefore = s.match(/['"]before['"]\s*:\s*['"]([^'"]+)['"]/)
+        if (mAfter && mBefore) return `${mBefore[1]} → ${mAfter[1]}`
+        if (mAfter) return mAfter[1]
+        if (mBefore) return mBefore[1]
+        try {
+          const parsed = JSON.parse(s) as Record<string, unknown>
+          const b = typeof parsed.before === 'string' ? parsed.before.trim() : ''
+          const a = typeof parsed.after === 'string' ? parsed.after.trim() : ''
+          if (b && a) return `${b} → ${a}`
+          if (a || b) return a || b
+        } catch {
+          // fall through
+        }
+        return s.replace(/[{}'"]/g, '').trim()
+      }
+      return s
+    }
+
+    const formatLocationFeatures = (): string | null => {
+      const feats = asRecord(obj.location_features)
+      if (!feats) return null
+      // Prefer structured entries over the legacy serialized "环境氛围" blob containing JSON braces
+      const entries = Object.entries(feats).filter(([name]) => name !== '环境氛围')
+      if (entries.length > 0) {
+        const parts = entries.slice(0, 4).map(([name, val]) => {
+          const rec = asRecord(val)
+          if (!rec) return name
+          const desc = typeof rec.description === 'string' ? rec.description.trim() : ''
+          const envArr = Array.isArray(rec.environment)
+            ? rec.environment.map((x) => String(x).trim()).filter(Boolean)
+            : []
+          const envTxt = envArr.length > 0 ? ` [${envArr.slice(0, 3).join('、')}]` : ''
+          return desc ? `${name}：${desc}${envTxt}` : `${name}${envTxt}`
+        })
+        return parts.join('；')
+      }
+      const legacyDesc = readNestedStr('location_features', '环境氛围', 'description')
+      if (!legacyDesc) return null
+      if (legacyDesc.includes('{') && legacyDesc.includes('"description"')) {
+        const segs = legacyDesc
+          .split('；')
+          .map((seg) => {
+            const idx = seg.indexOf(':')
+            if (idx === -1) return seg.trim()
+            const place = seg.slice(0, idx).trim()
+            const rest = seg.slice(idx + 1).trim()
+            if (rest.startsWith('{')) {
+              try {
+                const parsed = JSON.parse(rest) as Record<string, unknown>
+                const d = typeof parsed.description === 'string' ? parsed.description.trim() : ''
+                const e = Array.isArray(parsed.environment)
+                  ? parsed.environment.map((x) => String(x).trim()).filter(Boolean)
+                  : []
+                const envTxt = e.length > 0 ? ` [${e.slice(0, 3).join('、')}]` : ''
+                return d ? `${place}：${d}${envTxt}` : `${place}${envTxt}`
+              } catch {
+                return place
+              }
+            }
+            return `${place}：${rest}`
+          })
+          .filter(Boolean)
+        if (segs.length > 0) return segs.slice(0, 4).join('；')
+      }
+      return legacyDesc
+    }
+
     const formatCharacters = (): string | null => {
       const chars = asRecord(obj.character_states)
       if (!chars) return null
-      const entries = Object.entries(chars)
+      // Skip corrupted legacy keys that contain JSON fragments
+      const entries = Object.entries(chars).filter(
+        ([name]) => name.trim() && !name.includes('{') && !name.includes('"') && !name.includes('relations')
+      )
       if (entries.length === 0) return null
-      const parts = entries.slice(0, 5).map(([name, val]) => {
+      const parts = entries.slice(0, 6).map(([name, val]) => {
         const rec = asRecord(val)
         if (!rec) return name
-        const tags = [
-          typeof rec.realm === 'string' ? rec.realm.trim() : '',
-          typeof rec.psychological === 'string' ? rec.psychological.trim() : '',
-        ].filter(Boolean)
+        const realm = typeof rec.realm === 'string' ? rec.realm.trim() : ''
+        const psych = typeof rec.psychological === 'string' ? cleanPsychText(rec.psychological) : ''
+        const tags = [realm, psych].filter(Boolean)
         const evt = typeof rec.key_event === 'string' ? rec.key_event.trim() : ''
         const label = tags.length > 0 ? `${name}（${tags.join('｜')}）` : name
-        return evt ? `${label}：${evt}` : label
+        return evt && !evt.startsWith('{') ? `${label}：${evt}` : label
       })
       return parts.join('；')
     }
@@ -291,7 +366,7 @@ export function mapSnapshotSummary(
       {
         ...DEFAULT_15_DIMENSIONS[2],
         value:
-          readNestedStr('location_features', '环境氛围', 'description') ??
+          formatLocationFeatures() ??
           mapField(['scene_atmosphere', 'location_features', 'atmosphere', 'mood'], '待记录'),
       },
       {

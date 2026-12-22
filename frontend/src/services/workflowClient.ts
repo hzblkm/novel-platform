@@ -309,6 +309,7 @@ export interface SnapshotResyncResponse {
   facts: Record<string, unknown>
   changes_count: number
   reindexed_chunks: number
+  rag_reindexed_async?: boolean
   downstream_dirty_count: number
 }
 

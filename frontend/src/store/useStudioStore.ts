@@ -1700,15 +1700,18 @@ export const useStudioStore = create<StudioState>((set, get) => {
           })),
         }))
         get().showToast(
-          `已按当前正文重同步快照（v${res.version}，提取 ${res.changes_count} 条变更，重建 ${res.reindexed_chunks} 条 RAG 切片）`,
+          res.rag_reindexed_async
+            ? `已按当前正文重同步快照（v${res.version}，提取 ${res.changes_count} 条变更，RAG 向量切片后台重建中）`
+            : `已按当前正文重同步快照（v${res.version}，提取 ${res.changes_count} 条变更，重建 ${res.reindexed_chunks} 条 RAG 切片）`,
           'success'
         )
       } catch (err) {
-        set({ isResyncingSnapshot: false })
         get().showToast(
           `重同步快照失败：${err instanceof Error ? err.message : '未知错误'}`,
           'warning'
         )
+      } finally {
+        set({ isResyncingSnapshot: false })
       }
     },
 

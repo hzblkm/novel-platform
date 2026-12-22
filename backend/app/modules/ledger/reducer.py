@@ -118,7 +118,19 @@ def _action_from_text(value: Any) -> str:
 
 
 def _as_str(value: Any, default: str = "") -> str:
-    return str(value) if value is not None else default
+    if value is None:
+        return default
+    if isinstance(value, dict):
+        before = str(value.get("before") or "").strip()
+        after = str(value.get("after") or "").strip()
+        if before and after:
+            return f"{before} → {after}"
+        if after or before:
+            return after or before
+        for k in ("summary", "description", "event", "status", "method", "text"):
+            if value.get(k):
+                return str(value[k]).strip()
+    return str(value)
 
 
 def _pick(item: dict[str, Any], *names: str, default: Any = None) -> Any:

@@ -41,13 +41,20 @@ class LiteLLMGateway:
         api_base: str | None = None,
         timeout: float = 120.0,
         stream: bool = False,
+        max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
             "model": model or self.settings.default_llm_model,
             "messages": messages,
             "timeout": timeout,
             "stream": stream,
+            "num_retries": 0,
         }
+        if max_tokens is not None:
+            kwargs["max_tokens"] = max_tokens
+        if reasoning_effort:
+            kwargs["reasoning_effort"] = reasoning_effort
         if api_key:
             kwargs["api_key"] = api_key
         elif self.settings.default_llm_api_key:
@@ -65,21 +72,32 @@ class LiteLLMGateway:
         api_key: str | None = None,
         api_base: str | None = None,
         timeout: float = 120.0,
+        max_attempts: int = 3,
+        max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
         workspace_id: str = "",
         trace_name: str = "llm.completion",
     ) -> str:
         with trace_span(trace_name, workspace_id=workspace_id, model=model or self.settings.default_llm_model):
             kwargs = self._build_kwargs(
-                messages, model=model, api_key=api_key, api_base=api_base, timeout=timeout, stream=False
+                messages,
+                model=model,
+                api_key=api_key,
+                api_base=api_base,
+                timeout=timeout,
+                stream=False,
+                max_tokens=max_tokens,
+                reasoning_effort=reasoning_effort,
             )
+            attempts = max(1, int(max_attempts))
             last_exc: Exception | None = None
-            for attempt in range(3):
+            for attempt in range(attempts):
                 try:
                     response = await litellm.acompletion(**kwargs)
                     return response.choices[0].message.content or ""
                 except Exception as exc:
                     last_exc = exc
-                    if attempt < 2:
+                    if attempt < attempts - 1:
                         await asyncio.sleep(1.5 * (attempt + 1))
             assert last_exc is not None
             raise last_exc

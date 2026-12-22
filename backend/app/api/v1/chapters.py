@@ -408,6 +408,7 @@ async def resync_chapter_snapshot(
     book_id: UUID,
     num: Annotated[int, Path(gt=0)],
     store: StoreDep,
+    queue: QueueDep,
     tenant: TenantDep,
 ) -> dict[str, Any]:
     """Re-extract chapter 15-dim snapshot from current prose and rebuild chapter RAG vectors."""
@@ -419,4 +420,5 @@ async def resync_chapter_snapshot(
         user_id=tenant.user_id,
         book_id=str(book_id),
         chapter_num=num,
+        queue=queue,
     )
