@@ -98,6 +98,35 @@ export function mapSnapshotSummary(
     })
   } else if (row.facts && typeof row.facts === 'object') {
     const obj = row.facts as Record<string, unknown>
+    const asRecord = (v: unknown): Record<string, unknown> | null =>
+      v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
+    const readNestedStr = (
+      dimKey: string,
+      entryKey: string,
+      prop: string
+    ): string | null => {
+      const dim = asRecord(obj[dimKey])
+      const entry = dim ? asRecord(dim[entryKey]) : null
+      const val = entry?.[prop]
+      return typeof val === 'string' && val.trim() ? val.trim() : null
+    }
+    const resolveProtagonist = (): Record<string, unknown> | null => {
+      const chars = asRecord(obj.character_states)
+      if (!chars) return null
+      if (asRecord(chars['主角'])) return asRecord(chars['主角'])
+      const entries = Object.values(chars)
+        .map((v) => asRecord(v))
+        .filter((v): v is Record<string, unknown> => v !== null)
+      const hit = entries.find((c) => {
+        const blob = `${String(c.realm ?? '')} ${String(c.key_event ?? '')} ${String(c.psychological ?? '')}`
+        return /重生|主角|面板|金手指|系统/.test(blob)
+      })
+      if (hit) return hit
+      const awake = entries.find((c) => String(c.psychological ?? '').trim() !== '昏迷')
+      return awake ?? entries[0] ?? null
+    }
+    const prot = resolveProtagonist()
+
     const mapField = (candidateKeys: string[], fallback: string): string => {
       for (const ck of candidateKeys) {
         if (ck in obj && obj[ck] != null) {
@@ -107,22 +136,104 @@ export function mapSnapshotSummary(
       }
       return fallback
     }
+    const formatHardConstraints = (): string | null => {
+      const rules = obj.world_hard_constraints
+      if (Array.isArray(rules) && rules.length > 0) {
+        const texts = rules
+          .map((r) => (asRecord(r)?.rule ? String(asRecord(r)?.rule).trim() : ''))
+          .filter(Boolean)
+        if (texts.length > 0) return texts.join('；')
+      }
+      return null
+    }
+
     dimensions = [
-      { ...DEFAULT_15_DIMENSIONS[0], value: mapField(['timeline_anchor', 'time', 'timeline'], `第 ${row.chapter_num} 章`) },
-      { ...DEFAULT_15_DIMENSIONS[1], value: mapField(['current_location', 'location', 'locations'], '待记录') },
-      { ...DEFAULT_15_DIMENSIONS[2], value: mapField(['scene_atmosphere', 'atmosphere', 'mood'], '待记录') },
-      { ...DEFAULT_15_DIMENSIONS[3], value: mapField(['present_characters', 'characters', 'character_states'], '待记录') },
-      { ...DEFAULT_15_DIMENSIONS[4], value: mapField(['previous_chapter_cliffhanger', 'cliffhanger', 'conflicts'], '待记录') },
-      { ...DEFAULT_15_DIMENSIONS[5], value: mapField(['protagonist_power_tier', 'power_tiers', 'realm'], '待记录') },
-      { ...DEFAULT_15_DIMENSIONS[6], value: mapField(['protagonist_health_status', 'injuries', 'health'], '状态完好') },
-      { ...DEFAULT_15_DIMENSIONS[7], value: mapField(['inventory_items', 'items', 'inventory'], '待记录') },
-      { ...DEFAULT_15_DIMENSIONS[8], value: mapField(['resources_assets', 'resources', 'economy'], '待记录') },
-      { ...DEFAULT_15_DIMENSIONS[9], value: mapField(['character_relationships', 'relationships', 'relations'], '待记录') },
-      { ...DEFAULT_15_DIMENSIONS[10], value: mapField(['faction_standing', 'factions'], '待记录') },
-      { ...DEFAULT_15_DIMENSIONS[11], value: mapField(['character_mortality', 'deceased', 'dead_characters'], '暂无已亡核心角色') },
-      { ...DEFAULT_15_DIMENSIONS[12], value: mapField(['active_oaths', 'oaths', 'foreshadows'], '待记录') },
-      { ...DEFAULT_15_DIMENSIONS[13], value: mapField(['world_rules_active', 'world_rules', 'rules'], '遵循世界观圣经硬约束') },
-      { ...DEFAULT_15_DIMENSIONS[14], value: mapField(['information_asymmetry', 'secrets', 'clues'], '待记录') },
+      {
+        ...DEFAULT_15_DIMENSIONS[0],
+        value: mapField(['timeline_anchor', 'time', 'timeline'], `第 ${row.chapter_num} 章`),
+      },
+      {
+        ...DEFAULT_15_DIMENSIONS[1],
+        value:
+          readNestedStr('location_states', '当前地点', 'status') ??
+          mapField(['current_location', 'location_states', 'character_locations', 'location', 'locations'], '待记录'),
+      },
+      {
+        ...DEFAULT_15_DIMENSIONS[2],
+        value:
+          readNestedStr('location_features', '环境氛围', 'description') ??
+          mapField(['scene_atmosphere', 'location_features', 'atmosphere', 'mood'], '待记录'),
+      },
+      {
+        ...DEFAULT_15_DIMENSIONS[3],
+        value: mapField(['present_characters', 'character_states', 'characters', 'character_locations'], '待记录'),
+      },
+      {
+        ...DEFAULT_15_DIMENSIONS[4],
+        value:
+          readNestedStr('plot_nodes', 'chapter_end_state', 'summary') ??
+          mapField(['previous_chapter_cliffhanger', 'plot_nodes', 'conflict_progress', 'cliffhanger', 'conflicts'], '待记录'),
+      },
+      {
+        ...DEFAULT_15_DIMENSIONS[5],
+        value:
+          (typeof prot?.realm === 'string' && prot.realm.trim()) ||
+          mapField(['protagonist_power_tier', 'power_tiers', 'realm'], '待记录'),
+      },
+      {
+        ...DEFAULT_15_DIMENSIONS[6],
+        value:
+          (typeof prot?.psychological === 'string' && prot.psychological.trim()) ||
+          mapField(['protagonist_health_status', 'injuries', 'health'], '状态完好'),
+      },
+      {
+        ...DEFAULT_15_DIMENSIONS[7],
+        value:
+          readNestedStr('item_states', '核心持有物', 'status') ??
+          mapField(['inventory_items', 'item_states', 'items', 'inventory'], '待记录'),
+      },
+      {
+        ...DEFAULT_15_DIMENSIONS[8],
+        value:
+          readNestedStr('item_states', '经济与消耗品', 'status') ??
+          mapField(['resources_assets', 'resources', 'economy'], '待记录'),
+      },
+      {
+        ...DEFAULT_15_DIMENSIONS[9],
+        value:
+          readNestedStr('conflict_progress', '关键人际关系', 'progress_event') ??
+          mapField(['character_relationships', 'relationships', 'relations'], '待记录'),
+      },
+      {
+        ...DEFAULT_15_DIMENSIONS[10],
+        value:
+          readNestedStr('faction_states', '阵营与声望', 'status') ??
+          mapField(['faction_standing', 'faction_states', 'factions'], '待记录'),
+      },
+      {
+        ...DEFAULT_15_DIMENSIONS[11],
+        value:
+          readNestedStr('conflict_progress', '角色生死红线', 'progress_event') ??
+          mapField(['character_mortality', 'deceased', 'dead_characters'], '暂无已亡核心角色'),
+      },
+      {
+        ...DEFAULT_15_DIMENSIONS[12],
+        value:
+          readNestedStr('oath_constraints', 'active', 'conditions') ??
+          mapField(['active_oaths', 'oath_constraints', 'deadline_constraints', 'oaths', 'foreshadowing', 'foreshadows'], '待记录'),
+      },
+      {
+        ...DEFAULT_15_DIMENSIONS[13],
+        value:
+          formatHardConstraints() ??
+          mapField(['world_rules_active', 'world_rules', 'rules'], '遵循世界观圣经硬约束'),
+      },
+      {
+        ...DEFAULT_15_DIMENSIONS[14],
+        value:
+          readNestedStr('secret_states', 'main_secret', 'method') ??
+          mapField(['information_asymmetry', 'secret_states', 'secrets', 'clues'], '待记录'),
+      },
     ]
   } else {
     dimensions = DEFAULT_15_DIMENSIONS.map((d) => ({ ...d }))

@@ -315,17 +315,31 @@ async def update_snapshot(
 ) -> dict[str, Any]:
     import json
 
+    from app.modules.ledger.models import FactSnapshot, normalize_snapshot_facts
+
     values = payload.model_dump(exclude_unset=True, exclude_none=True)
-    if "facts" in values:
-        values["facts"] = json.dumps(values["facts"], ensure_ascii=False)
     if not values:
         raise NotFoundError("no fields to update")
     row = await store.fetch_one(
-        "SELECT id FROM fact_snapshots WHERE book_id = :book AND chapter_num = :num AND workspace_id = :ws",
+        "SELECT id, facts FROM fact_snapshots WHERE book_id = :book AND chapter_num = :num AND workspace_id = :ws",
         {"book": str(book_id), "num": num, "ws": tenant.workspace_id},
     )
     if row is None:
         raise NotFoundError("snapshot not found")
+    validated_facts: dict[str, Any] | None = None
+    if "facts" in values:
+        existing_raw = row.get("facts")
+        if isinstance(existing_raw, str):
+            existing_raw = json.loads(existing_raw)
+        existing_dict = (
+            normalize_snapshot_facts(existing_raw, chapter_num=num) if existing_raw else {}
+        )
+        merged_dict = normalize_snapshot_facts(
+            values["facts"], existing=existing_dict, chapter_num=num
+        )
+        validated = FactSnapshot.model_validate(merged_dict)
+        validated_facts = validated.model_dump(mode="json")
+        values["facts"] = validated.model_dump_json()
     ok = await store.update_versioned(
         "fact_snapshots", str(row["id"]), tenant.workspace_id, version, values
     )
@@ -333,4 +347,7 @@ async def update_snapshot(
         from app.core.errors import ConflictError
 
         raise ConflictError("snapshot version conflict")
-    return {"book_id": str(book_id), "num": num, "version": version + 1}
+    resp: dict[str, Any] = {"book_id": str(book_id), "num": num, "version": version + 1}
+    if validated_facts is not None:
+        resp["facts"] = validated_facts
+    return resp

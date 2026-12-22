@@ -79,6 +79,7 @@ export interface OptimisticLockConflict {
 export interface WorkflowCheckpoint {
   workflowId: string
   failedStep: WorkflowStep
+  backendStep?: string
   errorCode: string
   errorMessage: string
   savedArtifacts: string[]
@@ -242,6 +243,7 @@ export interface CompletedPayload {
 export interface ErrorPayload {
   workflow_id: string
   code: string
+  step?: string
   message: string
 }
 

@@ -4,9 +4,10 @@ Field semantics follow publicly documented design ideas only (clean-room).
 No source code from reference repositories is used.
 """
 
+import json
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class StrictModel(BaseModel):
@@ -106,6 +107,406 @@ class DeadlineState(StrictModel):
     overdue: bool = False
 
 
+_IGNORED_PLACEHOLDER_VALUES = {
+    "",
+    "待记录",
+    "待补充",
+    "待确认",
+    "待建立",
+    "待建立关系网",
+    "暂无",
+}
+_LEGACY_LIST_DEFAULT_VALUES = {
+    "状态完好",
+    "暂无已亡核心角色",
+    "遵循世界观圣经硬约束",
+    "遵循世界观圣经核心硬约束",
+}
+
+
+def _safe_json_loads(raw: Any) -> Any:
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if stripped.startswith("{") or stripped.startswith("["):
+            try:
+                return json.loads(stripped)
+            except ValueError:
+                return raw
+    return raw
+
+
+def _coerce_str_list(raw: Any) -> list[str]:
+    if isinstance(raw, list):
+        return [str(x).strip() for x in raw if str(x).strip()]
+    if isinstance(raw, str) and raw.strip():
+        return [raw.strip()]
+    return []
+
+
+def _coerce_relations(raw: Any) -> dict[str, int]:
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, int] = {}
+    for k, v in raw.items():
+        try:
+            out[str(k)] = int(v)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _sanitize_character_state(data: dict[str, Any], existing: dict[str, Any] | None = None) -> dict[str, Any]:
+    merged = {
+        "realm": "",
+        "abilities": [],
+        "psychological": "",
+        "relations": {},
+        "key_event": "",
+    }
+    if isinstance(existing, dict):
+        merged.update(
+            {
+                "realm": str(existing.get("realm") or ""),
+                "abilities": _coerce_str_list(existing.get("abilities")),
+                "psychological": str(existing.get("psychological") or ""),
+                "relations": _coerce_relations(existing.get("relations")),
+                "key_event": str(existing.get("key_event") or ""),
+            }
+        )
+    if "realm" in data and data["realm"] is not None:
+        merged["realm"] = str(data["realm"])
+    if "abilities" in data and data["abilities"] is not None:
+        merged["abilities"] = _coerce_str_list(data["abilities"])
+    if "psychological" in data and data["psychological"] is not None:
+        merged["psychological"] = str(data["psychological"])
+    if "relations" in data and data["relations"] is not None:
+        merged["relations"] = {**merged["relations"], **_coerce_relations(data["relations"])}
+    if "key_event" in data and data["key_event"] is not None:
+        merged["key_event"] = str(data["key_event"])
+    return merged
+
+
+def _sanitize_timeline_event(data: dict[str, Any], default_chapter: int = 1) -> dict[str, Any]:
+    raw_ch = data.get("chapter_num", default_chapter)
+    try:
+        ch_num = int(raw_ch)
+    except (TypeError, ValueError):
+        ch_num = default_chapter
+    return {
+        "chapter_num": ch_num,
+        "period": str(data.get("period") or ""),
+        "elapsed": str(data.get("elapsed") or ""),
+        "event": str(data.get("event") or ""),
+    }
+
+
+def _resolve_protagonist_key(chars: dict[str, dict[str, Any]]) -> str:
+    if "主角" in chars:
+        return "主角"
+    if not chars:
+        return "主角"
+    for name, cdata in chars.items():
+        if not isinstance(cdata, dict):
+            continue
+        blob = f"{cdata.get('realm', '')} {cdata.get('key_event', '')} {cdata.get('psychological', '')}"
+        if any(tok in blob for tok in ("重生", "主角", "面板", "金手指", "系统")):
+            return name
+    for name, cdata in chars.items():
+        if isinstance(cdata, dict) and str(cdata.get("psychological") or "").strip() != "昏迷":
+            return name
+    return next(iter(chars.keys()))
+
+
+def _parse_character_entries(text: str) -> dict[str, dict[str, Any]]:
+    """Parse legacy serialized '张彪: {...}；陈默: {...}' string back into character_states."""
+    result: dict[str, dict[str, Any]] = {}
+    for segment in text.replace(";", "；").split("；"):
+        seg = segment.strip()
+        if not seg or (":" not in seg and "：" not in seg):
+            continue
+        sep = ":" if ":" in seg else "："
+        name, payload = seg.split(sep, 1)
+        name = name.strip()
+        if not name:
+            continue
+        parsed = _safe_json_loads(payload.strip())
+        if isinstance(parsed, dict):
+            result[name] = _sanitize_character_state(parsed)
+        else:
+            result[name] = _sanitize_character_state({"key_event": str(payload).strip()})
+    return result
+
+
+def normalize_snapshot_facts(
+    raw: Any,
+    *,
+    existing: dict[str, Any] | None = None,
+    chapter_num: int = 1,
+) -> dict[str, Any]:
+    """Normalize dict or legacy frontend list [{key, value}] into a FactSnapshot-shaped dict.
+
+    When `existing` is provided, performs a safe partial merge so untouched structured
+    dimensions (such as 01 timeline / 04 character_states) are never wiped.
+    """
+    base: dict[str, Any] = {}
+    if isinstance(existing, dict):
+        known_fields = set(FactSnapshot.model_fields.keys())
+        for k, v in existing.items():
+            if k in known_fields:
+                base[k] = json.loads(json.dumps(v, ensure_ascii=False))
+
+    known_fields = set(FactSnapshot.model_fields.keys())
+    is_legacy_list = False
+    items: list[dict[str, Any]] = []
+
+    if isinstance(raw, dict):
+        # Merge any canonical FactSnapshot fields first (partial dict merge, never wiping sibling keys)
+        for k, v in raw.items():
+            if k not in known_fields:
+                continue
+            if isinstance(v, dict) and isinstance(base.get(k), dict):
+                merged_dim = dict(base[k])
+                for entry_key, entry_val in v.items():
+                    if (
+                        k == "character_states"
+                        and isinstance(entry_val, dict)
+                        and isinstance(merged_dim.get(entry_key), dict)
+                    ):
+                        merged_dim[entry_key] = _sanitize_character_state(
+                            entry_val, existing=merged_dim[entry_key]
+                        )
+                    elif isinstance(entry_val, dict) and isinstance(merged_dim.get(entry_key), dict):
+                        sub = dict(merged_dim[entry_key])
+                        sub.update(entry_val)
+                        merged_dim[entry_key] = sub
+                    else:
+                        merged_dim[entry_key] = entry_val
+                base[k] = merged_dim
+            elif k == "timeline" and isinstance(v, list):
+                events = list(base.get("timeline") or [])
+                for ev in v:
+                    if isinstance(ev, dict):
+                        clean_ev = _sanitize_timeline_event(ev, default_chapter=chapter_num)
+                        events = [
+                            e
+                            for e in events
+                            if not (
+                                isinstance(e, dict)
+                                and e.get("chapter_num") == clean_ev["chapter_num"]
+                            )
+                        ]
+                        events.append(clean_ev)
+                base["timeline"] = events
+            elif k == "world_hard_constraints" and isinstance(v, list):
+                rules = list(base.get("world_hard_constraints") or [])
+                seen = {str(r.get("rule") or "") for r in rules if isinstance(r, dict)}
+                for r in v:
+                    if isinstance(r, dict) and str(r.get("rule") or "").strip():
+                        clean_r = {"rule": str(r["rule"]).strip(), "scope": str(r.get("scope") or "")}
+                        if clean_r["rule"] not in seen:
+                            rules.append(clean_r)
+                            seen.add(clean_r["rule"])
+                base["world_hard_constraints"] = rules
+            else:
+                base[k] = v
+
+        # Also support UI-dimension keys in the same or separate partial dict patch
+        items = [
+            {"key": k, "value": v}
+            for k, v in raw.items()
+            if k not in known_fields
+        ]
+        if not items:
+            return base
+    elif isinstance(raw, list):
+        is_legacy_list = True
+        items = [it for it in raw if isinstance(it, dict) and it.get("key")]
+    else:
+        return base
+
+    # Process present_characters first so protagonist resolution sees all characters
+    ordered_items = sorted(
+        items,
+        key=lambda it: 0 if str(it.get("key") or "").strip() == "present_characters" else 1,
+    )
+
+    for item in ordered_items:
+        key = str(item.get("key") or "").strip()
+        val_raw = item.get("value")
+        val_str = "" if val_raw is None else str(val_raw).strip()
+        if val_str in _IGNORED_PLACEHOLDER_VALUES:
+            continue
+        if is_legacy_list and val_str in _LEGACY_LIST_DEFAULT_VALUES:
+            continue
+
+        if key == "timeline_anchor":
+            parsed = _safe_json_loads(val_str)
+            events = list(base.get("timeline") or [])
+            if isinstance(parsed, dict):
+                clean_ev = _sanitize_timeline_event(parsed, default_chapter=chapter_num)
+                events = [
+                    e
+                    for e in events
+                    if not (
+                        isinstance(e, dict)
+                        and e.get("chapter_num") == clean_ev["chapter_num"]
+                    )
+                ]
+                events.insert(0, clean_ev)
+                base["timeline"] = events
+            elif val_str:
+                updated = False
+                for idx, ev in enumerate(events):
+                    if isinstance(ev, dict) and ev.get("chapter_num") == chapter_num:
+                        ev_copy = _sanitize_timeline_event(ev, default_chapter=chapter_num)
+                        ev_copy["event"] = val_str
+                        events[idx] = ev_copy
+                        updated = True
+                        break
+                if not updated:
+                    events.append(
+                        {"chapter_num": chapter_num, "period": "", "elapsed": "", "event": val_str}
+                    )
+                base["timeline"] = events
+        elif key == "present_characters":
+            parsed_chars = _parse_character_entries(val_str)
+            if parsed_chars:
+                chars = dict(base.get("character_states") or {})
+                for cname, cdata in parsed_chars.items():
+                    chars[cname] = _sanitize_character_state(cdata, existing=chars.get(cname))
+                base["character_states"] = chars
+            else:
+                locs = dict(base.get("character_locations") or {})
+                prev_loc = locs.get("在场角色") if isinstance(locs.get("在场角色"), dict) else {}
+                locs["在场角色"] = {
+                    "current": val_str,
+                    "origin": str(prev_loc.get("origin") or ""),
+                    "destination": str(prev_loc.get("destination") or ""),
+                }
+                base["character_locations"] = locs
+        elif key == "current_location":
+            locs = dict(base.get("location_states") or {})
+            prev_place = locs.get("当前地点") if isinstance(locs.get("当前地点"), dict) else {}
+            locs["当前地点"] = {
+                "status": val_str,
+                "trigger_event": str(prev_place.get("trigger_event") or ""),
+            }
+            base["location_states"] = locs
+        elif key == "scene_atmosphere":
+            feats = dict(base.get("location_features") or {})
+            prev_feat = feats.get("环境氛围") if isinstance(feats.get("环境氛围"), dict) else {}
+            feats["环境氛围"] = {
+                "description": val_str,
+                "environment": _coerce_str_list(prev_feat.get("environment")),
+            }
+            base["location_features"] = feats
+        elif key == "previous_chapter_cliffhanger":
+            nodes = dict(base.get("plot_nodes") or {})
+            prev_node = (
+                nodes.get("chapter_end_state")
+                if isinstance(nodes.get("chapter_end_state"), dict)
+                else {}
+            )
+            nodes["chapter_end_state"] = {
+                "keywords": _coerce_str_list(prev_node.get("keywords")),
+                "summary": val_str,
+                "characters": _coerce_str_list(prev_node.get("characters")),
+                "storyline": str(prev_node.get("storyline") or ""),
+            }
+            base["plot_nodes"] = nodes
+        elif key == "protagonist_power_tier":
+            chars = dict(base.get("character_states") or {})
+            prot_key = _resolve_protagonist_key(chars)
+            chars[prot_key] = _sanitize_character_state(
+                {"realm": val_str}, existing=chars.get(prot_key)
+            )
+            base["character_states"] = chars
+        elif key == "protagonist_health_status":
+            chars = dict(base.get("character_states") or {})
+            prot_key = _resolve_protagonist_key(chars)
+            prev_prot = chars.get(prot_key)
+            if is_legacy_list and isinstance(prev_prot, dict) and str(prev_prot.get("psychological") or "").strip():
+                continue
+            chars[prot_key] = _sanitize_character_state(
+                {"psychological": val_str}, existing=prev_prot
+            )
+            base["character_states"] = chars
+        elif key == "inventory_items":
+            chars = dict(base.get("character_states") or {})
+            prot_key = _resolve_protagonist_key(chars)
+            items_map = dict(base.get("item_states") or {})
+            items_map["核心持有物"] = {"holder": prot_key, "status": val_str}
+            base["item_states"] = items_map
+        elif key == "resources_assets":
+            chars = dict(base.get("character_states") or {})
+            prot_key = _resolve_protagonist_key(chars)
+            items_map = dict(base.get("item_states") or {})
+            items_map["经济与消耗品"] = {"holder": prot_key, "status": val_str}
+            base["item_states"] = items_map
+        elif key == "character_relationships":
+            conflicts = dict(base.get("conflict_progress") or {})
+            conflicts["关键人际关系"] = {"status": "open", "progress_event": val_str}
+            base["conflict_progress"] = conflicts
+        elif key == "faction_standing":
+            factions = dict(base.get("faction_states") or {})
+            prev_fac = factions.get("阵营与声望") if isinstance(factions.get("阵营与声望"), dict) else {}
+            factions["阵营与声望"] = {
+                "status": val_str,
+                "trigger_event": str(prev_fac.get("trigger_event") or ""),
+            }
+            base["faction_states"] = factions
+        elif key == "character_mortality":
+            conflicts = dict(base.get("conflict_progress") or {})
+            conflicts["角色生死红线"] = {"status": "active", "progress_event": val_str}
+            base["conflict_progress"] = conflicts
+        elif key == "active_oaths":
+            oaths = dict(base.get("oath_constraints") or {})
+            prev_oath = oaths.get("active") if isinstance(oaths.get("active"), dict) else {}
+            oaths["active"] = {
+                "status": "active",
+                "conditions": val_str,
+                "consequence": str(prev_oath.get("consequence") or ""),
+                "parties": _coerce_str_list(prev_oath.get("parties")),
+            }
+            base["oath_constraints"] = oaths
+        elif key == "world_rules_active":
+            rules = list(base.get("world_hard_constraints") or [])
+            if not any(isinstance(r, dict) and r.get("rule") == val_str for r in rules):
+                rules.append({"rule": val_str, "scope": "ui"})
+            base["world_hard_constraints"] = rules
+        elif key == "information_asymmetry":
+            secrets = dict(base.get("secret_states") or {})
+            prev_sec = secrets.get("main_secret") if isinstance(secrets.get("main_secret"), dict) else {}
+            secrets["main_secret"] = {
+                "known_by": _coerce_str_list(prev_sec.get("known_by")),
+                "status": "revealed" if prev_sec.get("status") == "revealed" else "hidden",
+                "method": val_str,
+            }
+            base["secret_states"] = secrets
+    return base
+
+
+_UI_DIMENSION_KEYS = frozenset(
+    {
+        "timeline_anchor",
+        "current_location",
+        "scene_atmosphere",
+        "present_characters",
+        "previous_chapter_cliffhanger",
+        "protagonist_power_tier",
+        "protagonist_health_status",
+        "inventory_items",
+        "resources_assets",
+        "character_relationships",
+        "faction_standing",
+        "character_mortality",
+        "active_oaths",
+        "world_rules_active",
+        "information_asymmetry",
+    }
+)
+
+
 class FactSnapshot(StrictModel):
     """The 15 dimensions, serialized into fact_snapshots.facts (JSONB)."""
 
@@ -124,6 +525,15 @@ class FactSnapshot(StrictModel):
     secret_states: dict[str, SecretState] = Field(default_factory=dict)
     oath_constraints: dict[str, OathState] = Field(default_factory=dict)
     deadline_constraints: dict[str, DeadlineState] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_legacy_list(cls, value: Any) -> Any:
+        if isinstance(value, list):
+            return normalize_snapshot_facts(value)
+        if isinstance(value, dict) and value and set(value.keys()).issubset(_UI_DIMENSION_KEYS):
+            return normalize_snapshot_facts(value)
+        return value
 
     @property
     def dimension_names(self) -> tuple[str, ...]:

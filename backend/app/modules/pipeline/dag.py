@@ -876,6 +876,7 @@ async def run_workflow(workflow_id: str, workspace_id: str) -> dict[str, Any]:
                     {
                         "workflow_id": workflow_id,
                         "code": f"{step.upper()}_ERROR",
+                        "step": step,
                         "message": err_msg,
                     },
                 )

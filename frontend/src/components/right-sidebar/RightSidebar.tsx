@@ -123,7 +123,7 @@ export function RightSidebar() {
 
                 <div className="mt-2.5 flex items-center justify-between gap-2">
                   <span className="font-mono text-[10px] text-red-800">
-                    from_step: {workflowCheckpoint.failedStep}
+                    from_step: {workflowCheckpoint.backendStep ?? workflowCheckpoint.failedStep}
                   </span>
                   <Button
                     id="btn-retry-workflow"

@@ -447,6 +447,51 @@ export const useStudioStore = create<StudioState>((set, get) => {
             : !noRetry && isValidWorkflowId(s.workflowId)
               ? s.workflowId
               : null
+          const codeUpper = String(msg.data.code || '').toUpperCase()
+          const rawStep = String(msg.data.step || '').toLowerCase()
+          let failedStep: WorkflowStep
+          let backendStep: string
+          if (
+            rawStep === 'rag_retrieve' ||
+            codeUpper === 'RAG_RETRIEVE_ERROR' ||
+            s.workflowStep === 'context_retrieval'
+          ) {
+            failedStep = 'context_retrieval'
+            backendStep = 'rag_retrieve'
+          } else if (
+            rawStep === 'outline_gen' ||
+            rawStep === 'outline' ||
+            codeUpper === 'OUTLINE_GEN_ERROR' ||
+            codeUpper === 'OUTLINE_ERROR'
+          ) {
+            failedStep = 'outline_generation'
+            backendStep = 'outline_gen'
+          } else if (
+            rawStep === 'chapter_draft' ||
+            codeUpper === 'CHAPTER_DRAFT_ERROR'
+          ) {
+            failedStep = 'drafting'
+            backendStep = 'chapter_draft'
+          } else if (
+            rawStep === 'hard_gates' ||
+            rawStep === 'sidecar_semantic_deslop' ||
+            rawStep === 'ledger_commit' ||
+            codeUpper === 'HARD_GATES_ERROR' ||
+            codeUpper === 'SIDECAR_SEMANTIC_DESLOP_ERROR' ||
+            codeUpper === 'LEDGER_COMMIT_ERROR'
+          ) {
+            failedStep = 'sidecar_review'
+            backendStep = rawStep || codeUpper.replace(/_ERROR$/, '').toLowerCase()
+          } else {
+            failedStep = s.isOutlineConfirmed ? 'drafting' : 'outline_generation'
+            backendStep = s.isOutlineConfirmed ? 'chapter_draft' : 'outline_gen'
+          }
+          const savedArtifacts =
+            failedStep === 'context_retrieval'
+              ? []
+              : s.isOutlineConfirmed
+                ? ['context_snapshot', 'outline_confirmed']
+                : ['context_snapshot']
           return {
             workflowStep: 'error',
             isStreamingDraft: false,
@@ -454,12 +499,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
             workflowCheckpoint: candidate
               ? {
                   workflowId: candidate,
-                  failedStep: s.isOutlineConfirmed ? 'drafting' : 'outline_generation',
+                  failedStep,
+                  backendStep,
                   errorCode: msg.data.code,
                   errorMessage: msg.data.message,
-                  savedArtifacts: s.isOutlineConfirmed
-                    ? ['context_snapshot', 'outline_confirmed']
-                    : ['context_snapshot'],
+                  savedArtifacts,
                   canRetry: true,
                 }
               : null,
@@ -1557,12 +1601,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
           state.activeBookId,
           current.chapter_number,
           {
-            facts: nextDimensions.map((d) => ({
-              key: d.key,
-              label: d.label,
-              value: d.value,
-              group: d.group,
-            })),
+            // 按标准 dict 局部 merge 提交，仅传递本次修改的单个维度，严禁整表覆盖 01/04 等未修改字段
+            facts: { [dimKey]: trimmed },
             is_dirty: current.is_dirty,
           },
           current.version
@@ -1938,25 +1978,38 @@ export const useStudioStore = create<StudioState>((set, get) => {
         activeStreamHandle = null
       }
 
-      editorBridge?.resetForStreaming()
+      const targetFromStep = cp.backendStep ?? cp.failedStep
+      const isDraftRetry = cp.failedStep === 'drafting'
+      if (isDraftRetry) {
+        editorBridge?.resetForStreaming()
+      }
+      const initialProgress =
+        cp.failedStep === 'context_retrieval'
+          ? 15
+          : cp.failedStep === 'outline_generation'
+            ? 35
+            : cp.failedStep === 'sidecar_review'
+              ? 88
+              : 60
+
       set({
-        workflowStep: 'drafting',
-        workflowLabel: `正在调用 retryWorkflow 从 ${cp.failedStep} 断点续传…`,
-        workflowProgress: 60,
-        isStreamingDraft: true,
+        workflowStep: cp.failedStep,
+        workflowLabel: `正在调用 retryWorkflow 从 ${targetFromStep} 断点续传…`,
+        workflowProgress: initialProgress,
+        isStreamingDraft: isDraftRetry,
         lastError: null,
         workflowCheckpoint: null,
         gateWarnings: [],
         deslopDiffs: [],
         activeIssueId: null,
-        liveWordCount: 0,
+        ...(isDraftRetry ? { liveWordCount: 0 } : {}),
       })
 
-      get().showToast(`已触发 retryWorkflow（from_step: ${cp.failedStep}）`, 'info')
+      get().showToast(`已触发 retryWorkflow（from_step: ${targetFromStep}）`, 'info')
 
       activeStreamHandle = resumeWorkflowStream({
         workflowId: cp.workflowId,
-        fromStep: cp.failedStep,
+        fromStep: targetFromStep,
         onEvent: handleWorkflowEvent,
       })
     },

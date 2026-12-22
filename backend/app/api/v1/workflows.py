@@ -152,7 +152,13 @@ async def retry_workflow(
     tenant: TenantDep,
     version: VersionDep,
 ) -> dict[str, Any]:
-    row = await retry(store, str(workflow_id), tenant.workspace_id, version)
+    row = await retry(
+        store,
+        str(workflow_id),
+        tenant.workspace_id,
+        version,
+        from_step=payload.from_step,
+    )
     await queue.enqueue(
         "run_workflow", {"workflow_id": str(workflow_id), "workspace_id": tenant.workspace_id}
     )

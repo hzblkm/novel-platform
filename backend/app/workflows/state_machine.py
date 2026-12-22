@@ -156,23 +156,66 @@ async def resume(
     )
 
 
+_RETRY_STEP_ALIASES: dict[str, str] = {
+    "context_retrieval": "rag_retrieve",
+    "rag_retrieve": "rag_retrieve",
+    "outline_generation": "outline_gen",
+    "outline_gen": "outline_gen",
+    "outline": "outline_gen",
+    "drafting": "chapter_draft",
+    "chapter_draft": "chapter_draft",
+    "hard_gates": "hard_gates",
+    "sidecar_review": "sidecar_semantic_deslop",
+    "sidecar_semantic_deslop": "sidecar_semantic_deslop",
+    "ledger_commit": "ledger_commit",
+}
+
+
 async def retry(
-    store: StateStore, workflow_id: str, workspace_id: str, expected_version: int
+    store: StateStore,
+    workflow_id: str,
+    workspace_id: str,
+    expected_version: int,
+    *,
+    from_step: str | None = None,
 ) -> dict[str, Any]:
     row = await load_workflow(store, workflow_id, workspace_id)
     artifacts = dict(row["step_artifacts"])
     artifacts["retry_count"] = int(artifacts.get("retry_count", 0)) + 1
 
-    # Resume from the persisted checkpoint instead of regenerating everything.
+    # Drop previous terminal error SSE events so re-subscribing to /stream does not
+    # immediately replay a stale error and close the EventSource.
+    if isinstance(artifacts.get("stream_events"), list):
+        artifacts["stream_events"] = [
+            ev
+            for ev in artifacts["stream_events"]
+            if not (isinstance(ev, (list, tuple)) and len(ev) == 2 and str(ev[0]) == "error")
+        ]
+
+    # Resume from the requested or persisted checkpoint instead of regenerating everything.
     preferred = row["current_step"]
-    if preferred in DAG_STEPS and preferred not in {"init", "completed", "wait_confirm"}:
+    requested = _RETRY_STEP_ALIASES.get((from_step or "").strip().lower())
+
+    if requested in DAG_STEPS and requested not in {"init", "completed", "wait_confirm"}:
+        step = requested
+    elif preferred in DAG_STEPS and preferred not in {"init", "completed", "wait_confirm"}:
         step = preferred
     elif artifacts.get("draft"):
         step = "ledger_commit"
     elif artifacts.get("outline"):
         step = "chapter_draft"
     else:
-        step = "init"
+        step = "rag_retrieve" if row["kind"] != "create_book_outline" else "init"
+
+    # Guardrail: never jump past rag_retrieve when context_prompt has not been generated yet
+    # (e.g., failed at rag_retrieve with RAG_RETRIEVE_ERROR).
+    if row["kind"] != "create_book_outline" and step in DAG_STEPS:
+        rag_idx = DAG_STEPS.index("rag_retrieve")
+        target_idx = DAG_STEPS.index(step)
+        if target_idx > rag_idx and not artifacts.get("context_prompt"):
+            step = "rag_retrieve"
+        elif target_idx > DAG_STEPS.index("outline_gen") and not artifacts.get("outline"):
+            step = "outline_gen" if artifacts.get("context_prompt") else "rag_retrieve"
 
     return await persist_progress(
         store,

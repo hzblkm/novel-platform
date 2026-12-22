@@ -334,36 +334,9 @@ export async function patchOpenLoop(
   )
 }
 
-/**
- * 统一工作流 SSE 客户端：
- * - VITE_USE_MOCK=true（默认）：调用前端内置 Mock SSE 模拟器，脱离后端独立演示
- * - VITE_USE_MOCK=false：严格对齐 contracts/openapi.yaml 真实后端接口：
- *   1) POST /api/v1/books/{book_id}/chapters/{num}/workflow/start?hint=...&auto_confirm=false (202)
- *   2) GET  /api/v1/workflows/{workflow_id}/stream?max_wait=30 (SSE 8 标准事件)
- *   3) POST /api/v1/workflows/{workflow_id}/confirm ({ decision: 'approve', note })
- */
-export function startChapterGenerationStream(params: {
-  bookId: string
-  chapterId: string
-  chapterNumber: number
-  stylePreset: StylePresetId
-  targetWordCount?: number
-  instruction: string
+function createLiveWorkflowConnector(
   onEvent: (msg: SSEEventMessage) => void
-}): WorkflowStreamHandle {
-  if (IS_MOCK_MODE) {
-    const mockController: MockStreamController = startMockWorkflowStream({
-      chapterNumber: params.chapterNumber,
-      stylePreset: params.stylePreset,
-      instruction: params.instruction,
-      onEvent: params.onEvent,
-    })
-    return {
-      confirmOutline: mockController.confirmOutline,
-      cancel: mockController.cancel,
-    }
-  }
-
+) {
   const origin = getApiOrigin()
   const abortController = new AbortController()
   let activeWorkflowId: string | null = null
@@ -394,7 +367,11 @@ export function startChapterGenerationStream(params: {
     return { step: 'context_retrieval', label: `执行步骤：${rawStep || 'init'}`, progress: 20 }
   }
 
-  const dispatchNormalized = (eventName: SSEEventName, parsed: Record<string, unknown>, wfId: string) => {
+  const dispatchNormalized = (
+    eventName: SSEEventName,
+    parsed: Record<string, unknown>,
+    wfId: string
+  ) => {
     if (typeof parsed.event_index === 'number') {
       lastEventIndex = Math.max(lastEventIndex, parsed.event_index)
     }
@@ -404,7 +381,7 @@ export function startChapterGenerationStream(params: {
 
     if (eventName === 'step_change') {
       const mapped = mapStep(String(parsed.current_step ?? parsed.step ?? ''))
-      params.onEvent({
+      onEvent({
         event: 'step_change',
         data: {
           workflow_id: wfId,
@@ -417,7 +394,7 @@ export function startChapterGenerationStream(params: {
     }
 
     if (eventName === 'outline_delta') {
-      params.onEvent({
+      onEvent({
         event: 'outline_delta',
         data: {
           workflow_id: wfId,
@@ -428,7 +405,7 @@ export function startChapterGenerationStream(params: {
     }
 
     if (eventName === 'draft_delta') {
-      params.onEvent({
+      onEvent({
         event: 'draft_delta',
         data: {
           workflow_id: wfId,
@@ -440,7 +417,7 @@ export function startChapterGenerationStream(params: {
     }
 
     if (eventName === 'wait_confirm') {
-      params.onEvent({
+      onEvent({
         event: 'wait_confirm',
         data: {
           workflow_id: wfId,
@@ -453,7 +430,7 @@ export function startChapterGenerationStream(params: {
 
     if (eventName === 'gate_warning') {
       if (parsed.warning && typeof parsed.warning === 'object') {
-        params.onEvent({ event: 'gate_warning', data: parsed } as unknown as SSEEventMessage)
+        onEvent({ event: 'gate_warning', data: parsed } as unknown as SSEEventMessage)
         return
       }
       const list: Array<Record<string, unknown>> = []
@@ -498,14 +475,14 @@ export function startChapterGenerationStream(params: {
         }
       }
       for (const warning of list) {
-        params.onEvent({ event: 'gate_warning', data: { workflow_id: wfId, warning } } as SSEEventMessage)
+        onEvent({ event: 'gate_warning', data: { workflow_id: wfId, warning } } as SSEEventMessage)
       }
       return
     }
 
     if (eventName === 'deslop_diff') {
       if (parsed.diff && !Array.isArray(parsed.diff)) {
-        params.onEvent({ event: 'deslop_diff', data: parsed } as unknown as SSEEventMessage)
+        onEvent({ event: 'deslop_diff', data: parsed } as unknown as SSEEventMessage)
         return
       }
       const diffs = Array.isArray(parsed.diff) ? (parsed.diff as Array<Record<string, unknown>>) : []
@@ -513,7 +490,7 @@ export function startChapterGenerationStream(params: {
         const before = String(item.before ?? item.original_text ?? item.snippet ?? '')
         const after = String(item.after ?? item.suggested_text ?? '')
         if (!before) continue
-        params.onEvent({
+        onEvent({
           event: 'deslop_diff',
           data: {
             workflow_id: wfId,
@@ -536,9 +513,9 @@ export function startChapterGenerationStream(params: {
         typeof parsed.total_chars === 'number'
           ? parsed.total_chars
           : typeof parsed.word_count === 'number'
-          ? parsed.word_count
-          : 0
-      params.onEvent({
+            ? parsed.word_count
+            : 0
+      onEvent({
         event: 'completed',
         data: {
           workflow_id: wfId,
@@ -553,21 +530,30 @@ export function startChapterGenerationStream(params: {
 
     if (eventName === 'error') {
       const rawMessage = parsed.message ?? parsed.error ?? '工作流执行失败，请重试'
-      params.onEvent({
+      const rawStep =
+        typeof parsed.step === 'string'
+          ? parsed.step
+          : typeof parsed.current_step === 'string'
+            ? parsed.current_step
+            : undefined
+      onEvent({
         event: 'error',
         data: {
           workflow_id: wfId,
           code: String(parsed.code ?? 'WORKFLOW_ERROR'),
+          step: rawStep,
           message: String(rawMessage),
         },
       } as SSEEventMessage)
       return
     }
 
-    params.onEvent({ event: eventName, data: parsed } as unknown as SSEEventMessage)
+    onEvent({ event: eventName, data: parsed } as unknown as SSEEventMessage)
   }
 
   const openStream = (workflowId: string, fromIndex: number) => {
+    activeWorkflowId = workflowId
+    lastEventIndex = Math.max(lastEventIndex, fromIndex)
     eventSource?.close()
     const streamUrl = `${origin}/api/v1/workflows/${encodeURIComponent(
       workflowId
@@ -586,7 +572,7 @@ export function startChapterGenerationStream(params: {
           const parsed = JSON.parse(rawData) as Record<string, unknown>
           dispatchNormalized(eventName, parsed, workflowId)
         } catch (parseErr) {
-          params.onEvent({
+          onEvent({
             event: 'error',
             data: {
               workflow_id: workflowId,
@@ -611,26 +597,30 @@ export function startChapterGenerationStream(params: {
       void getWorkflowStatus(workflowId)
         .then((status) => {
           if (abortController.signal.aborted) return
-          if (status.status === 'running' || status.status === 'pending') {
+          if (
+            status.status === 'running' ||
+            status.status === 'pending' ||
+            status.status === 'waiting_confirm' ||
+            status.status === 'completed'
+          ) {
             openStream(workflowId, lastEventIndex)
             return
           }
-          if (status.status === 'waiting_confirm' || status.status === 'completed') {
-            openStream(workflowId, lastEventIndex)
-            return
-          }
-          params.onEvent({
+          onEvent({
             event: 'error',
             data: {
               workflow_id: workflowId,
-              code: 'WORKFLOW_FAILED',
+              code: status.current_step
+                ? `${status.current_step.toUpperCase()}_ERROR`
+                : 'WORKFLOW_FAILED',
+              step: status.current_step || undefined,
               message: status.error || '工作流执行失败，可点击断点续传重试',
             },
           })
         })
         .catch(() => {
           if (abortController.signal.aborted) return
-          params.onEvent({
+          onEvent({
             event: 'error',
             data: {
               workflow_id: workflowId,
@@ -642,45 +632,7 @@ export function startChapterGenerationStream(params: {
     }
   }
 
-  const hintText = [
-    `[style:${params.stylePreset}]`,
-    params.targetWordCount ? `[target_words:${params.targetWordCount}]` : '',
-    params.instruction.trim(),
-  ]
-    .filter(Boolean)
-    .join(' ')
-
-  const startQuery = new URLSearchParams({
-    hint: hintText,
-    auto_confirm: 'false',
-  })
-
-  const startUrl = `${origin}/api/v1/books/${encodeURIComponent(
-    params.bookId
-  )}/chapters/${params.chapterNumber}/workflow/start?${startQuery.toString()}`
-
-  apiJson<WorkflowStartResponse>(startUrl, {
-    method: 'POST',
-    signal: abortController.signal,
-  })
-    .then(({ workflow_id }) => {
-      if (abortController.signal.aborted) return
-      activeWorkflowId = workflow_id
-      openStream(workflow_id, 0)
-    })
-    .catch((err) => {
-      if (err instanceof DOMException && err.name === 'AbortError') return
-      params.onEvent({
-        event: 'error',
-        data: {
-          workflow_id: activeWorkflowId ?? '',
-          code: 'NETWORK_ERROR',
-          message: err instanceof Error ? err.message : '无法连接后端工作流接口',
-        },
-      })
-    })
-
-  return {
+  const handle: WorkflowStreamHandle = {
     confirmOutline: (editedOutline: string) => {
       if (!activeWorkflowId) return
       const wfId = activeWorkflowId
@@ -705,7 +657,7 @@ export function startChapterGenerationStream(params: {
           }
         })
         .catch((err) => {
-          params.onEvent({
+          onEvent({
             event: 'error',
             data: {
               workflow_id: wfId,
@@ -720,6 +672,89 @@ export function startChapterGenerationStream(params: {
       eventSource?.close()
     },
   }
+
+  return {
+    origin,
+    abortController,
+    getActiveWorkflowId: () => activeWorkflowId,
+    setLatestVersion: (v: number) => {
+      latestVersion = v
+    },
+    openStream,
+    handle,
+  }
+}
+
+/**
+ * 统一工作流 SSE 客户端：
+ * - VITE_USE_MOCK=true（默认）：调用前端内置 Mock SSE 模拟器，脱离后端独立演示
+ * - VITE_USE_MOCK=false：严格对齐 contracts/openapi.yaml 真实后端接口：
+ *   1) POST /api/v1/books/{book_id}/chapters/{num}/workflow/start?hint=...&auto_confirm=false (202)
+ *   2) GET  /api/v1/workflows/{workflow_id}/stream?max_wait=30 (SSE 8 标准事件)
+ *   3) POST /api/v1/workflows/{workflow_id}/confirm ({ decision: 'approve', note })
+ */
+export function startChapterGenerationStream(params: {
+  bookId: string
+  chapterId: string
+  chapterNumber: number
+  stylePreset: StylePresetId
+  targetWordCount?: number
+  instruction: string
+  onEvent: (msg: SSEEventMessage) => void
+}): WorkflowStreamHandle {
+  if (IS_MOCK_MODE) {
+    const mockController: MockStreamController = startMockWorkflowStream({
+      chapterNumber: params.chapterNumber,
+      stylePreset: params.stylePreset,
+      instruction: params.instruction,
+      onEvent: params.onEvent,
+    })
+    return {
+      confirmOutline: mockController.confirmOutline,
+      cancel: mockController.cancel,
+    }
+  }
+
+  const conn = createLiveWorkflowConnector(params.onEvent)
+
+  const hintText = [
+    `[style:${params.stylePreset}]`,
+    params.targetWordCount ? `[target_words:${params.targetWordCount}]` : '',
+    params.instruction.trim(),
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  const startQuery = new URLSearchParams({
+    hint: hintText,
+    auto_confirm: 'false',
+  })
+
+  const startUrl = `${conn.origin}/api/v1/books/${encodeURIComponent(
+    params.bookId
+  )}/chapters/${params.chapterNumber}/workflow/start?${startQuery.toString()}`
+
+  apiJson<WorkflowStartResponse>(startUrl, {
+    method: 'POST',
+    signal: conn.abortController.signal,
+  })
+    .then(({ workflow_id }) => {
+      if (conn.abortController.signal.aborted) return
+      conn.openStream(workflow_id, 0)
+    })
+    .catch((err) => {
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      params.onEvent({
+        event: 'error',
+        data: {
+          workflow_id: conn.getActiveWorkflowId() ?? '',
+          code: 'NETWORK_ERROR',
+          message: err instanceof Error ? err.message : '无法连接后端工作流接口',
+        },
+      })
+    })
+
+  return conn.handle
 }
 
 /**
@@ -755,56 +790,18 @@ export function resumeWorkflowStream(params: {
     return { confirmOutline: () => {}, cancel: () => {} }
   }
 
-  const origin = getApiOrigin()
-  const abortController = new AbortController()
-  let eventSource: EventSource | null = null
+  const conn = createLiveWorkflowConnector(params.onEvent)
 
   retryWorkflow(params.workflowId, { from_step: params.fromStep ?? null })
-    .then(() => {
-      if (abortController.signal.aborted) return
-      const streamUrl = `${origin}/api/v1/workflows/${encodeURIComponent(
-        params.workflowId
-      )}/stream?max_wait=240&workspace_id=${DEFAULT_WORKSPACE_ID}`
-      eventSource = new EventSource(streamUrl)
-
-      SSE_CONTRACT_EVENTS.forEach((eventName) => {
-        eventSource?.addEventListener(eventName, (ev) => {
-          const rawData = (ev as MessageEvent).data
-          if (typeof rawData !== 'string' || !rawData.trim()) {
-            return
-          }
-          try {
-            const parsed = JSON.parse(rawData) as Record<string, unknown>
-            if (eventName === 'error') {
-              params.onEvent({
-                event: 'error',
-                data: {
-                  workflow_id: params.workflowId,
-                  code: String(parsed.code ?? 'WORKFLOW_ERROR'),
-                  message: String(parsed.message ?? parsed.error ?? '工作流执行失败'),
-                },
-              })
-            } else {
-              params.onEvent({ event: eventName, data: parsed } as unknown as SSEEventMessage)
-            }
-          } catch (parseErr) {
-            params.onEvent({
-              event: 'error',
-              data: {
-                workflow_id: params.workflowId,
-                code: 'SSE_PARSE_ERROR',
-                message:
-                  parseErr instanceof Error
-                    ? parseErr.message
-                    : `无法解析 SSE 事件 ${eventName}`,
-              },
-            })
-          }
-          if (eventName === 'completed' || eventName === 'error') {
-            eventSource?.close()
-          }
-        })
-      })
+    .then((res) => {
+      if (conn.abortController.signal.aborted) return
+      if (typeof res.version === 'number') {
+        conn.setLatestVersion(res.version)
+      }
+      const existingEvents = Array.isArray(res.step_artifacts?.stream_events)
+        ? res.step_artifacts.stream_events.length
+        : 0
+      conn.openStream(params.workflowId, existingEvents)
     })
     .catch((err) => {
       if (err instanceof DOMException && err.name === 'AbortError') return
@@ -818,11 +815,5 @@ export function resumeWorkflowStream(params: {
       })
     })
 
-  return {
-    confirmOutline: () => {},
-    cancel: () => {
-      abortController.abort()
-      eventSource?.close()
-    },
-  }
+  return conn.handle
 }
