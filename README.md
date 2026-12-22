@@ -1,0 +1,123 @@
+# 墨衡 · Novel Platform
+
+长篇网文 AI 协同创作台（面向长篇连载的状态账本、流式正文、旁路审校与三级大纲工作台）。  
+关联 companion MCP 服务：`novel-radar`（负责榜单快照采集、高频梗提取与风格档案草拟；本仓库通过 [`contracts/trend_style_profile.schema.json`](./contracts/trend_style_profile.schema.json) 契约消费风格档案）。
+
+> **当前基线**：`main` @ `750a6ac`（最新标签：`v1.1.0-w6`，前序：`v0.1.0-ma` / `v1.0.0-mvp` / `v1.0.1` / `v1.0.2`）
+
+---
+
+## 1. 技术栈与目录结构
+
+| 层级 | 技术栈 |
+| --- | --- |
+| **Backend** (`backend/`) | Python 3.12 · FastAPI · SQLAlchemy 2.0 (async) · Alembic · ARQ (Redis) · LiteLLM · 官方 Python `mcp` SDK（Streamable HTTP `/mcp/`） |
+| **Frontend** (`frontend/`) | React 18 · TypeScript · Vite (纯 SPA) · TailwindCSS · shadcn/ui · TipTap (ProseMirror) · Zustand · TanStack Query |
+| **Database & Infra** | PostgreSQL 16 + `pgvector`（BGE-M3 1024 维 + `jieba` 中文分词 GIN）· Redis 7 · MinIO (S3 兼容) |
+
+```text
+novel-platform/
+├── backend/              # FastAPI API、ARQ Worker、写作 DAG、15 维账本、RAG、MCP Server 与 migrations/
+├── frontend/             # React 18 SPA（TipTap 编辑器、侧栏工作台、大纲抽屉、开书向导）
+├── contracts/            # 【只读契约】schema.sql、openapi.yaml、mcp_schema.json、JSON Schema
+├── evals/                # 一致性/节奏评测集与 HNSW 压测脚本（run_eval.py、benchmark_hnsw.py）
+├── docs/                 # 设计规格与阶段计划（docs/plans/）
+├── docker-compose.yml    # 本地中间件与容器编排（postgres / redis / minio / api / worker）
+├── start-dev.bat         # Windows 一键启动脚本（中间件 + Worker + FastAPI + Vite LIVE）
+├── AGENTS.md             # 【只读】项目工程红线与核心架构约束
+└── HANDOFF.md            # 交接说明与历史基线记录
+```
+
+---
+
+## 2. 核心功能里程碑（W1–W6）
+
+| 里程碑 | 核心能力 |
+| --- | --- |
+| **MVP / v1.0–v1.0.2** | 6 节点可断点续传写作 DAG（`workflows.step_artifacts` 为唯一真相源）、15 维 `fact_snapshots` 确定性归约器、RRF 混合检索（`jieba` GIN + 1024 维 HNSW）、REST/SSE 全链路、`If-Match` 409 乐观锁、历史改写标脏与异步重算 `lore_chunks`、BYOK AES-256-GCM 加密、Streamable HTTP MCP Server |
+| **W1–W3 (v1.5)** | 三级大纲引擎（L1/L2/L3）与 A/B 分支状态机、开书预写中心（Pre-writing Hub）与 4 个蓝图 Skill 插件、前端三级大纲工作台抽屉与门禁豁免 |
+| **W4 (Trend Profile)** | `TrendStyleProfile` 契约、PUA/禁用词防护、切片注入、不变量重写、节奏评测与 3 步式开书档案草拟 HITL |
+| **W5 (Start Modes & Templates)** | **4 种开书模式**（`plan` / `guided` / `free` / `template`，其中快速自由开书零 LLM 耗时）与**实证模板库**（`book_templates` 契约与 `v17` 表结构） |
+| **W6 (v1.1.0-w6)** | **逐字流式**体验优化（`stream_bus.py`）、**去 AI 味虚线高亮**（`SidecarHighlightExtension.ts` + 旁路审校面板）、**15 维账本快照一键重同步**（含 LLM 超时防护与 RAG 切片异步入队重建，避免阻塞 HTTP）、**硬防穿帮与信息差边界**校验、**滚动续批 L3 细纲**、**章尾钩子 3 选 1**、**Checkpoint 体检**与 `v18`（`scene_type` / checkpoints）迁移 |
+
+> 热修说明（`750a6ac`）：`POST /api/v1/books/{book_id}/chapters/{num}/snapshot/resync` 已移除推理模型易触发空返回的 `max_tokens` 硬上限，保留 `reasoning_effort="low"`、`75s/85s` 超时防护及失败日志预览；非 Mock 模式下 RAG `lore_chunks` 重建自动异步入队 ARQ Worker；前端 `studioMappers.ts` 已美化 03/04 维度的旧版 JSON 花括号展示。
+
+---
+
+## 3. 本地启动与常用命令
+
+### 方式 A：Windows 一键启动（开发态 LIVE）
+
+```powershell
+# 启动 PostgreSQL / Redis / MinIO，并在 3 个独立窗口启动 ARQ Worker、FastAPI (:8000)、Vite (:5173)
+.\start-dev.bat
+```
+
+> 说明：`start-dev.bat` 目前会自动幂等执行 `v15` / `v16` / `v17` 增量 SQL；若拉取了最新 `v18` 变更，请先执行一次 `alembic upgrade head`。
+
+### 方式 B：手动分步启动
+
+```powershell
+# 1. 启动基础设施依赖（PostgreSQL 16 + pgvector / Redis 7 / MinIO）
+docker compose up -d postgres redis minio
+
+# 2. 执行数据库迁移
+cd backend
+uv run alembic upgrade head
+
+# 3. 分别启动 Worker 与后端 API（端口 8000，含 /mcp/）
+uv run arq app.workers.WorkerSettings
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+
+# 4. 启动前端（另开终端，端口 5173）
+cd ..\frontend
+npm run dev
+```
+
+### 常用检查、测试与评测命令
+
+```powershell
+# 后端单元测试（测试夹具自动隔离至独立 novel_test 库）
+cd backend && uv run pytest -q
+
+# 前端类型检查与生产构建
+npm --prefix frontend run build
+
+# 健康检查
+curl http://127.0.0.1:8000/health
+
+# 评测与压测脚本（见 evals/report.md 与 evals/hnsw_report.md）
+python evals/run_eval.py
+python evals/benchmark_hnsw.py
+```
+
+---
+
+## 4. 环境变量说明
+
+- **后端 / 根目录**：复制 [`.env.example`](./.env.example) 为 `.env`（已被 `.gitignore` 忽略，严禁提交）。主要包含：
+  - `DATABASE_URL`、`REDIS_URL`、`S3_*`
+  - `ENCRYPTION_SECRET_KEY`、`MCP_DEV_TOKEN`
+  - `EMBEDDING_*`（默认 SiliconFlow `BAAI/bge-m3` 1024 维）
+  - `DEFAULT_LLM_MODEL`、`DEFAULT_LLM_BASE_URL`、`DEFAULT_LLM_API_KEY`、`LLM_MOCK_MODE`
+  - `SIDECAR_*`（旁路语义审校模型、超时、重试与 `reasoning_effort`）
+  - `LANGFUSE_*`（可选可观测性追踪）
+- **前端**：参考 [`frontend/.env.example`](./frontend/.env.example) 配置 `frontend/.env.local`：
+  - `VITE_USE_MOCK=false`（设为 `true` 时使用内置 Mock SSE，无需后端）
+  - `VITE_API_BASE_URL=http://localhost:8000`（`start-dev.bat` 启动时自动覆写为 `http://127.0.0.1:8000`）
+
+---
+
+## 5. 关键开发红线
+
+1. **严禁擅自修改只读契约**：`contracts/schema.sql`、`contracts/*.json`、`contracts/openapi.yaml` 与 [`AGENTS.md`](./AGENTS.md) 均为只读契约。
+2. **表结构变更规范**：所有新增或修改字段必须走增量 SQL（`backend/migrations/v*.sql`）+ Alembic 迁移脚本（`backend/migrations/versions/`），保持与 `pgvector` 1024 维兼容，严禁降级为 SQLite。
+3. **架构与目录约束**：
+   - 前端为纯 React + Vite SPA，严禁引入 Next.js / SSR；
+   - 业务表必须携带 `workspace_id`、`created_by`、`version` 并校验乐观锁；
+   - SSE 事件仅限契约集合：`step_change`、`outline_delta`、`wait_confirm`、`draft_delta`、`gate_warning`、`deslop_diff`、`completed`、`error`；
+   - 旁路语义门禁与去 AI 味必须独立推送，严禁阻塞正文流。
+
+新接手的开发者或 AI Agent 动手前请先阅读：
+- [`AGENTS.md`](./AGENTS.md) — 完整技术栈红线、目录隔离与核心架构约束
+- [`HANDOFF.md`](./HANDOFF.md) — 项目交接背景、测试基线与历史踩坑说明
