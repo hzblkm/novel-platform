@@ -10,6 +10,7 @@ from fastapi import APIRouter
 from app.core.config import get_settings
 from app.core.deps import StoreDep, TenantDep, VersionDep
 from app.core.errors import ConflictError, NotFoundError
+from app.modules.book.title_blurb import generate_title_and_blurb
 from app.modules.rag.embedding import build_embedding
 from app.modules.rag.service import index_document
 from app.schemas.api import (
@@ -21,6 +22,8 @@ from app.schemas.api import (
     LoreDocumentSummary,
     OpenLoopSummary,
     SnapshotSummary,
+    TitleBlurbGenerateRequest,
+    TitleBlurbGenerateResponse,
     WorldBibleSchema,
     WorldBibleUpdate,
 )
@@ -495,3 +498,19 @@ async def delete_lore_document(
         {"ws": tenant.workspace_id, "book": str(book_id), "doc_id": doc_id},
     )
     return {"doc_id": doc_id, "deleted_chunks": deleted}
+
+
+@router.post("/books/{book_id}/title-blurb", response_model=TitleBlurbGenerateResponse)
+async def generate_book_title_blurb(
+    book_id: UUID,
+    payload: TitleBlurbGenerateRequest,
+    store: StoreDep,
+    tenant: TenantDep,
+) -> TitleBlurbGenerateResponse:
+    return await generate_title_and_blurb(
+        store,
+        workspace_id=tenant.workspace_id,
+        user_id=tenant.user_id,
+        book_id=str(book_id),
+        payload=payload,
+    )

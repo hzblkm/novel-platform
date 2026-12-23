@@ -13,6 +13,7 @@ import {
   ListTree,
   PenLine,
   Radio,
+  Sparkles,
   ZapOff,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -37,6 +38,7 @@ export function StudioHeader() {
   const openByokModal = useStudioStore((s) => s.openByokModal)
   const openBookSwitcher = useStudioStore((s) => s.openBookSwitcher)
   const openWorldBible = useStudioStore((s) => s.openWorldBible)
+  const openTitleBlurb = useStudioStore((s) => s.openTitleBlurb)
   const exportFullBook = useStudioStore((s) => s.exportFullBook)
   const simulateHistoricalChapterEdit = useStudioStore(
     (s) => s.simulateHistoricalChapterEdit
@@ -196,6 +198,19 @@ export function StudioHeader() {
               <span className="rounded bg-muted px-1 font-mono text-[10px] text-muted-foreground">
                 {worldBible.hardConstraints.length}
               </span>
+            </Button>
+
+            {/* 商业书名 + 简介生成器入口 */}
+            <Button
+              id="btn-open-title-blurb"
+              variant="ghost"
+              size="sm"
+              onClick={openTitleBlurb}
+              title="商业书名 + 简介生成器（一次返回 10 个书名 + 3 版简介）"
+              className="text-stone-700"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+              <span className="hidden lg:inline">书名简介</span>
             </Button>
 
             {/* 导出全书下拉 */}

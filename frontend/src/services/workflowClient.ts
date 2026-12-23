@@ -890,3 +890,49 @@ export function resumeWorkflowStream(params: {
 
   return conn.handle
 }
+
+export interface TitleBlurbItem {
+  title: string
+  style: string
+  hook: string
+}
+
+export interface BlurbVariant {
+  key: 'fanqie' | 'qidian' | 'general' | string
+  label: string
+  content: string
+}
+
+export interface TitleBlurbGenerateRequest {
+  premise?: string
+  use_book_context?: boolean
+  genre?: string
+  target_audience?: string
+}
+
+export interface TitleBlurbGenerateResponse {
+  book_id: string
+  source_mode: string
+  context_used: {
+    used_book_context?: boolean
+    has_premise?: boolean
+    genre?: string
+    chapters_count?: number
+    constraints_count?: number
+  }
+  titles: TitleBlurbItem[]
+  blurbs: BlurbVariant[]
+}
+
+export async function generateTitleBlurbApi(
+  bookId: string,
+  payload: TitleBlurbGenerateRequest
+): Promise<TitleBlurbGenerateResponse> {
+  return apiJson<TitleBlurbGenerateResponse>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}/title-blurb`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  )
+}

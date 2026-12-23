@@ -186,3 +186,30 @@ class RetryRequest(BaseModel):
 
 class ApiErrorResponse(BaseModel):
     error: dict[str, str]
+
+
+class TitleBlurbItem(BaseModel):
+    title: str
+    style: str
+    hook: str = ""
+
+
+class BlurbVariant(BaseModel):
+    key: str
+    label: str
+    content: str
+
+
+class TitleBlurbGenerateRequest(BaseModel):
+    premise: str = ""
+    use_book_context: bool = True
+    genre: str = ""
+    target_audience: str = ""
+
+
+class TitleBlurbGenerateResponse(BaseModel):
+    book_id: UUID
+    source_mode: str
+    context_used: dict[str, Any] = Field(default_factory=dict)
+    titles: list[TitleBlurbItem] = Field(default_factory=list)
+    blurbs: list[BlurbVariant] = Field(default_factory=list)

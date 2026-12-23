@@ -152,6 +152,7 @@ interface StudioState {
   loreDocuments: LoreDocument[]
   isBookSwitcherOpen: boolean
   isWorldBibleOpen: boolean
+  isTitleBlurbOpen: boolean
 
   // Active Book Workspace State
   volumes: VolumeNode[]
@@ -217,6 +218,8 @@ interface StudioState {
   closeBookSwitcher: () => void
   openWorldBible: () => void
   closeWorldBible: () => void
+  openTitleBlurb: () => void
+  closeTitleBlurb: () => void
   switchBook: (bookId: string) => void
   createNewBook: (params: {
     title: string
@@ -549,6 +552,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     loreDocuments: IS_MOCK_MODE ? initialPrimaryBook.loreDocuments : [],
     isBookSwitcherOpen: false,
     isWorldBibleOpen: false,
+    isTitleBlurbOpen: false,
 
     volumes: IS_MOCK_MODE ? initialPrimaryBook.volumes : [],
     activeChapterId: IS_MOCK_MODE ? initialPrimaryBook.activeChapterId : '',
@@ -942,6 +946,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     closeBookSwitcher: () => set({ isBookSwitcherOpen: false }),
     openWorldBible: () => set({ isWorldBibleOpen: true }),
     closeWorldBible: () => set({ isWorldBibleOpen: false }),
+    openTitleBlurb: () => set({ isTitleBlurbOpen: true }),
+    closeTitleBlurb: () => set({ isTitleBlurbOpen: false }),
 
     switchBook: (bookId) => {
       const state = get()
@@ -1216,6 +1222,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
               worldBible: mappedBible,
               stylePreset: mappedBible.defaultStylePreset,
               isWorldBibleOpen: false,
+    isTitleBlurbOpen: false,
               books: s.books.map((b) =>
                 b.id === updated.id
                   ? { ...b, version: updated.version, worldBible: mappedBible }
@@ -1256,6 +1263,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
           stylePreset: updatedBible.defaultStylePreset,
           factSnapshot: nextSnapshot,
           isWorldBibleOpen: false,
+    isTitleBlurbOpen: false,
           books: state.books.map((b) =>
             b.id === state.activeBookId
               ? { ...b, worldBible: updatedBible, factSnapshot: nextSnapshot }

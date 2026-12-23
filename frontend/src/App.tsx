@@ -6,6 +6,7 @@ import { LeftSidebar } from '@/components/left-sidebar/LeftSidebar'
 import { BookSwitcherModal } from '@/components/modals/BookSwitcherModal'
 import { ByokSettingsModal } from '@/components/modals/ByokSettingsModal'
 import { OptimisticLockModal } from '@/components/modals/OptimisticLockModal'
+import { TitleBlurbModal } from '@/components/modals/TitleBlurbModal'
 import { WorldBibleModal } from '@/components/modals/WorldBibleModal'
 import { RightSidebar } from '@/components/right-sidebar/RightSidebar'
 import { OutlineStudioDrawer } from '@/features/outline/OutlineStudioDrawer'
@@ -76,6 +77,7 @@ export default function App() {
       <OutlineStudioDrawer />
       <BookSwitcherModal />
       <WorldBibleModal />
+      <TitleBlurbModal />
       <ByokSettingsModal />
       <OptimisticLockModal />
       <StudioToastBanner />
