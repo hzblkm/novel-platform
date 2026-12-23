@@ -153,6 +153,16 @@ export function OutlineStudioDrawer() {
     return studioHasGold || treeHasGold
   }, [tree, studioVolumes])
 
+  const [batchCleanOpen, setBatchCleanOpen] = useState(false)
+  const [cleanRangeStart, setCleanRangeStart] = useState('')
+  const [cleanRangeEnd, setCleanRangeEnd] = useState('')
+
+  const draftChapterCount = useMemo(() => {
+    return (tree?.chapters ?? []).filter(
+      (c) => !(c.is_published || c.status === 'published' || (c.word_count ?? 0) > 0)
+    ).length
+  }, [tree])
+
   if (!isOpen) return null
 
   const currentBranchMode: BranchMode = tree?.branch_mode ?? activeBranchMode
@@ -221,16 +231,6 @@ export function OutlineStudioDrawer() {
       setBusyAction(null)
     }
   }
-
-  const [batchCleanOpen, setBatchCleanOpen] = useState(false)
-  const [cleanRangeStart, setCleanRangeStart] = useState('')
-  const [cleanRangeEnd, setCleanRangeEnd] = useState('')
-
-  const draftChapterCount = useMemo(() => {
-    return (tree?.chapters ?? []).filter(
-      (c) => !(c.is_published || c.status === 'published' || (c.word_count ?? 0) > 0)
-    ).length
-  }, [tree])
 
   const handleDeleteSingleDraft = async (ch: OutlineChapterL3) => {
     if (!activeBookId) return
