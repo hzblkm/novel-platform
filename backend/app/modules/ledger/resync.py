@@ -11,7 +11,12 @@ from typing import Any
 from app.core.config import get_settings
 from app.core.errors import ApiError, NotFoundError
 from app.modules.ledger.models import FactSnapshot
-from app.modules.ledger.reducer import apply_changes, derive_loop_actions, parse_changes
+from app.modules.ledger.reducer import (
+    apply_changes,
+    derive_loop_actions,
+    parse_changes,
+    reconcile_oaths_and_tide_countdown,
+)
 from app.modules.ledger.service import load_snapshot, save_snapshot, sync_open_loops
 from app.modules.rag.embedding import build_embedding
 from app.modules.rag.service import index_document
@@ -216,6 +221,10 @@ async def resync_chapter_snapshot_and_rag(
             ) from exc
 
     snapshot = apply_changes(previous, changes, chapter_num=chapter_num)
+    # Apply resync-specific body reconciliation (e.g. tide countdown sync & expired date pruning)
+    snap_data = snapshot.model_dump(mode="json")
+    reconcile_oaths_and_tide_countdown(snap_data, body_text=body)
+    snapshot = FactSnapshot.model_validate(snap_data)
     await save_snapshot(
         store,
         workspace_id=workspace_id,

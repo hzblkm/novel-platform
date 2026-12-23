@@ -253,26 +253,94 @@ export function mapSnapshotSummary(
       return parts.join('；')
     }
 
+    const extractAfterOnly = (rawVal: unknown): string => {
+      if (rawVal == null) return ''
+      if (typeof rawVal === 'object' && !Array.isArray(rawVal)) {
+        const rec = rawVal as Record<string, unknown>
+        const after = typeof rec.after === 'string' ? rec.after.trim() : ''
+        const before = typeof rec.before === 'string' ? rec.before.trim() : ''
+        return after || before
+      }
+      const s = String(rawVal).trim()
+      if (!s) return ''
+      if (s.startsWith('{') && s.endsWith('}')) {
+        const mAfter = s.match(/['"]after['"]\s*:\s*['"]([^'"]+)['"]/)
+        if (mAfter) return mAfter[1].trim()
+        const mBefore = s.match(/['"]before['"]\s*:\s*['"]([^'"]+)['"]/)
+        if (mBefore) return mBefore[1].trim()
+        try {
+          const parsed = JSON.parse(s) as Record<string, unknown>
+          const a = typeof parsed.after === 'string' ? parsed.after.trim() : ''
+          const b = typeof parsed.before === 'string' ? parsed.before.trim() : ''
+          if (a || b) return a || b
+        } catch {
+          // fall through
+        }
+        return s.replace(/[{}'"]/g, '').trim()
+      }
+      return s
+    }
+
+    const formatPlotNodes = (): string => {
+      const direct = readNestedStr('plot_nodes', 'chapter_end_state', 'summary')
+      if (direct && !direct.startsWith('{')) return direct
+      const nodes = asRecord(obj.plot_nodes)
+      if (!nodes) return '暂无'
+      const parts: string[] = []
+      for (const [k, v] of Object.entries(nodes)) {
+        const rec = asRecord(v)
+        if (!rec) continue
+        const summary = typeof rec.summary === 'string' ? rec.summary.trim() : ''
+        const storyline = typeof rec.storyline === 'string' ? rec.storyline.trim() : ''
+        if (!summary && !storyline) continue
+        if (/^N\d+/i.test(k) && !summary && !storyline) continue
+        const text = summary || storyline
+        if (text && !text.startsWith('{')) {
+          parts.push(k === 'chapter_end_state' || /^N\d+/i.test(k) ? text : `${k}：${text}`)
+        }
+      }
+      return parts.length > 0 ? parts.slice(0, 3).join('；') : '暂无'
+    }
+
+    const formatHealth = (): string => {
+      const raw = prot?.psychological
+      const cleaned = extractAfterOnly(raw)
+      if (cleaned) return cleaned
+      const fallback = mapField(['protagonist_health_status', 'injuries', 'health'], '状态完好')
+      return extractAfterOnly(fallback) || '状态完好'
+    }
+
     const formatFactions = (): string | null => {
       const facs = asRecord(obj.faction_states)
       if (!facs) return null
       const entries = Object.entries(facs)
       if (entries.length === 0) return null
-      const parts = entries.slice(0, 4).map(([name, val]) => {
+      const placeholderSet = new Set(['changed', 'active', 'pending', 'open', 'none', 'unknown', ''])
+      const parts: string[] = []
+      for (const [name, val] of entries) {
         const rec = asRecord(val)
-        if (!rec) return name
+        if (!rec) continue
         const status = typeof rec.status === 'string' ? rec.status.trim() : ''
         const trigger = typeof rec.trigger_event === 'string' ? rec.trigger_event.trim() : ''
-        if (name === '阵营与声望' && status) return status
-        const detail = [status && status !== 'changed' ? status : '', trigger]
+        if (name === '阵营与声望' && status && !placeholderSet.has(status.toLowerCase())) {
+          parts.push(status)
+          continue
+        }
+        const statusMeaningful = status && !placeholderSet.has(status.toLowerCase())
+        const triggerMeaningful = trigger && !placeholderSet.has(trigger.toLowerCase())
+        // Filter out bare FAC* placeholder objects whose trigger_event is empty or "changed"
+        if (/^FAC\d+/i.test(name) && !triggerMeaningful) continue
+        if (!statusMeaningful && !triggerMeaningful) continue
+        const detail = [statusMeaningful ? status : '', triggerMeaningful ? trigger : '']
           .filter(Boolean)
           .join('：')
-        return detail ? `${name}（${detail}）` : name
-      })
-      return parts.join('；')
+        parts.push(detail ? `${name}（${detail}）` : name)
+      }
+      return parts.length > 0 ? parts.slice(0, 4).join('；') : null
     }
 
     const formatOathsAndDeadlines = (): string | null => {
+      const placeholderSet = new Set(['active', 'changed', 'pending', 'open', 'none', 'triggered', ''])
       const parts: string[] = []
       const oaths = asRecord(obj.oath_constraints)
       if (oaths) {
@@ -281,9 +349,9 @@ export function mapSnapshotSummary(
           if (!rec) continue
           const cond = typeof rec.conditions === 'string' ? rec.conditions.trim() : ''
           const status = typeof rec.status === 'string' ? rec.status.trim() : 'active'
-          if (cond) {
-            parts.push(k === 'active' ? cond : `${k}（${status}）：${cond}`)
-          }
+          // Drop bare ID placeholders like O24（active）：active or O23（active）：changed
+          if (!cond || placeholderSet.has(cond.toLowerCase())) continue
+          parts.push(k === 'active' ? cond : `${k}（${status}）：${cond}`)
         }
       }
       const deadlines = asRecord(obj.deadline_constraints)
@@ -295,11 +363,50 @@ export function mapSnapshotSummary(
           if (status === 'expired' && !rec.overdue) continue
           const due = typeof rec.due_at === 'string' ? rec.due_at.trim() : ''
           const trig = typeof rec.trigger === 'string' ? rec.trigger.trim() : ''
-          const statusTag = rec.overdue ? '已逾期' : due || status
-          parts.push(`${k}（${statusTag}${trig ? `：${trig}` : ''}）`)
+          const dueMeaningful = due && !placeholderSet.has(due.toLowerCase())
+          const trigMeaningful = trig && !placeholderSet.has(trig.toLowerCase())
+          // Drop bare ID placeholders like D16（active）
+          if (!rec.overdue && !dueMeaningful && !trigMeaningful) continue
+          const statusTag = rec.overdue ? '已逾期' : dueMeaningful ? due : status
+          parts.push(`${k}（${statusTag}${trigMeaningful ? `：${trig}` : ''}）`)
         }
       }
       return parts.length > 0 ? parts.slice(0, 5).join('；') : null
+    }
+
+    const formatSecrets = (): string => {
+      const secrets = asRecord(obj.secret_states)
+      if (!secrets) {
+        const fb = mapField(['information_asymmetry', 'secrets', 'clues'], '暂无')
+        return fb.startsWith('{') ? '暂无' : fb
+      }
+      const parts: string[] = []
+      for (const [key, val] of Object.entries(secrets)) {
+        const rec = asRecord(val)
+        if (!rec) continue
+        let method = typeof rec.method === 'string' ? rec.method.trim() : ''
+        if (method.includes('{') && method.includes('"method"')) {
+          const mJson = method.match(/\{[\s\S]*\}/)
+          if (mJson) {
+            try {
+              const inner = JSON.parse(mJson[0]) as Record<string, unknown>
+              if (typeof inner.method === 'string' && inner.method.trim()) {
+                method = inner.method.trim()
+              }
+            } catch {
+              method = method.replace(/[{}"]/g, '').trim()
+            }
+          }
+        }
+        const knownBy = Array.isArray(rec.known_by)
+          ? rec.known_by.map((x) => String(x).trim()).filter(Boolean)
+          : []
+        if (!method && knownBy.length === 0) continue
+        const label = key === 'main_secret' || /^S\d+/i.test(key) ? '' : `${key}：`
+        const knownTxt = knownBy.length > 0 ? `（已知：${knownBy.join('、')}）` : ''
+        parts.push(`${label}${method || '未公开秘密'}${knownTxt}`)
+      }
+      return parts.length > 0 ? parts.slice(0, 4).join('；') : '暂无'
     }
 
     const formatLocations = (): string | null => {
@@ -377,9 +484,7 @@ export function mapSnapshotSummary(
       },
       {
         ...DEFAULT_15_DIMENSIONS[4],
-        value:
-          readNestedStr('plot_nodes', 'chapter_end_state', 'summary') ??
-          mapField(['previous_chapter_cliffhanger', 'plot_nodes', 'conflict_progress', 'cliffhanger', 'conflicts'], '待记录'),
+        value: formatPlotNodes(),
       },
       {
         ...DEFAULT_15_DIMENSIONS[5],
@@ -389,9 +494,7 @@ export function mapSnapshotSummary(
       },
       {
         ...DEFAULT_15_DIMENSIONS[6],
-        value:
-          (typeof prot?.psychological === 'string' && prot.psychological.trim()) ||
-          mapField(['protagonist_health_status', 'injuries', 'health'], '状态完好'),
+        value: formatHealth(),
       },
       {
         ...DEFAULT_15_DIMENSIONS[7],
@@ -413,10 +516,7 @@ export function mapSnapshotSummary(
       },
       {
         ...DEFAULT_15_DIMENSIONS[10],
-        value:
-          readNestedStr('faction_states', '阵营与声望', 'status') ??
-          formatFactions() ??
-          mapField(['faction_standing', 'faction_states', 'factions'], '待记录'),
+        value: formatFactions() ?? '暂无',
       },
       {
         ...DEFAULT_15_DIMENSIONS[11],
@@ -426,9 +526,7 @@ export function mapSnapshotSummary(
       },
       {
         ...DEFAULT_15_DIMENSIONS[12],
-        value:
-          formatOathsAndDeadlines() ??
-          mapField(['active_oaths', 'oath_constraints', 'deadline_constraints', 'oaths', 'foreshadowing', 'foreshadows'], '待记录'),
+        value: formatOathsAndDeadlines() ?? '暂无',
       },
       {
         ...DEFAULT_15_DIMENSIONS[13],
@@ -438,9 +536,7 @@ export function mapSnapshotSummary(
       },
       {
         ...DEFAULT_15_DIMENSIONS[14],
-        value:
-          readNestedStr('secret_states', 'main_secret', 'method') ??
-          mapField(['information_asymmetry', 'secret_states', 'secrets', 'clues'], '待记录'),
+        value: formatSecrets(),
       },
     ]
   } else {

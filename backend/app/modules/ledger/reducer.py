@@ -556,6 +556,109 @@ def reconcile_deadlines_with_timeline(
                     entry["due_at"] = format_remaining_hours(next_rem)
 
 
+_PRELOAD_PCT_RE = re.compile(r"(预载进度\s*)(\d+(?:\.\d+)?)\s*%")
+_TIDE_COUNTDOWN_RE = re.compile(
+    r"倒计时\s*(?:约\s*)?(\d{1,4}:\d{2}(?::\d{2})?|\d+(?:\.\d+)?\s*小时)"
+)
+_MONTH_DAY_RE = re.compile(r"(\d{1,2})月(\d{1,2})日")
+
+
+def _enforce_monotonic_preload(prev_realm: str, next_realm: str) -> str:
+    """Keep `预载进度 XX%` monotonically non-decreasing across chapter merges."""
+    m_prev = _PRELOAD_PCT_RE.search(prev_realm or "")
+    m_next = _PRELOAD_PCT_RE.search(next_realm or "")
+    if not m_prev or not m_next:
+        return next_realm
+    prev_val = float(m_prev.group(2))
+    next_val = float(m_next.group(2))
+    if next_val >= prev_val:
+        return next_realm
+    fmt_val = str(int(prev_val)) if prev_val.is_integer() else f"{prev_val:g}"
+    return (
+        next_realm[: m_next.start()]
+        + f"{m_next.group(1)}{fmt_val}%"
+        + next_realm[m_next.end() :]
+    )
+
+
+def _extract_latest_month_day(text: str) -> tuple[int, int] | None:
+    matches = _MONTH_DAY_RE.findall(text or "")
+    if not matches:
+        return None
+    m, d = matches[-1]
+    return int(m), int(d)
+
+
+def reconcile_oaths_and_tide_countdown(
+    data: dict[str, Any],
+    *,
+    body_text: str = "",
+) -> None:
+    """Sync spirit-tide countdown in oath_constraints and prune expired past-date items."""
+    oaths = data.get("oath_constraints")
+    deadlines = data.get("deadline_constraints")
+
+    # Determine latest story date from timeline[-1] or body_text
+    latest_date: tuple[int, int] | None = None
+    tl_list = data.get("timeline") or []
+    if tl_list:
+        last_tl = tl_list[-1]
+        tl_blob = f"{last_tl.get('period', '')} {last_tl.get('event', '')}"
+        latest_date = _extract_latest_month_day(tl_blob)
+    if latest_date is None and body_text:
+        latest_date = _extract_latest_month_day(body_text)
+
+    # Extract latest countdown token from body_text (or timeline[-1] event)
+    latest_cd: str | None = None
+    if body_text:
+        m_cd = _TIDE_COUNTDOWN_RE.search(body_text)
+        if m_cd:
+            latest_cd = m_cd.group(1).strip()
+    if latest_cd is None and tl_list:
+        last_tl = tl_list[-1]
+        m_cd = _TIDE_COUNTDOWN_RE.search(f"{last_tl.get('period', '')} {last_tl.get('event', '')}")
+        if m_cd:
+            latest_cd = m_cd.group(1).strip()
+
+    if isinstance(oaths, dict):
+        for entry in oaths.values():
+            if not isinstance(entry, dict):
+                continue
+            cond = str(entry.get("conditions") or "").strip()
+            if not cond:
+                continue
+            # Split multi-clause oath text by Chinese semicolon
+            clauses = [c.strip() for c in re.split(r"[；;]+", cond) if c.strip()]
+            kept: list[str] = []
+            for clause in clauses:
+                # 1) Prune clauses tied to an earlier calendar date than latest_date
+                if latest_date is not None and "灵气潮汐" not in clause:
+                    c_date = _extract_latest_month_day(clause)
+                    if c_date is not None and c_date < latest_date:
+                        continue
+                # 2) Sync spirit-tide countdown with latest value
+                if "灵气潮汐" in clause and latest_cd:
+                    if _TIDE_COUNTDOWN_RE.search(clause):
+                        clause = _TIDE_COUNTDOWN_RE.sub(f"倒计时{latest_cd}", clause)
+                    else:
+                        clause = f"{clause}（倒计时{latest_cd}）"
+                kept.append(clause)
+            entry["conditions"] = "；".join(kept)
+
+    if isinstance(deadlines, dict) and latest_date is not None:
+        for entry in deadlines.values():
+            if not isinstance(entry, dict):
+                continue
+            if str(entry.get("status") or "active") != "active":
+                continue
+            blob = f"{entry.get('trigger', '')} {entry.get('due_at', '')}"
+            d_date = _extract_latest_month_day(blob)
+            if d_date is not None and d_date < latest_date and "灵气潮汐" not in blob:
+                entry["status"] = "expired"
+                entry["overdue"] = False
+                entry["due_at"] = "已过期"
+
+
 def apply_changes(
     prev: FactSnapshot, changes: list[Change], *, chapter_num: int = 1
 ) -> FactSnapshot:
@@ -572,7 +675,10 @@ def apply_changes(
                 change.character_id, CharacterState().model_dump()
             )
             if change.realm is not None:
-                state["realm"] = change.realm
+                state["realm"] = _enforce_monotonic_preload(
+                    str(state.get("realm") or ""),
+                    change.realm,
+                )
             if change.psychological is not None:
                 state["psychological"] = change.psychological
             if change.key_event is not None:
@@ -653,6 +759,14 @@ def apply_changes(
             ).model_dump()
 
         elif kind == "time_advance":
+            max_existing_ch = max(
+                (int(t.get("chapter_num") or 0) for t in data["timeline"] if isinstance(t, dict)),
+                default=0,
+            )
+            incoming_ch = int(change.chapter_num or 0)
+            # Never allow timeline anchor to regress to an earlier chapter number.
+            if max_existing_ch > 0 and incoming_ch < max_existing_ch:
+                continue
             data["timeline"].append(
                 TimelineEvent(
                     chapter_num=change.chapter_num,
@@ -725,6 +839,7 @@ def apply_changes(
         elapsed_hours=elapsed_hours_total if elapsed_hours_total > 0 else None,
         explicitly_updated_ids=explicitly_updated_deadlines,
     )
+    reconcile_oaths_and_tide_countdown(data)
 
     # Ensure every dimension has a well-typed shape even when untouched.
     data.setdefault("character_appearances", {})
