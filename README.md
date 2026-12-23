@@ -3,7 +3,7 @@
 长篇网文 AI 协同创作台（面向长篇连载的状态账本、流式正文、旁路审校与三级大纲工作台）。  
 关联 companion MCP 服务：`novel-radar`（负责榜单快照采集、高频梗提取与风格档案草拟；本仓库通过 [`contracts/trend_style_profile.schema.json`](./contracts/trend_style_profile.schema.json) 契约消费风格档案）。
 
-> **当前基线**：`main` @ `750a6ac`（最新标签：`v1.1.0-w6`，前序：`v0.1.0-ma` / `v1.0.0-mvp` / `v1.0.1` / `v1.0.2`）
+> **当前基线**：`main` @ `483e7b6`（最新标签：`v1.1.1`，前序：`v0.1.0-ma` / `v1.0.0-mvp` / `v1.0.1` / `v1.0.2` / `v1.1.0-w6`）
 
 ---
 
@@ -21,16 +21,16 @@ novel-platform/
 ├── frontend/             # React 18 SPA（TipTap 编辑器、侧栏工作台、大纲抽屉、开书向导）
 ├── contracts/            # 【只读契约】schema.sql、openapi.yaml、mcp_schema.json、JSON Schema
 ├── evals/                # 一致性/节奏评测集与 HNSW 压测脚本（run_eval.py、benchmark_hnsw.py）
-├── docs/                 # 设计规格与阶段计划（docs/plans/）
+├── docs/                 # 设计规格与阶段计划（docs/plans/v1.5-prewriting-and-outline-spec.md 等）
 ├── docker-compose.yml    # 本地中间件与容器编排（postgres / redis / minio / api / worker）
 ├── start-dev.bat         # Windows 一键启动脚本（中间件 + Worker + FastAPI + Vite LIVE）
 ├── AGENTS.md             # 【只读】项目工程红线与核心架构约束
-└── HANDOFF.md            # 交接说明与历史基线记录
+└── HANDOFF.md            # 交接说明、测试基线与剩余技术债
 ```
 
 ---
 
-## 2. 核心功能里程碑（W1–W6）
+## 2. 核心功能里程碑（W1–W6 & v1.1.1）
 
 | 里程碑 | 核心能力 |
 | --- | --- |
@@ -39,21 +39,50 @@ novel-platform/
 | **W4 (Trend Profile)** | `TrendStyleProfile` 契约、PUA/禁用词防护、切片注入、不变量重写、节奏评测与 3 步式开书档案草拟 HITL |
 | **W5 (Start Modes & Templates)** | **4 种开书模式**（`plan` / `guided` / `free` / `template`，其中快速自由开书零 LLM 耗时）与**实证模板库**（`book_templates` 契约与 `v17` 表结构） |
 | **W6 (v1.1.0-w6)** | **逐字流式**体验优化（`stream_bus.py`）、**去 AI 味虚线高亮**（`SidecarHighlightExtension.ts` + 旁路审校面板）、**15 维账本快照一键重同步**（含 LLM 超时防护与 RAG 切片异步入队重建，避免阻塞 HTTP）、**硬防穿帮与信息差边界**校验、**滚动续批 L3 细纲**、**章尾钩子 3 选 1**、**Checkpoint 体检**与 `v18`（`scene_type` / checkpoints）迁移 |
+| **v1.1.1 (`750a6ac..483e7b6`)** | 详见下方最新合入说明 |
 
-> 热修说明（`750a6ac`）：`POST /api/v1/books/{book_id}/chapters/{num}/snapshot/resync` 已移除推理模型易触发空返回的 `max_tokens` 硬上限，保留 `reasoning_effort="low"`、`75s/85s` 超时防护及失败日志预览；非 Mock 模式下 RAG `lore_chunks` 重建自动异步入队 ARQ Worker；前端 `studioMappers.ts` 已美化 03/04 维度的旧版 JSON 花括号展示。
+### `750a6ac` 之后已合入改动摘要
+
+- **`8bc64fd` 零 LLM 连续性硬校验 + 有界局部 Patch 修订**：新增 `continuity.py`（`timeline_regression` / `counter_regression` / `state_conflict`）与 `patch.py`（`POST /api/v1/books/{book_id}/chapters/{num}/review/patch`，仅传冲突句前后各 2 句 + 一条账本真值，返回严格 5 字段 JSON），前端复用 W6-M1 虚线高亮、精确「定位」与无抖动一键替换。
+- **`ab64a0c` 快照重同步护栏与 15 维展示美化**：`reducer.py` / `resync.py` 增加 01 时间锚点防回退、06 `预载进度 XX%` 单调不减、13 灵气潮汐倒计时同步与过期限时项清理；`studioMappers.ts` 美化 05/07/11/13/15 维度，过滤空壳 `N*` / `FAC*` / `O*` / `D*` 占位与 `known_by:[]` 裸字段。
+- **`b8c8d24` Checkpoint 卷摘要与续批标题优化**：反查 `C* / ITEM* / F* / FAC*` 裸 ID 为中文名称、去重 `第5章(第5章)` 章名；`extend` 续批生成具象章名与真实卷核心矛盾/高潮描述。
+- **`ef2767c` 草稿 L3 大纲删除与批量清理**：新增 `DELETE /api/v1/books/{book_id}/outline/chapters/{num}` 与 `POST /api/v1/books/{book_id}/outline/chapters/batch-delete`（严格保护已发布/有正文内容）；前端 `OutlineStudioDrawer.tsx` 增加悬停单删与顶部「批量清理待撰写」确认面板；修复持有物误映射为「主角」及章名半截动词/裸 ID 拼接问题。
+- **`17b16b2` 前端白屏修复**：将 `OutlineStudioDrawer.tsx` 中批量清理相关的 `useState` / `useMemo` 移至 `if (!isOpen) return null` 之前。
+- **`483e7b6` (`v1.1.1`) 人物树与首行标题小修**：前后端兼容处理 L1 生态人物树 `traits` / `secret_or_flaw`，字符串不再按单字拆成顿号（并还原历史单字数组）；`sanitize_prose_markdown()` 剥离正文首行重复的 `【第 X 章 ……】` 标题。
+
+> 更早热修说明（`750a6ac`）：`POST /api/v1/books/{book_id}/chapters/{num}/snapshot/resync` 已移除推理模型易触发空返回的 `max_tokens` 硬上限，保留 `reasoning_effort="low"`、`75s/85s` 超时防护及失败日志预览；非 Mock 模式下 RAG `lore_chunks` 重建自动异步入队 ARQ Worker。
 
 ---
 
-## 3. 本地启动与常用命令
+## 3. 本地启动与数据库迁移
+
+### 数据库迁移现状（重要）
+
+仓库当前同时保留 **幂等增量 SQL** 与 **Alembic 版本脚本**（双轨）：
+
+| 版本 | 增量 SQL (`backend/migrations/`) | Alembic (`backend/migrations/versions/`) |
+| --- | --- | --- |
+| `v15` | `v15_prewriting_outline.sql` | `0001_v15_prewriting_and_outline.py` |
+| `v16` | `v16_trend_style_profile.sql` | `0002_v16_trend_style_profile.py` |
+| `v17` | `v17_book_templates.sql` | `0003_v17_book_templates.py` |
+| `v18` | `v18_w6_scene_type_and_checkpoints.sql` | `0004_v18_w6_scene_type_and_checkpoints.py` |
+
+- **`start-dev.bat` 目前仅自动幂等执行 `v15` / `v16` / `v17` 增量 SQL，尚未包含 `v18`**。
+- 首次拉库或升级到当前 HEAD 后，请先执行一次：
+
+```powershell
+cd backend
+uv run alembic upgrade head
+```
+
+> 若旧开发库此前已通过增量 SQL 手动建过 `v15`–`v17` 表，请确保 `alembic_version` 与表结构状态一致（或按需手动执行 `backend/migrations/v18_w6_scene_type_and_checkpoints.sql` 后对齐 Alembic revision）。
 
 ### 方式 A：Windows 一键启动（开发态 LIVE）
 
 ```powershell
-# 启动 PostgreSQL / Redis / MinIO，并在 3 个独立窗口启动 ARQ Worker、FastAPI (:8000)、Vite (:5173)
+# 启动 PostgreSQL / Redis / MinIO，执行 v15-v17 DDL，并在 3 个独立窗口启动 ARQ Worker、FastAPI (:8000)、Vite (:5173)
 .\start-dev.bat
 ```
-
-> 说明：`start-dev.bat` 目前会自动幂等执行 `v15` / `v16` / `v17` 增量 SQL；若拉取了最新 `v18` 变更，请先执行一次 `alembic upgrade head`。
 
 ### 方式 B：手动分步启动
 
@@ -82,6 +111,10 @@ cd backend && uv run pytest -q
 
 # 前端类型检查与生产构建
 npm --prefix frontend run build
+
+# 后端路由变更后同步 OpenAPI 与前端类型
+cd backend && uv run python export_openapi.py
+npm --prefix frontend run gen:api
 
 # 健康检查
 curl http://127.0.0.1:8000/health
@@ -120,4 +153,4 @@ python evals/benchmark_hnsw.py
 
 新接手的开发者或 AI Agent 动手前请先阅读：
 - [`AGENTS.md`](./AGENTS.md) — 完整技术栈红线、目录隔离与核心架构约束
-- [`HANDOFF.md`](./HANDOFF.md) — 项目交接背景、测试基线与历史踩坑说明
+- [`HANDOFF.md`](./HANDOFF.md) — 项目交接背景、测试基线与当前剩余待办

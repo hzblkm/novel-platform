@@ -1,8 +1,8 @@
 # Project Handoff Guide (HANDOFF.md)
 
 > **项目**：墨衡 Novel Platform（长篇网文 AI 写作平台）  
-> **仓库路径**：`D:\workspace\novel-platform`  
-> **当前基线**：`main` 分支（最新里程碑标签：`v1.0.2`，前序标签：`v0.1.0-ma`、`v1.0.0-mvp`、`v1.0.1`）  
+> **仓库路径**：`D:\workspace\novel-platform`（GitHub：`hzblkm/novel-platform`，当前可见性：**PUBLIC**）  
+> **当前基线**：`main` @ `483e7b6`（最新里程碑标签：**`v1.1.1`**；前序标签：`v0.1.0-ma`、`v1.0.0-mvp`、`v1.0.1`、`v1.0.2`、`v1.1.0-w6`）  
 > **面向对象**：接手本项目的后续开发者或 AI Agent（如 Orca）
 
 ---
@@ -13,45 +13,83 @@
 
 1. [`AGENTS.md`](./AGENTS.md) — 技术栈红线、目录隔离规范、核心架构约束
 2. [`contracts/schema.sql`](./contracts/schema.sql) — PostgreSQL 16 + `pgvector`（1024 维）关系与向量表结构
-3. [`contracts/openapi.yaml`](./contracts/openapi.yaml) — 19 个 REST / SSE 接口契约
-4. [`contracts/mcp_schema.json`](./contracts/mcp_schema.json) — 8 个官方 MCP 工具契约
+3. [`contracts/openapi.yaml`](./contracts/openapi.yaml) — REST / SSE 接口契约
+4. [`contracts/mcp_schema.json`](./contracts/mcp_schema.json) — 官方 MCP 工具契约
+5. [`docs/plans/v1.5-prewriting-and-outline-spec.md`](./docs/plans/v1.5-prewriting-and-outline-spec.md) — 立项策划台与三级大纲扩展规格
 
 ---
 
-## 2. 当前项目状态与已验收里程碑
+## 2. 当前项目状态与已验收里程碑（W1–W6 & v1.1.1）
 
 ### 后端 (`backend/`)
 - **技术栈**：Python 3.12 + FastAPI + SQLAlchemy 2.0 (async) + Alembic + ARQ (Redis) + LiteLLM + 官方 Python `mcp` SDK
-- **核心能力**：
-  - 6 节点可断点续传写作 DAG（`rag_retrieve → outline_gen → wait_confirm → chapter_draft → hard_gates → sidecar_semantic_deslop → ledger_commit`），`workflows.step_artifacts` 为唯一真相源；
-  - 15 维 `fact_snapshots` 确定性归约器（[`backend/app/modules/ledger/reducer.py`](./backend/app/modules/ledger/reducer.py)），已内置代码围栏容错、伏笔单调防回退、空壳 `location_features` 过滤与 `conflict_progress` 状态字面量过滤；
-  - RRF 混合检索（`jieba` 分词 GIN `tsv` + BGE-M3 1024 维 HNSW），实测千万字语料 P95 `132.17ms`；内置 Embedding `429` 指数退避重试（`2s/4s/8s`）与纯全文检索自动降级；
-  - 全量业务 REST API（作品/世界观/章节 CRUD、15 维快照与 `open_loops` 校准、`If-Match` 409 乐观锁、历史章节改写标脏与异步重算 `lore_chunks`、Lore 资料切块入库、BYOK AES-256-GCM 加密与脱敏掩码）；
-  - 官方 Streamable HTTP MCP Server（挂载 `/mcp/`，8 个工具含 `confirm_workflow`，Bearer Token 鉴权）。
-- **测试状态**：`uv run pytest -q` → **47 passed**（测试夹具自动隔离至独立 `novel_test` 数据库，绝不清空本地开发库 `novel_db`）。
+- **核心能力（已合入 `main`）**：
+  - **MVP / v1.0–v1.0.2**：
+    - 6 节点可断点续传写作 DAG（`rag_retrieve → outline_gen → wait_confirm → chapter_draft → hard_gates → sidecar_semantic_deslop → ledger_commit`），`workflows.step_artifacts` 为唯一真相源；
+    - 15 维 `fact_snapshots` 确定性归约器（[`backend/app/modules/ledger/reducer.py`](./backend/app/modules/ledger/reducer.py)），内置代码围栏容错、伏笔单调防回退、空壳 `location_features` 过滤与 `conflict_progress` 状态字面量过滤；
+    - RRF 混合检索（`jieba` 分词 GIN `tsv` + BGE-M3 1024 维 HNSW），实测千万字语料 P95 `132.17ms`；内置 Embedding `429` 指数退避重试（`2s/4s/8s`）与纯全文检索自动降级；
+    - 全量业务 REST API（作品/世界观/章节 CRUD、15 维快照与 `open_loops` 校准、`If-Match` 409 乐观锁、历史章节改写标脏与异步重算 `lore_chunks`、Lore 资料切块入库、BYOK AES-256-GCM 加密与脱敏掩码）；
+    - 官方 Streamable HTTP MCP Server（挂载 `/mcp/`，Bearer Token 鉴权）。
+  - **W1–W3（v1.5 预写与三级大纲）**：三级大纲引擎（L1/L2/L3）与 A/B 分支状态机、Pre-writing Hub 与 4 个蓝图 Skill 插件、门禁豁免与全闭环 E2E 验收测试。
+  - **W4（TrendStyleProfile）**：`TrendStyleProfile` 契约、PUA/禁用词防护、切片注入、不变量重写、节奏评测与 3 步式开书档案草拟 HITL。
+  - **W5（四开书模式与模板库）**：`plan` / `guided` / `free` / `template` 四种开书模式（快速自由开书零 LLM 耗时）及实证模板库（`v17_book_templates.sql`）。
+  - **W6（`v1.1.0-w6`）**：逐字流式体验（`stream_bus.py`）、15 维快照一键重同步（`resync.py`，无 `max_tokens` 硬上限，保留 `reasoning_effort="low"` 与 `75s/85s` 超时防护；非 Mock 模式 RAG 重建异步入队 ARQ Worker）、硬防穿帮与信息差边界校验、滚动续批 L3 细纲、章尾钩子 3 选 1、Checkpoint 体检与 `v18`（`scene_type` / checkpoints）迁移。
+  - **近期增量与热修（`750a6ac..483e7b6` / `v1.1.1`）**：
+    - `8bc64fd`：零 LLM 连续性硬校验（[`continuity.py`](./backend/app/modules/pipeline/continuity.py)：`timeline_regression` / `counter_regression` / `state_conflict`）与有界局部修补（[`patch.py`](./backend/app/modules/pipeline/patch.py)：`POST /api/v1/books/{book_id}/chapters/{num}/review/patch`，仅传冲突前后各 2 句 + 一条账本真值，返回严格 5 字段 JSON）；
+    - `ab64a0c`：快照重同步护栏（01 时间锚点防回退、06 `预载进度 XX%` 单调不减、13 灵气潮汐倒计时同步与过期限时项清理）；
+    - `b8c8d24`：Checkpoint 卷摘要反查 `C*/ITEM*/F*/FAC*` 中文名、去重 `第5章(第5章)`，续批生成具象章名与卷核心矛盾/高潮设计；
+    - `ef2767c`：草稿 L3 大纲单删（`DELETE /api/v1/books/{book_id}/outline/chapters/{num}`）与批量清理（`POST /api/v1/books/{book_id}/outline/chapters/batch-delete`），严禁删除已发布/有正文内容；修复 `item_states` 误映射 `"主角"` 及章名半截动词/裸 ID；
+    - `483e7b6`：`service.py` `_coerce_traits()` 防止将字符串 `traits` 拆成单字列表（并兼容还原历史单字数组）；`dag.py` `sanitize_prose_markdown()` 剥离正文首行重复的 `【第 X 章 ……】` 标题。
+- **测试状态**：
+  - `v1.0.2` 基线全量 `uv run pytest -q` 为 **47 passed**；
+  - `v1.1.1` 新增/变更专项测试（`test_outline_checkpoint_and_extend.py`、`test_snapshot_resync_guards.py`、`test_continuity_and_patch.py`）实测 **18 passed in 5.37s**（隔离库 `novel_test`，绝不清空开发库 `novel_db`）。
 
 ### 前端 (`frontend/`)
 - **技术栈**：React 18 + TypeScript + Vite SPA + TailwindCSS + shadcn/ui + TipTap (ProseMirror) + Zustand + TanStack Query
-- **状态**：`VITE_USE_MOCK=false`（LIVE 模式）已全量直连后端 REST/SSE，无残留 Mock；支持 F5 刷新回显、真流式打字机写入、零光标跳动审校替换、真实 409 冲突弹窗与历史改写标脏预警；`npm --prefix frontend run build` 0 错误通过。
+- **当前状态**：
+  - `VITE_USE_MOCK=false`（LIVE 模式）直连后端 REST/SSE，支持 F5 刷新回显、逐字流式写入、虚线高亮（`SidecarHighlightExtension.ts`）、精确「定位」与零光标跳动一键替换（空 `replacement` 保持禁用）；
+  - 复用上述 UI 接入连续性硬校验告警与局部 Patch 修订；
+  - [`studioMappers.ts`](./frontend/src/services/studioMappers.ts) 已美化 03/04/05/07/11/13/15 维度旧版 JSON / 花括号 / 裸占位展示；
+  - [`OutlineStudioDrawer.tsx`](./frontend/src/features/outline/OutlineStudioDrawer.tsx) 支持待撰写 L3 悬停单删与顶部「批量清理待撰写」确认面板（已于 `17b16b2` 修复 Hooks 顺序白屏）；
+  - [`prewriting.ts`](./frontend/src/api/prewriting.ts) 已兼容字符串与历史单字数组的 `secret_or_flaw` 渲染；
+  - `npm --prefix frontend run build`（`tsc -b && vite build`）**0 错误通过**。
 
 ### 容器与评测 (`docker-compose.yml` / `evals/`)
-- **生产打包**：[`backend/Dockerfile`](./backend/Dockerfile)（多阶段 `uv` 构建，单镜像支持 `api` 与 `worker`）+ [`docker-compose.yml`](./docker-compose.yml)（含 `postgres`、`redis`、`minio`、`api`、`worker` 及完整健康检查）。
-- **评测基准**：100 条一致性评测集实测真实 LLM 综合准确率 `97.0%`（报告见 [`evals/report.md`](./evals/report.md)），千万字 HNSW 压测报告见 [`evals/hnsw_report.md`](./evals/hnsw_report.md)。
+- **生产打包**：[`backend/Dockerfile`](./backend/Dockerfile)（多阶段 `uv` 构建，单镜像支持 `api` 与 `worker`）+ [`docker-compose.yml`](./docker-compose.yml)（含 `postgres`、`redis`、`minio`、`api`、`worker` 及健康检查）。
+- **评测基准**：100 条一致性评测集实测真实 LLM 综合准确率 `97.0%`（[`evals/report.md`](./evals/report.md)），千万字 HNSW 压测报告见 [`evals/hnsw_report.md`](./evals/hnsw_report.md)。
 
 ### 本地实测数据 (`novel_db`)
 - 测试作品《问道沧溟》（`book_id` & `workspace_id`: `00000000-0000-4000-8000-000000000001`）已完成第 42–45 章真机连载、15 维快照归约与底账校准。
 
 ---
 
-## 3. 常用开发、测试与部署命令（PowerShell）
+## 3. 明确剩余待办与已知风险 / 技术债
+
+1. **数据库迁移双轨 + `start-dev.bat` 未覆盖 `v18`**：
+   - `backend/migrations/` 同时维护 `v15`–`v18` 增量 `.sql` 与 Alembic `versions/0001`–`0004`；
+   - [`start-dev.bat`](./start-dev.bat) 目前仅自动执行 `v15` / `v16` / `v17` 增量 SQL，**尚未执行 `v18` 或 `alembic upgrade head`**。建议后续统一收敛到 `uv run alembic upgrade head`（或补上 `v18` 幂等执行）。
+2. **ARQ Worker 无热重载**：
+   - 修改 `backend/` 代码后，FastAPI（`--reload`）会自动重载，但 **ARQ Worker 必须手动重启**才能加载新代码（如 `recompute_lore_chunks` 异步向量重建）。
+3. **历史分支与 Worktree 清理**：
+   - 本地与远程仍保留多条历史分支待确认后归档/清理：`feat/backend-core`、`feat/frontend-ui`、`feat/ma-integration`、`feat/w3-fullstack-persistence` 及本地 worktree 分支 `hzblkm/w1-outline` ~ `hzblkm/w6-consistency-and-ux`。
+4. **全量 pytest 基线复跑**：
+   - 近期仅针对变更模块跑了 18 条专项单测；合入较大改动或发版前建议在 `LLM_MOCK_MODE=true` 下执行一次全量 `uv run pytest -q` 更新最新通过数。
+5. **公开仓库安全意识**：
+   - `hzblkm/novel-platform` 当前为 **`PUBLIC`** 仓库，提交前务必确认不包含 `.env`、`frontend/.env.local`、私钥或任何明文 API Key。
+
+---
+
+## 4. 常用开发、测试与部署命令（PowerShell）
 
 ### 环境准备
 - 根目录 `.env` 已被 `.gitignore` 忽略（严禁提交）；新机器部署请复制 [`.env.example`](./.env.example) 为 `.env` 并填入真实的 `DEFAULT_LLM_API_KEY`、`EMBEDDING_API_KEY`、`MCP_DEV_TOKEN` 与 `ENCRYPTION_SECRET_KEY`。
 
 ### 本地三件套一键启动（开发态）
 ```powershell
-# 双击或命令行运行，自动起中间件并在 3 个独立窗口常驻启动 ARQ / FastAPI / Vite (LIVE)
+# 双击或命令行运行，自动起中间件、执行 v15-v17 DDL，并在 3 个独立窗口常驻启动 ARQ / FastAPI / Vite (LIVE)
 .\start-dev.bat
+# 若拉取了 v18 变更，请先执行：
+cd D:\workspace\novel-platform\backend && uv run alembic upgrade head
 ```
 
 ### 手动分步启动
@@ -59,17 +97,21 @@
 # 1. 启动中间件
 docker compose up -d postgres redis minio
 
-# 2. ARQ Worker（后端代码修改后需手动重启）
+# 2. 执行迁移（确保 v15-v18 全部到位）
+cd D:\workspace\novel-platform\backend
+uv run alembic upgrade head
+
+# 3. ARQ Worker（后端代码修改后需手动重启）
 cd D:\workspace\novel-platform\backend
 $env:LITELLM_LOCAL_MODEL_COST_MAP="True"
 uv run arq app.workers.WorkerSettings
 
-# 3. FastAPI 后端（http://127.0.0.1:8000，含 /mcp/）
+# 4. FastAPI 后端（http://127.0.0.1:8000，含 /mcp/）
 cd D:\workspace\novel-platform\backend
 $env:LITELLM_LOCAL_MODEL_COST_MAP="True"
 uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
-# 4. Vite 前端（http://127.0.0.1:5173，LIVE 模式）
+# 5. Vite 前端（http://127.0.0.1:5173，LIVE 模式）
 cd D:\workspace\novel-platform\frontend
 $env:VITE_USE_MOCK="false"
 $env:VITE_API_BASE_URL="http://127.0.0.1:8000"
@@ -96,27 +138,27 @@ cd D:\workspace\novel-platform\backend
 uv run python export_openapi.py
 npm --prefix D:\workspace\novel-platform\frontend run gen:api
 
-# 官方 MCP Server 8 工具真机联调自检
+# 官方 MCP Server 真机联调自检
 cd D:\workspace\novel-platform\backend
 uv run python scripts/verify_mcp_live.py --base-url http://127.0.0.1:8000
 ```
 
 ---
 
-## 4. MCP 接入信息
+## 5. MCP 接入信息
 
 - **Endpoint**：`http://127.0.0.1:8000/mcp/`（Streamable HTTP，请求头需带 `Accept: application/json, text/event-stream`）
 - **鉴权头**：`Authorization: Bearer <MCP_DEV_TOKEN>`（值见本地 `.env`）
-- **已暴露 8 个工具**：
+- **核心工具**：
   - 同步短工具：`query_lorebook`、`get_world_state`、`check_consistency_gates`、`deslop_text`、`confirm_workflow`、`get_workflow_status`
   - 异步长工具：`create_book_outline`、`write_next_chapter`（立即返回 `workflow_id`）
 
 ---
 
-## 5. 关键工程约定与避坑清单
+## 6. 关键工程约定与避坑清单
 
 1. **ARQ Worker 无热重载**：修改 `backend/` 代码后，FastAPI（`--reload`）会自动重载，但 **ARQ Worker 必须手动重启**才能加载新代码。
 2. **多租户与乐观锁**：所有业务表强制携带 `workspace_id`、`created_by`、`version`，写接口必须校验 `If-Match` 并在版本不匹配时返回 `409`。
-3. **归约器守护测试**：修改 `backend/app/modules/ledger/reducer.py` 后务必执行 `test_reducer_guards.py` 与 `test_v1_0_1_hotfix.py`，确保空壳过滤、状态词过滤、围栏容错与伏笔单调性不被破坏。
+3. **归约器与 resync 守护测试**：修改 `backend/app/modules/ledger/reducer.py` 或 `resync.py` 后务必执行 `test_reducer_guards.py`、`test_v1_0_1_hotfix.py` 与 `test_snapshot_resync_guards.py`，确保空壳过滤、状态词过滤、围栏容错、伏笔单调性、01 时间防回退、06 预载进度单调不减与 13 倒计时同步不被破坏。
 4. **安全与密钥**：BYOK Key 仅以 AES-256-GCM 密文存入 `user_api_keys`，API 仅返回脱敏掩码；严禁将 `.env` 或 `evals/stress_corpus/` 提交到 Git。
-5. **旁路门禁不阻塞主链路**：`sidecar_node` 设有 `120s` 硬超时保底，超时自动跳过并落库正文与 15 维快照。
+5. **旁路门禁不阻塞主链路**：`sidecar_node` 设有硬超时保底，超时自动跳过并落库正文与 15 维快照；局部 Patch 接口严禁传入整章正文。
