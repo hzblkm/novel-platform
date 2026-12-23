@@ -2,7 +2,7 @@
 
 > **项目**：墨衡 Novel Platform（长篇网文 AI 写作平台）  
 > **仓库路径**：`D:\workspace\novel-platform`（GitHub：`hzblkm/novel-platform`，当前可见性：**PUBLIC**）  
-> **当前基线**：`main` @ `483e7b6`（最新里程碑标签：**`v1.1.1`**；前序标签：`v0.1.0-ma`、`v1.0.0-mvp`、`v1.0.1`、`v1.0.2`、`v1.1.0-w6`）  
+> **当前基线**：`main` @ `7150395`（最新里程碑标签：**`v1.1.2`**；前序标签：`v0.1.0-ma`、`v1.0.0-mvp`、`v1.0.1`、`v1.0.2`、`v1.1.0-w6`、`v1.1.1`）  
 > **面向对象**：接手本项目的后续开发者或 AI Agent（如 Orca）
 
 ---
@@ -19,7 +19,7 @@
 
 ---
 
-## 2. 当前项目状态与已验收里程碑（W1–W6 & v1.1.1）
+## 2. 当前项目状态与已验收里程碑（W1–W6 & v1.1.2）
 
 ### 后端 (`backend/`)
 - **技术栈**：Python 3.12 + FastAPI + SQLAlchemy 2.0 (async) + Alembic + ARQ (Redis) + LiteLLM + 官方 Python `mcp` SDK
@@ -40,9 +40,14 @@
     - `b8c8d24`：Checkpoint 卷摘要反查 `C*/ITEM*/F*/FAC*` 中文名、去重 `第5章(第5章)`，续批生成具象章名与卷核心矛盾/高潮设计；
     - `ef2767c`：草稿 L3 大纲单删（`DELETE /api/v1/books/{book_id}/outline/chapters/{num}`）与批量清理（`POST /api/v1/books/{book_id}/outline/chapters/batch-delete`），严禁删除已发布/有正文内容；修复 `item_states` 误映射 `"主角"` 及章名半截动词/裸 ID；
     - `483e7b6`：`service.py` `_coerce_traits()` 防止将字符串 `traits` 拆成单字列表（并兼容还原历史单字数组）；`dag.py` `sanitize_prose_markdown()` 剥离正文首行重复的 `【第 X 章 ……】` 标题。
+  - **近期增量与发版（`0a5c43e..7150395` / `v1.1.2`）**：
+    - `0a5c43e`：升级 [`single_deconstruct.py`](./backend/app/plugins/skills/single_deconstruct.py) 支持批量导入前 20–30 章明文正文（`MAX_BATCH_CHAPTERS = 30`），零 LLM 提取并输出 `deconstruction_notes["empirical_metrics"]`（黄金三章落点、高潮周期、金手指代价曲线、对话占比与句长指纹）；
+    - `c39bbd3`：新增轻量商业书名与简介生成器；
+    - `40e4c5f`：[`start-dev.bat`](./start-dev.bat) 统一收口为等待 PostgreSQL 就绪后执行幂等 `uv run alembic upgrade head` + `uv run alembic current`（覆盖 `0001`–`0004` / `v15`–`v18`），失败即中止启动以防 schema 漂移；
+    - `7150395`：打通 `empirical_metrics` 与 `TrendStyleProfile` 前后端联动：[`service.py`](./backend/app/modules/trend_profile/service.py) `build_profile_draft_from_kit()` 自动映射实证指标至文风画像草稿（向后兼容）；前端 [`IdeationWorkshopTab.tsx`](./frontend/src/features/prewriting/IdeationWorkshopTab.tsx) 新增 4 项结构化实证指标卡与「应用到文风画像」按钮（复用 `FreezeProfileModal`）。
 - **测试状态**：
-  - `v1.0.2` 基线全量 `uv run pytest -q` 为 **47 passed**；
-  - `v1.1.1` 新增/变更专项测试（`test_outline_checkpoint_and_extend.py`、`test_snapshot_resync_guards.py`、`test_continuity_and_patch.py`）实测 **18 passed in 5.37s**（隔离库 `novel_test`，绝不清空开发库 `novel_db`）。
+  - `v1.1.2` 全量 `LLM_MOCK_MODE=true` `pytest app/tests -q` 实测 **123 passed in 62.91s**（覆盖批量拆书、书名简介、TrendStyleProfile、连续性校验等；隔离库 `novel_test`，绝不清空开发库 `novel_db`）；
+  - `alembic current`：`0004_v18_w6_scene_checkpoints (head)`，无漂移。
 
 ### 前端 (`frontend/`)
 - **技术栈**：React 18 + TypeScript + Vite SPA + TailwindCSS + shadcn/ui + TipTap (ProseMirror) + Zustand + TanStack Query
@@ -65,16 +70,11 @@
 
 ## 3. 明确剩余待办与已知风险 / 技术债
 
-1. **数据库迁移双轨 + `start-dev.bat` 未覆盖 `v18`**：
-   - `backend/migrations/` 同时维护 `v15`–`v18` 增量 `.sql` 与 Alembic `versions/0001`–`0004`；
-   - [`start-dev.bat`](./start-dev.bat) 目前仅自动执行 `v15` / `v16` / `v17` 增量 SQL，**尚未执行 `v18` 或 `alembic upgrade head`**。建议后续统一收敛到 `uv run alembic upgrade head`（或补上 `v18` 幂等执行）。
-2. **ARQ Worker 无热重载**：
+1. **ARQ Worker 无热重载**：
    - 修改 `backend/` 代码后，FastAPI（`--reload`）会自动重载，但 **ARQ Worker 必须手动重启**才能加载新代码（如 `recompute_lore_chunks` 异步向量重建）。
-3. **历史分支与 Worktree 清理**：
-   - 本地与远程仍保留多条历史分支待确认后归档/清理：`feat/backend-core`、`feat/frontend-ui`、`feat/ma-integration`、`feat/w3-fullstack-persistence` 及本地 worktree 分支 `hzblkm/w1-outline` ~ `hzblkm/w6-consistency-and-ux`。
-4. **全量 pytest 基线复跑**：
-   - 近期仅针对变更模块跑了 18 条专项单测；合入较大改动或发版前建议在 `LLM_MOCK_MODE=true` 下执行一次全量 `uv run pytest -q` 更新最新通过数。
-5. **公开仓库安全意识**：
+2. **Worktree 分支归档（可选）**：
+   - `v1.1.2` 发版已清理完全合入 `main` 的 4 个 `feat/*` 历史分支（`feat/backend-core`、`feat/frontend-ui`、`feat/ma-integration`、`feat/w3-fullstack-persistence`）；本地仍保留 `hzblkm/w1-outline` ~ `hzblkm/w6-consistency-and-ux` worktree 分支，如需释放磁盘可后续按需移除 worktree。
+3. **公开仓库安全意识**：
    - `hzblkm/novel-platform` 当前为 **`PUBLIC`** 仓库，提交前务必确认不包含 `.env`、`frontend/.env.local`、私钥或任何明文 API Key。
 
 ---
@@ -86,10 +86,8 @@
 
 ### 本地三件套一键启动（开发态）
 ```powershell
-# 双击或命令行运行，自动起中间件、执行 v15-v17 DDL，并在 3 个独立窗口常驻启动 ARQ / FastAPI / Vite (LIVE)
+# 双击或命令行运行，自动起中间件、执行幂等 alembic upgrade head (0001–0004)，并在 3 个独立窗口常驻启动 ARQ / FastAPI / Vite (LIVE)
 .\start-dev.bat
-# 若拉取了 v18 变更，请先执行：
-cd D:\workspace\novel-platform\backend && uv run alembic upgrade head
 ```
 
 ### 手动分步启动

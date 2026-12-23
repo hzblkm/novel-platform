@@ -3,7 +3,7 @@
 长篇网文 AI 协同创作台（面向长篇连载的状态账本、流式正文、旁路审校与三级大纲工作台）。  
 关联 companion MCP 服务：`novel-radar`（负责榜单快照采集、高频梗提取与风格档案草拟；本仓库通过 [`contracts/trend_style_profile.schema.json`](./contracts/trend_style_profile.schema.json) 契约消费风格档案）。
 
-> **当前基线**：`main` @ `483e7b6`（最新标签：`v1.1.1`，前序：`v0.1.0-ma` / `v1.0.0-mvp` / `v1.0.1` / `v1.0.2` / `v1.1.0-w6`）
+> **当前基线**：`main` @ `7150395`（最新标签：`v1.1.2`，前序：`v0.1.0-ma` / `v1.0.0-mvp` / `v1.0.1` / `v1.0.2` / `v1.1.0-w6` / `v1.1.1`）
 
 ---
 
@@ -30,7 +30,7 @@ novel-platform/
 
 ---
 
-## 2. 核心功能里程碑（W1–W6 & v1.1.1）
+## 2. 核心功能里程碑（W1–W6 & v1.1.2）
 
 | 里程碑 | 核心能力 |
 | --- | --- |
@@ -39,9 +39,17 @@ novel-platform/
 | **W4 (Trend Profile)** | `TrendStyleProfile` 契约、PUA/禁用词防护、切片注入、不变量重写、节奏评测与 3 步式开书档案草拟 HITL |
 | **W5 (Start Modes & Templates)** | **4 种开书模式**（`plan` / `guided` / `free` / `template`，其中快速自由开书零 LLM 耗时）与**实证模板库**（`book_templates` 契约与 `v17` 表结构） |
 | **W6 (v1.1.0-w6)** | **逐字流式**体验优化（`stream_bus.py`）、**去 AI 味虚线高亮**（`SidecarHighlightExtension.ts` + 旁路审校面板）、**15 维账本快照一键重同步**（含 LLM 超时防护与 RAG 切片异步入队重建，避免阻塞 HTTP）、**硬防穿帮与信息差边界**校验、**滚动续批 L3 细纲**、**章尾钩子 3 选 1**、**Checkpoint 体检**与 `v18`（`scene_type` / checkpoints）迁移 |
-| **v1.1.1 (`750a6ac..483e7b6`)** | 详见下方最新合入说明 |
+| **v1.1.1 (`750a6ac..483e7b6`)** | 零 LLM 连续性硬校验与局部 Patch、快照重同步护栏、Checkpoint 摘要与续批标题优化、草稿 L3 删除/批量清理、人物树与首行标题小修 |
+| **v1.1.2 (`0a5c43e..7150395`)** | 详见下方最新合入说明 |
 
-### `750a6ac` 之后已合入改动摘要
+### `v1.1.2` 已合入改动摘要
+
+- **`0a5c43e` 批量拆书与实证指标提取**：升级 `single_deconstruct.py` 支持批量导入前 20–30 章明文正文（`MAX_BATCH_CHAPTERS = 30`），零 LLM 提取并输出 4 项结构化指标至 `deconstruction_notes["empirical_metrics"]`：黄金三章落点、高潮周期（小/大高潮间隔章数）、金手指代价曲线、对话占比与句长指纹。
+- **`c39bbd3` 轻量商业书名与简介生成器**：新增商业书名 + 简介生成能力及对应测试。
+- **`40e4c5f` 迁移流程统一收口**：`start-dev.bat` 移除旧的逐条 `psql`（v15–v17）执行方式，统一等待 PostgreSQL 就绪后自动运行幂等 `uv run alembic upgrade head` 并打印 `uv run alembic current`（完整覆盖 `0001`–`0004` / `v15`–`v18`）。
+- **`7150395` 拆书指标 → `TrendStyleProfile` 前后端联动**：`build_profile_draft_from_kit()` 自动将 `empirical_metrics` 映射至 `TrendStyleProfile` 草稿字段（向后兼容）；前端 `IdeationWorkshopTab.tsx` 新增 4 项结构化实证指标卡与「应用到文风画像」一键联动按钮。
+
+### `v1.1.1` 历史改动摘要（`750a6ac..483e7b6`）
 
 - **`8bc64fd` 零 LLM 连续性硬校验 + 有界局部 Patch 修订**：新增 `continuity.py`（`timeline_regression` / `counter_regression` / `state_conflict`）与 `patch.py`（`POST /api/v1/books/{book_id}/chapters/{num}/review/patch`，仅传冲突句前后各 2 句 + 一条账本真值，返回严格 5 字段 JSON），前端复用 W6-M1 虚线高亮、精确「定位」与无抖动一键替换。
 - **`ab64a0c` 快照重同步护栏与 15 维展示美化**：`reducer.py` / `resync.py` 增加 01 时间锚点防回退、06 `预载进度 XX%` 单调不减、13 灵气潮汐倒计时同步与过期限时项清理；`studioMappers.ts` 美化 05/07/11/13/15 维度，过滤空壳 `N*` / `FAC*` / `O*` / `D*` 占位与 `known_by:[]` 裸字段。
@@ -56,31 +64,30 @@ novel-platform/
 
 ## 3. 本地启动与数据库迁移
 
-### 数据库迁移现状（重要）
+### 数据库迁移现状（已统一收口至 Alembic）
 
-仓库当前同时保留 **幂等增量 SQL** 与 **Alembic 版本脚本**（双轨）：
+仓库当前保留 `backend/migrations/v*.sql` 作为归档参考，**运行时迁移已统一收口为幂等 Alembic 版本链**（`0001`–`0004`，完整覆盖 `v15`–`v18`）：
 
-| 版本 | 增量 SQL (`backend/migrations/`) | Alembic (`backend/migrations/versions/`) |
+| 版本 | 归档 SQL (`backend/migrations/`) | Alembic (`backend/migrations/versions/`) |
 | --- | --- | --- |
 | `v15` | `v15_prewriting_outline.sql` | `0001_v15_prewriting_and_outline.py` |
 | `v16` | `v16_trend_style_profile.sql` | `0002_v16_trend_style_profile.py` |
 | `v17` | `v17_book_templates.sql` | `0003_v17_book_templates.py` |
 | `v18` | `v18_w6_scene_type_and_checkpoints.sql` | `0004_v18_w6_scene_type_and_checkpoints.py` |
 
-- **`start-dev.bat` 目前仅自动幂等执行 `v15` / `v16` / `v17` 增量 SQL，尚未包含 `v18`**。
-- 首次拉库或升级到当前 HEAD 后，请先执行一次：
+- **`start-dev.bat` 启动时已自动等待 PostgreSQL 就绪并执行幂等 `uv run alembic upgrade head`**（随后打印 `uv run alembic current`），失败即中止启动以防 schema 漂移。
+- 手动检查或升级命令：
 
 ```powershell
 cd backend
 uv run alembic upgrade head
+uv run alembic current
 ```
-
-> 若旧开发库此前已通过增量 SQL 手动建过 `v15`–`v17` 表，请确保 `alembic_version` 与表结构状态一致（或按需手动执行 `backend/migrations/v18_w6_scene_type_and_checkpoints.sql` 后对齐 Alembic revision）。
 
 ### 方式 A：Windows 一键启动（开发态 LIVE）
 
 ```powershell
-# 启动 PostgreSQL / Redis / MinIO，执行 v15-v17 DDL，并在 3 个独立窗口启动 ARQ Worker、FastAPI (:8000)、Vite (:5173)
+# 启动 PostgreSQL / Redis / MinIO，自动执行 alembic upgrade head (0001–0004)，并在 3 个独立窗口启动 ARQ Worker、FastAPI (:8000)、Vite (:5173)
 .\start-dev.bat
 ```
 
