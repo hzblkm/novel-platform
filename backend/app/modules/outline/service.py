@@ -33,6 +33,8 @@ from app.modules.outline.schemas import (
     CharacterTreeData,
     CheckpointRequest,
     CheckpointResponse,
+    DeleteOutlineChaptersRequest,
+    DeleteOutlineChaptersResponse,
     ExtendOutlineRequest,
     ExtendOutlineResponse,
     FactionBond,
@@ -1481,6 +1483,29 @@ async def switch_branch_mode(
 
 _BARE_ENTITY_ID_RE = re.compile(r"\b(?:ITEM|FAC|C|F|L|O|D)\d{1,4}\b")
 _CHAPTER_NUM_PREFIX_RE = re.compile(r"^第\s*(\d+)\s*章(?:\s*[·:：\-—]?\s*(.*))?$")
+_INVALID_ITEM_PLACEHOLDERS = frozenset(
+    {"主角", "经济与消耗品", "核心持有物", "未知", "暂无", "active", "changed", "pending"}
+)
+_DANGLING_SUFFIX_RE = re.compile(r"(?:的是|出来是|来是|的是|的|了|是|把|被|在|对|向|与|和|及|却|便|就|又)$")
+
+
+def _is_bare_entity_id(text: str) -> bool:
+    return bool(re.fullmatch(r"(?:ITEM|FAC|C|F|L|O|D|N|S)\d{1,4}", (text or "").strip()))
+
+
+def _is_clean_cn_name(text: str, *, min_len: int = 2, max_len: int = 12) -> bool:
+    s = (text or "").strip()
+    if not s or len(s) < min_len or len(s) > max_len:
+        return False
+    if "{" in s or "}" in s or '"' in s or "relations" in s:
+        return False
+    if _is_bare_entity_id(s) or _BARE_ENTITY_ID_RE.search(s):
+        return False
+    if re.fullmatch(r"[A-Za-z0-9_\-\s]+", s):
+        return False
+    if s in _INVALID_ITEM_PLACEHOLDERS:
+        return False
+    return True
 
 
 def _extract_entity_name_map(
@@ -1490,7 +1515,7 @@ def _extract_entity_name_map(
     """Build best-effort code -> Chinese name map from snapshot facts & open_loops."""
     mapping: dict[str, str] = {}
 
-    def _register_from_label(raw_key: str, fallback_text: str = "") -> None:
+    def _register_from_label(raw_key: str, fallback_text: str = "", *, allow_fallback: bool = True) -> None:
         key = (raw_key or "").strip()
         if not key or "{" in key or '"' in key or "relations" in key:
             return
@@ -1498,47 +1523,50 @@ def _extract_entity_name_map(
         m_wrap = re.match(r"^([\u4e00-\u9fa5A-Za-z0-9·]{2,16})\s*[（(]((?:ITEM|FAC|C|F|L|O|D)\d{1,4})[）)]", key)
         if m_wrap:
             cn_name, code = m_wrap.group(1).strip(), m_wrap.group(2).strip()
-            mapping.setdefault(code, cn_name)
+            if _is_clean_cn_name(cn_name):
+                mapping.setdefault(code, cn_name)
             return
         # Pattern 2: "C01 陈默" or "C01:陈默"
         m_lead = re.match(r"^((?:ITEM|FAC|C|F|L|O|D)\d{1,4})\s*[:：·\-\s]+([\u4e00-\u9fa5]{2,12})", key)
         if m_lead:
             code, cn_name = m_lead.group(1).strip(), m_lead.group(2).strip()
-            mapping.setdefault(code, cn_name)
+            if _is_clean_cn_name(cn_name):
+                mapping.setdefault(code, cn_name)
             return
-        # Pattern 3: bare code key with descriptive fallback text
-        if re.fullmatch(r"(?:ITEM|FAC|C|F|L|O|D)\d{1,4}", key) and fallback_text:
+        # Pattern 3: bare code key with descriptive fallback text (NEVER use holder for item_states!)
+        if allow_fallback and re.fullmatch(r"(?:ITEM|FAC|C|F|L|O|D)\d{1,4}", key) and fallback_text:
             clean_fb = re.sub(r"[，。；：、（）()\[\]{}\"'`]+.*$", "", fallback_text.strip())
-            if 2 <= len(clean_fb) <= 14 and not re.fullmatch(r"[A-Za-z0-9_\-]+", clean_fb):
+            if _is_clean_cn_name(clean_fb, min_len=2, max_len=14):
                 mapping.setdefault(key, clean_fb)
 
     for lr in loop_rows or []:
         code = str(lr.get("code") or "").strip()
         title = str(lr.get("title") or "").strip()
-        if code and title and title != code and not re.fullmatch(r"[A-Za-z0-9_\-]+", title):
+        if code and title and title != code and _is_clean_cn_name(title, max_len=20):
             mapping.setdefault(code, title)
 
     parsed = _parse_json(raw_facts, {})
     if isinstance(parsed, dict):
-        for section, text_keys in (
-            ("character_states", ("key_event", "psychological", "realm")),
-            ("item_states", ("holder", "status")),
-            ("foreshadowing", ("note",)),
-            ("location_states", ("status", "trigger_event")),
-            ("faction_states", ("status", "trigger_event")),
+        # Note: item_states intentionally omits `holder` to avoid mapping ITEM* -> "主角"
+        for section, text_keys, allow_fb in (
+            ("character_states", ("key_event", "psychological", "realm"), True),
+            ("item_states", (), False),
+            ("foreshadowing", ("note",), True),
+            ("location_states", ("status", "trigger_event"), True),
+            ("faction_states", ("status", "trigger_event"), True),
         ):
             sec = parsed.get(section)
             if not isinstance(sec, dict):
                 continue
             for k, v in sec.items():
                 fb = ""
-                if isinstance(v, dict):
+                if allow_fb and isinstance(v, dict):
                     for tk in text_keys:
                         val = str(v.get(tk) or "").strip()
                         if val and val.lower() not in {"active", "changed", "open", "pending"}:
                             fb = val
                             break
-                _register_from_label(str(k), fb)
+                _register_from_label(str(k), fb, allow_fallback=allow_fb)
 
     return mapping
 
@@ -1570,13 +1598,19 @@ def _compact_snapshot_summary(
         return "暂无已记录15维快照"
     resolved_map = id_map if id_map is not None else _extract_entity_name_map(parsed)
 
-    def _clean_keys(d: dict[str, Any], limit: int) -> list[str]:
+    def _clean_keys(d: dict[str, Any], limit: int, *, skip_set: frozenset[str] = frozenset()) -> list[str]:
         out: list[str] = []
+        seen: set[str] = set()
         for k in d.keys():
             ks = str(k).strip()
-            if not ks or "{" in ks or '"' in ks or "relations" in ks:
+            if not ks or "{" in ks or '"' in ks or "relations" in ks or ks in skip_set:
                 continue
-            out.append(_resolve_entity_ids(ks, resolved_map))
+            resolved = _resolve_entity_ids(ks, resolved_map).strip()
+            # Drop unresolved bare IDs or mis-mapped placeholders like "主角"
+            if not resolved or _is_bare_entity_id(resolved) or resolved in skip_set or resolved in seen:
+                continue
+            seen.add(resolved)
+            out.append(resolved)
             if len(out) >= limit:
                 break
         return out
@@ -1585,21 +1619,23 @@ def _compact_snapshot_summary(
         bits: list[str] = []
         chars = parsed.get("character_states")
         if isinstance(chars, dict) and chars:
-            ck = _clean_keys(chars, 4)
+            ck = _clean_keys(chars, 4, skip_set=frozenset({"未知", "暂无"}))
             if ck:
                 bits.append("角色：" + "、".join(ck))
         locs = parsed.get("location_states")
         if isinstance(locs, dict) and locs:
             cur = locs.get("当前地点")
             if isinstance(cur, dict) and cur.get("status"):
-                bits.append(f"地点：{_resolve_entity_ids(str(cur['status']), resolved_map)}")
+                loc_val = _resolve_entity_ids(str(cur["status"]), resolved_map)
+                if loc_val and not _is_bare_entity_id(loc_val):
+                    bits.append(f"地点：{loc_val}")
             else:
                 lk = _clean_keys(locs, 2)
                 if lk:
                     bits.append("地点：" + "、".join(lk))
         items = parsed.get("item_states")
         if isinstance(items, dict) and items:
-            ik = _clean_keys(items, 4)
+            ik = _clean_keys(items, 4, skip_set=_INVALID_ITEM_PLACEHOLDERS)
             if ik:
                 bits.append("持有物：" + "、".join(ik))
         if bits:
@@ -1629,45 +1665,68 @@ def _extract_snapshot_anchors(raw_facts: Any, id_map: dict[str, str]) -> dict[st
     }
     if not isinstance(parsed, dict):
         return anchors
+
+    def _add_clean(bucket: str, raw_text: str, *, max_len: int = 12) -> None:
+        resolved = _resolve_entity_ids((raw_text or "").strip(), id_map)
+        # Strip leading/trailing punctuation or code prefixes like "C01 陈默"
+        resolved = re.sub(r"^(?:ITEM|FAC|C|F|L|O|D)\d{1,4}\s*[:：·\-]?\s*", "", resolved).strip()
+        if _is_clean_cn_name(resolved, min_len=2, max_len=max_len) and resolved not in anchors[bucket]:
+            anchors[bucket].append(resolved)
+
     chars = parsed.get("character_states")
     if isinstance(chars, dict):
         for k in chars.keys():
-            ks = str(k).strip()
-            if ks and "{" not in ks and '"' not in ks and "relations" not in ks:
-                anchors["characters"].append(_resolve_entity_ids(ks, id_map))
+            _add_clean("characters", str(k), max_len=8)
     locs = parsed.get("location_states")
     if isinstance(locs, dict):
         cur = locs.get("当前地点")
         if isinstance(cur, dict) and str(cur.get("status") or "").strip():
-            anchors["locations"].append(_resolve_entity_ids(str(cur["status"]).strip(), id_map))
+            _add_clean("locations", str(cur["status"]), max_len=10)
         for k in locs.keys():
-            ks = str(k).strip()
-            if ks and ks != "当前地点" and "{" not in ks:
-                anchors["locations"].append(_resolve_entity_ids(ks, id_map))
+            if str(k).strip() != "当前地点":
+                _add_clean("locations", str(k), max_len=10)
     items = parsed.get("item_states")
     if isinstance(items, dict):
         for k in items.keys():
-            ks = str(k).strip()
-            if ks and ks != "核心持有物" and "{" not in ks:
-                anchors["items"].append(_resolve_entity_ids(ks, id_map))
+            _add_clean("items", str(k), max_len=10)
     conflicts = parsed.get("conflict_progress")
     if isinstance(conflicts, dict):
         for k, v in conflicts.items():
             if isinstance(v, dict) and str(v.get("status") or "").lower() not in {"resolved", "closed"}:
-                anchors["conflicts"].append(_resolve_entity_ids(str(k).strip(), id_map))
+                _add_clean("conflicts", str(k), max_len=14)
     deadlines = parsed.get("deadline_constraints")
     if isinstance(deadlines, dict):
         for k, v in deadlines.items():
             if isinstance(v, dict) and str(v.get("status") or "") == "active":
                 label = _resolve_entity_ids(str(v.get("trigger") or k).strip(), id_map)
-                if label and label.lower() not in {"active", "changed"}:
+                if label and not _is_bare_entity_id(label) and label.lower() not in {"active", "changed"}:
                     anchors["deadlines"].append(label[:24])
     return anchors
 
 
 def _shorten_phrase(text: str, max_len: int = 8) -> str:
     clean = re.sub(r"[，。；：、！？“”‘’\"'（）()【】\[\]\s]+", "", (text or "").strip())
+    clean = _BARE_ENTITY_ID_RE.sub("", clean).strip()
     return clean[:max_len]
+
+
+def _sanitize_title_candidate(title: str) -> str:
+    t = re.sub(r"\s+", "", (title or "").strip())
+    if not t or _BARE_ENTITY_ID_RE.search(t):
+        return ""
+    if _DANGLING_SUFFIX_RE.search(t):
+        return ""
+    if len(t) < 4 or len(t) > 10:
+        return ""
+    return t
+
+
+_SCENE_FALLBACK_TITLES: dict[str, tuple[str, ...]] = {
+    "压迫蓄力": ("暗流压境", "围城起势", "风雨欲来", "步步紧逼"),
+    "信息差反转": ("反客为主", "暗牌翻局", "错算落子", "局势反转"),
+    "爽点兑现": ("亮牌破局", "当场清算", "反制得手", "实利落袋"),
+    "换图过渡": ("携牌入局", "转战新局", "旧债暂歇", "新门初开"),
+}
 
 
 def _build_concrete_chapter_title(
@@ -1679,7 +1738,7 @@ def _build_concrete_chapter_title(
     loop_title: str,
     anchors: dict[str, list[str]],
 ) -> str:
-    """Build a concrete, plot-anchored chapter title (never generic '越级反杀·11' placeholders)."""
+    """Build a clean, complete 4-10 char title without bare IDs or half-cut verbs."""
     chars = anchors.get("characters") or []
     locs = anchors.get("locations") or []
     items = anchors.get("items") or []
@@ -1689,48 +1748,55 @@ def _build_concrete_chapter_title(
     place = locs[offset % len(locs)] if locs else ""
     item = items[offset % len(items)] if items else ""
     conflict = conflicts[offset % len(conflicts)] if conflicts else ""
-    loop_kw = _shorten_phrase(loop_title, 6) if loop_title else ""
 
-    # First chapter immediately picks up the previous chapter's trailing hook
-    if offset == 0 and prev_hook:
-        hook_kw = _shorten_phrase(prev_hook, 6)
-        if hook_kw:
-            return f"承势追击·{hook_kw}"
+    raw_loop = _resolve_entity_ids(loop_title or "", {})
+    loop_kw = raw_loop.strip() if _is_clean_cn_name(raw_loop, min_len=2, max_len=6) else ""
 
     candidates: list[str] = []
-    if scene_type == "压迫蓄力":
-        if place and conflict:
+    # For the opening chapter of the batch, tie cleanly to location/actor/scene rather than slicing mid-verb
+    if offset == 0:
+        if place:
+            candidates.append(f"{place}承局")
+        if actor:
+            candidates.append(f"{actor}再起风波")
+        if item:
+            candidates.append(f"{item}引波澜")
+    elif scene_type == "压迫蓄力":
+        if place:
             candidates.append(f"{place}暗流起")
         if loop_kw:
             candidates.append(f"{loop_kw}逼近")
         if actor:
-            candidates.append(f"{actor}施压入局")
+            candidates.append(f"{actor}施压逼局")
     elif scene_type == "信息差反转":
         if loop_kw:
-            candidates.append(f"反手揭开{loop_kw}")
+            candidates.append(f"揭开{loop_kw}")
         if actor and item:
             candidates.append(f"{actor}错算{item}")
         if place:
-            candidates.append(f"{place}夜局反转")
+            candidates.append(f"{place}局势反转")
     elif scene_type == "爽点兑现":
         if item:
             candidates.append(f"{item}见真章")
-        if conflict:
-            candidates.append(f"正面拆穿{_shorten_phrase(conflict, 6)}")
         if actor:
             candidates.append(f"当众反制{actor}")
+        if conflict and len(conflict) <= 6:
+            candidates.append(f"破局{conflict}")
     else:  # 换图过渡
         if place:
             candidates.append(f"携筹码赴{place}")
         if loop_kw:
-            candidates.append(f"循{loop_kw}入新局")
+            candidates.append(f"循{loop_kw}入局")
         if item:
-            candidates.append(f"以{item}撬开新门")
+            candidates.append(f"以{item}开新门")
 
     for cand in candidates:
-        if cand and "·" not in cand or (len(cand) >= 6):
-            return cand[:14]
-    return f"顺线破局之第{ch_num}折"
+        cleaned = _sanitize_title_candidate(cand)
+        if cleaned:
+            return cleaned
+
+    pool = _SCENE_FALLBACK_TITLES.get(scene_type, ("顺线破局",))
+    return pool[(ch_num + offset) % len(pool)]
 
 
 async def extend_outline_chapters(
@@ -2118,4 +2184,116 @@ async def run_outline_checkpoint(
         pacing_warnings=pacing_warnings,
         stage_summary=stage_summary,
         persisted_to_volume=persisted,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 10. L3 Draft Outline Deletion (strictly blocks published / written chapters)
+# ---------------------------------------------------------------------------
+
+
+def _is_protected_chapter(row: dict[str, Any]) -> bool:
+    """Return True if chapter is published or already has prose content."""
+    if bool(row.get("is_published")):
+        return True
+    if str(row.get("status") or "").lower() == "published":
+        return True
+    if int(row.get("word_count") or 0) > 0:
+        return True
+    if str(row.get("content") or "").strip():
+        return True
+    return False
+
+
+async def delete_outline_chapter(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    book_id: str,
+    chapter_num: int,
+) -> DeleteOutlineChaptersResponse:
+    """Delete a single unpublished, empty-prose L3 chapter outline."""
+    book = await _load_book(store, workspace_id, book_id)
+    row = await store.fetch_one(
+        "SELECT id, num, is_published, status, word_count, content "
+        "FROM chapters WHERE workspace_id = :ws AND book_id = :book AND num = :num",
+        {"ws": workspace_id, "book": book_id, "num": chapter_num},
+    )
+    if row is None:
+        raise NotFoundError(f"第 {chapter_num} 章章纲不存在")
+    if _is_protected_chapter(row):
+        raise ApiError(
+            f"第 {chapter_num} 章已发布或已包含正文内容，禁止删除",
+            status_code=409,
+            code="CANNOT_DELETE_PUBLISHED_CHAPTER",
+        )
+    await store.execute(
+        "DELETE FROM chapters WHERE id = :id AND workspace_id = :ws AND book_id = :book",
+        {"id": str(row["id"]), "ws": workspace_id, "book": book_id},
+    )
+    return DeleteOutlineChaptersResponse(
+        book_id=book["id"],
+        deleted_chapters=[chapter_num],
+        skipped_published=[],
+        deleted_count=1,
+    )
+
+
+async def batch_delete_outline_chapters(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    book_id: str,
+    payload: DeleteOutlineChaptersRequest,
+) -> DeleteOutlineChaptersResponse:
+    """Batch delete unpublished, empty-prose L3 chapter outlines by nums or range."""
+    book = await _load_book(store, workspace_id, book_id)
+
+    nums_filter = sorted({int(n) for n in (payload.chapter_nums or []) if int(n) > 0})
+    r_start = payload.range_start
+    r_end = payload.range_end
+    if not nums_filter and r_start is None and r_end is None:
+        rows = await store.fetch_all(
+            "SELECT id, num, is_published, status, word_count, content "
+            "FROM chapters WHERE workspace_id = :ws AND book_id = :book ORDER BY num ASC",
+            {"ws": workspace_id, "book": book_id},
+        )
+    elif nums_filter:
+        rows = await store.fetch_all(
+            "SELECT id, num, is_published, status, word_count, content "
+            "FROM chapters WHERE workspace_id = :ws AND book_id = :book ORDER BY num ASC",
+            {"ws": workspace_id, "book": book_id},
+        )
+        num_set = set(nums_filter)
+        rows = [r for r in rows if int(r["num"]) in num_set]
+    else:
+        lo = r_start or 1
+        hi = r_end or 99999
+        if lo > hi:
+            lo, hi = hi, lo
+        rows = await store.fetch_all(
+            "SELECT id, num, is_published, status, word_count, content "
+            "FROM chapters WHERE workspace_id = :ws AND book_id = :book "
+            "AND num >= :lo AND num <= :hi ORDER BY num ASC",
+            {"ws": workspace_id, "book": book_id, "lo": lo, "hi": hi},
+        )
+
+    deleted: list[int] = []
+    skipped: list[int] = []
+    for row in rows:
+        num = int(row["num"])
+        if _is_protected_chapter(row):
+            skipped.append(num)
+            continue
+        await store.execute(
+            "DELETE FROM chapters WHERE id = :id AND workspace_id = :ws AND book_id = :book",
+            {"id": str(row["id"]), "ws": workspace_id, "book": book_id},
+        )
+        deleted.append(num)
+
+    return DeleteOutlineChaptersResponse(
+        book_id=book["id"],
+        deleted_chapters=deleted,
+        skipped_published=skipped,
+        deleted_count=len(deleted),
     )

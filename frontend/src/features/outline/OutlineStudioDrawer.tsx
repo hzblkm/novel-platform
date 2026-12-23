@@ -23,8 +23,10 @@ import {
   X,
 } from 'lucide-react'
 import {
+  batchDeleteOutlineChapters,
   batchGenerateVolumeBeats,
   calibrateOutlineBySnapshots,
+  deleteOutlineChapter,
   extendOutlineChapters,
   generateBookOutlineL1,
   generateVolumesL2,
@@ -213,6 +215,88 @@ export function OutlineStudioDrawer() {
     } catch (err) {
       showToast(
         `续生下一批细纲失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const [batchCleanOpen, setBatchCleanOpen] = useState(false)
+  const [cleanRangeStart, setCleanRangeStart] = useState('')
+  const [cleanRangeEnd, setCleanRangeEnd] = useState('')
+
+  const draftChapterCount = useMemo(() => {
+    return (tree?.chapters ?? []).filter(
+      (c) => !(c.is_published || c.status === 'published' || (c.word_count ?? 0) > 0)
+    ).length
+  }, [tree])
+
+  const handleDeleteSingleDraft = async (ch: OutlineChapterL3) => {
+    if (!activeBookId) return
+    if (ch.is_published || ch.status === 'published' || (ch.word_count ?? 0) > 0) return
+    if (!window.confirm(`确认删除第 ${ch.chapter_num} 章「${ch.title}」的待撰写章纲？此操作不可撤销。`)) {
+      return
+    }
+    setBusyAction(`del_${ch.chapter_num}`)
+    try {
+      await deleteOutlineChapter(activeBookId, ch.chapter_num)
+      if (activeNode.level === 'L3' && activeNode.chapterNum === ch.chapter_num) {
+        setActiveNode({ level: 'L1' })
+      }
+      await loadTree()
+      showToast(`已删除第 ${ch.chapter_num} 章待撰写章纲`, 'success')
+    } catch (err) {
+      showToast(
+        `删除章纲失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const handleBatchCleanDrafts = async (mode: 'all' | 'range') => {
+    if (!activeBookId) return
+    const payload: { range_start?: number; range_end?: number } = {}
+    if (mode === 'range') {
+      const s = Number.parseInt(cleanRangeStart, 10)
+      const e = Number.parseInt(cleanRangeEnd, 10)
+      if (!Number.isFinite(s) || !Number.isFinite(e) || s <= 0 || e <= 0) {
+        showToast('请输入有效的起止章号（如 11 到 20）', 'warning')
+        return
+      }
+      payload.range_start = Math.min(s, e)
+      payload.range_end = Math.max(s, e)
+    }
+    const label =
+      mode === 'all'
+        ? `全部待撰写章纲（约 ${draftChapterCount} 章）`
+        : `第 ${payload.range_start}–${payload.range_end} 章内的待撰写章纲`
+    if (!window.confirm(`确认批量删除${label}？已发布或有正文的章节会自动跳过并保留。`)) {
+      return
+    }
+    setBusyAction('batch_clean')
+    try {
+      const res = await batchDeleteOutlineChapters(activeBookId, payload)
+      setBatchCleanOpen(false)
+      setCleanRangeStart('')
+      setCleanRangeEnd('')
+      if (
+        activeNode.level === 'L3' &&
+        res.deleted_chapters.includes(activeNode.chapterNum)
+      ) {
+        setActiveNode({ level: 'L1' })
+      }
+      await loadTree()
+      const skipHint =
+        res.skipped_published.length > 0
+          ? `（已保护跳过 ${res.skipped_published.length} 章已发布/有正文内容）`
+          : ''
+      showToast(`已清理 ${res.deleted_count} 章待撰写章纲${skipHint}`, 'success')
+    } catch (err) {
+      showToast(
+        `批量清理失败：${err instanceof Error ? err.message : '未知错误'}`,
         'warning'
       )
     } finally {
@@ -478,6 +562,18 @@ export function OutlineStudioDrawer() {
             </Button>
 
             <Button
+              id="btn-batch-clean-drafts"
+              variant="outline"
+              size="sm"
+              disabled={busyAction !== null || !activeBookId || draftChapterCount === 0}
+              onClick={() => setBatchCleanOpen((v) => !v)}
+              title="按范围或一键清理未发布、无正文的待撰写 L3 章纲（已发布正文受保护）"
+            >
+              <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+              批量清理待撰写 ({draftChapterCount})
+            </Button>
+
+            <Button
               id="btn-outline-checkpoint"
               variant="outline"
               size="sm"
@@ -507,6 +603,65 @@ export function OutlineStudioDrawer() {
             </Button>
           </div>
         </div>
+
+        {batchCleanOpen && (
+          <div
+            id="panel-batch-clean-drafts"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-rose-50/80 px-5 py-2 text-[11.5px] text-rose-950"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">批量清理待撰写 L3 章纲：</span>
+              <span>第</span>
+              <input
+                type="number"
+                min={1}
+                placeholder="11"
+                value={cleanRangeStart}
+                onChange={(e) => setCleanRangeStart(e.target.value)}
+                className="h-7 w-16 rounded border border-rose-300 bg-white px-2 text-center font-mono text-xs"
+              />
+              <span>至</span>
+              <input
+                type="number"
+                min={1}
+                placeholder="20"
+                value={cleanRangeEnd}
+                onChange={(e) => setCleanRangeEnd(e.target.value)}
+                className="h-7 w-16 rounded border border-rose-300 bg-white px-2 text-center font-mono text-xs"
+              />
+              <span>章</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 border-rose-300 bg-white text-rose-700 hover:bg-rose-100"
+                disabled={busyAction !== null}
+                onClick={() => void handleBatchCleanDrafts('range')}
+              >
+                清理该范围待撰写
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                className="h-7"
+                disabled={busyAction !== null || draftChapterCount === 0}
+                onClick={() => void handleBatchCleanDrafts('all')}
+              >
+                一键清空全部待撰写 ({draftChapterCount})
+              </Button>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7"
+              onClick={() => setBatchCleanOpen(false)}
+            >
+              取消
+            </Button>
+          </div>
+        )}
 
         {/* 分支切换预警横幅 & 滚动校准反馈横幅 & Checkpoint 宏观体检报告 */}
         {(branchNotice || calibrateNotice || checkpointNotice) && (
@@ -738,22 +893,29 @@ export function OutlineStudioDrawer() {
                             const isSelected =
                               activeNode.level === 'L3' &&
                               activeNode.chapterNum === ch.chapter_num
+                            const isDraftDeletable = !(
+                              ch.is_published ||
+                              ch.status === 'published' ||
+                              (ch.word_count ?? 0) > 0
+                            )
                             return (
-                              <button
+                              <div
                                 key={ch.chapter_num}
-                                id={`tree-node-ch-${ch.chapter_num}`}
-                                type="button"
-                                onClick={() =>
-                                  setActiveNode({ level: 'L3', chapterNum: ch.chapter_num })
-                                }
                                 className={cn(
-                                  'flex w-full items-center justify-between gap-1.5 rounded-md border px-2.5 py-1.5 text-left transition-colors',
+                                  'group flex w-full items-center justify-between gap-1 rounded-md border px-2 py-1.5 transition-colors',
                                   isSelected
                                     ? 'border-amber-500 bg-amber-50/90 text-stone-950 shadow-sm'
                                     : 'border-transparent bg-background/70 text-stone-700 hover:border-border hover:bg-card'
                                 )}
                               >
-                                <div className="min-w-0 flex-1">
+                                <button
+                                  id={`tree-node-ch-${ch.chapter_num}`}
+                                  type="button"
+                                  onClick={() =>
+                                    setActiveNode({ level: 'L3', chapterNum: ch.chapter_num })
+                                  }
+                                  className="min-w-0 flex-1 text-left"
+                                >
                                   <div className="truncate text-[11.5px] font-medium">
                                     第{ch.chapter_num}章 · {ch.title}
                                   </div>
@@ -783,18 +945,35 @@ export function OutlineStudioDrawer() {
                                       </Badge>
                                     )}
                                   </div>
+                                </button>
+                                <div className="flex shrink-0 items-center gap-1">
+                                  {isDraftDeletable && (
+                                    <button
+                                      id={`btn-delete-draft-ch-${ch.chapter_num}`}
+                                      type="button"
+                                      title={`删除第 ${ch.chapter_num} 章待撰写章纲`}
+                                      disabled={busyAction !== null}
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        void handleDeleteSingleDraft(ch)
+                                      }}
+                                      className="rounded p-1 text-stone-400 opacity-0 transition-opacity hover:bg-rose-100 hover:text-rose-700 group-hover:opacity-100 focus:opacity-100"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </button>
+                                  )}
+                                  <Badge
+                                    variant={
+                                      ch.is_published || ch.status === 'published'
+                                        ? 'teal'
+                                        : 'muted'
+                                    }
+                                    className="shrink-0 font-mono text-[9.5px]"
+                                  >
+                                    L3
+                                  </Badge>
                                 </div>
-                                <Badge
-                                  variant={
-                                    ch.is_published || ch.status === 'published'
-                                      ? 'teal'
-                                      : 'muted'
-                                  }
-                                  className="shrink-0 font-mono text-[9.5px]"
-                                >
-                                  L3
-                                </Badge>
-                              </button>
+                              </div>
                             )
                           })
                         )}

@@ -8,9 +8,18 @@ from uuid import uuid4
 
 import pytest
 
-from app.modules.outline.schemas import CheckpointRequest, ExtendOutlineRequest
+from app.core.errors import ApiError
+from app.modules.outline.schemas import (
+    CheckpointRequest,
+    DeleteOutlineChaptersRequest,
+    ExtendOutlineRequest,
+)
 from app.modules.outline.service import (
+    _compact_snapshot_summary,
+    _extract_entity_name_map,
     _format_chapter_label,
+    batch_delete_outline_chapters,
+    delete_outline_chapter,
     extend_outline_chapters,
     run_outline_checkpoint,
 )
@@ -153,3 +162,118 @@ async def test_extend_outline_generates_concrete_titles_and_volume_design():
     assert "阶段终极反杀与关键伏笔兑现" not in store.saved_volume["climax_design"]
     assert "陈默vs青狼总馆" in store.saved_volume["summary"]
     assert "灵气潮汐" in store.saved_volume["climax_design"]
+
+
+def test_compact_summary_never_maps_items_to_protagonist():
+    dirty_facts = {
+        "character_states": {"陈默": {"realm": "Lv0"}},
+        "item_states": {
+            "ITEM01": {"holder": "主角", "status": "active"},
+            "ITEM02": {"holder": "主角", "status": "active"},
+            "ITEM03": {"holder": "主角", "status": "active"},
+            "聚气石": {"holder": "陈默", "status": "active"},
+        },
+        "location_states": {"L2": {"status": "changed"}, "L4": {"status": "changed"}},
+    }
+    id_map = _extract_entity_name_map(dirty_facts, [])
+    assert id_map.get("ITEM01") != "主角"
+    summary = _compact_snapshot_summary(dirty_facts, id_map=id_map)
+    assert "主角" not in summary
+    assert "聚气石" in summary
+
+
+@pytest.mark.asyncio
+async def test_extend_outline_titles_exclude_bare_ids_and_half_verbs():
+    class _DirtyExtendStore(_FakeOutlineStore):
+        async def fetch_one(self, query: str, params: dict[str, Any] | None = None):
+            if "FROM fact_snapshots" in query:
+                return {
+                    "chapter_num": 10,
+                    "facts": {
+                        "character_states": {"陈默": {"realm": "Lv0"}},
+                        "location_states": {"L2": {"status": "L2"}, "L4": {"status": "L4"}},
+                        "item_states": {"ITEM01": {"holder": "主角", "status": "active"}},
+                    },
+                }
+            if "FROM chapters" in query and "COALESCE(content" in query:
+                return {"num": 10, "title": "第十章", "content": "陈默掏出来是。"}
+            return await super().fetch_one(query, params)
+
+        async def fetch_all(self, query: str, params: dict[str, Any] | None = None):
+            if "FROM open_loops" in query:
+                return [{"code": "F25", "title": "F25", "opened_chapter": 2}]
+            return await super().fetch_all(query, params)
+
+    store = _DirtyExtendStore(str(uuid4()), str(uuid4()))
+    res = await extend_outline_chapters(
+        store,
+        workspace_id=store.ws_id,
+        book_id=store.book_id,
+        user_id=str(uuid4()),
+        payload=ExtendOutlineRequest(batch_size=10),
+    )
+    for ch in res.chapters:
+        assert "L2" not in ch.title
+        assert "L4" not in ch.title
+        assert "F25" not in ch.title
+        assert "陈默掏出来是" not in ch.title
+        assert 4 <= len(ch.title) <= 10
+
+
+@pytest.mark.asyncio
+async def test_delete_and_batch_delete_protect_published_chapters():
+    class _DeleteStore:
+        def __init__(self, book_id: str, ws_id: str) -> None:
+            self.book_id = book_id
+            self.ws_id = ws_id
+            self.rows = [
+                {"id": str(uuid4()), "num": 10, "is_published": True, "status": "published", "word_count": 2100, "content": "已发布正文"},
+                {"id": str(uuid4()), "num": 11, "is_published": False, "status": "draft", "word_count": 0, "content": ""},
+                {"id": str(uuid4()), "num": 12, "is_published": False, "status": "draft", "word_count": 0, "content": ""},
+            ]
+
+        async def fetch_one(self, query: str, params: dict[str, Any] | None = None):
+            p = params or {}
+            if "FROM books" in query:
+                return {"id": self.book_id, "workspace_id": self.ws_id, "title": "测试书", "version": 1}
+            if "FROM chapters" in query:
+                for r in self.rows:
+                    if r["num"] == p.get("num"):
+                        return r
+            return None
+
+        async def fetch_all(self, query: str, params: dict[str, Any] | None = None):
+            p = params or {}
+            if "num >= :lo" in query:
+                return [r for r in self.rows if p["lo"] <= r["num"] <= p["hi"]]
+            return list(self.rows)
+
+        async def execute(self, query: str, params: dict[str, Any] | None = None):
+            p = params or {}
+            if "DELETE FROM chapters" in query:
+                self.rows = [r for r in self.rows if r["id"] != p["id"]]
+                return 1
+            return 0
+
+    store = _DeleteStore(str(uuid4()), str(uuid4()))
+
+    # Published chapter deletion must fail with 409
+    with pytest.raises(ApiError) as exc:
+        await delete_outline_chapter(store, workspace_id=store.ws_id, book_id=store.book_id, chapter_num=10)
+    assert exc.value.status_code == 409
+
+    # Single draft deletion succeeds
+    r1 = await delete_outline_chapter(store, workspace_id=store.ws_id, book_id=store.book_id, chapter_num=11)
+    assert r1.deleted_chapters == [11]
+    assert r1.deleted_count == 1
+
+    # Batch range delete skips published #10 and removes draft #12
+    r2 = await batch_delete_outline_chapters(
+        store,
+        workspace_id=store.ws_id,
+        book_id=store.book_id,
+        payload=DeleteOutlineChaptersRequest(range_start=10, range_end=20),
+    )
+    assert r2.deleted_chapters == [12]
+    assert r2.skipped_published == [10]
+    assert [r["num"] for r in store.rows] == [10]

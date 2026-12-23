@@ -17,6 +17,8 @@ from app.modules.outline.schemas import (
     ChapterBeatsUpdate,
     CheckpointRequest,
     CheckpointResponse,
+    DeleteOutlineChaptersRequest,
+    DeleteOutlineChaptersResponse,
     ExtendOutlineRequest,
     ExtendOutlineResponse,
     OutlineBookRequest,
@@ -163,6 +165,42 @@ async def extend_outline_chapters(
         workspace_id=tenant.workspace_id,
         book_id=str(book_id),
         user_id=tenant.user_id,
+        payload=payload,
+    )
+
+
+@router.delete(
+    "/books/{book_id}/outline/chapters/{num}",
+    response_model=DeleteOutlineChaptersResponse,
+)
+async def delete_outline_chapter(
+    book_id: UUID,
+    num: Annotated[int, Path(ge=1)],
+    store: StoreDep,
+    tenant: TenantDep,
+) -> DeleteOutlineChaptersResponse:
+    return await service.delete_outline_chapter(
+        store,
+        workspace_id=tenant.workspace_id,
+        book_id=str(book_id),
+        chapter_num=num,
+    )
+
+
+@router.post(
+    "/books/{book_id}/outline/chapters/batch-delete",
+    response_model=DeleteOutlineChaptersResponse,
+)
+async def batch_delete_outline_chapters(
+    book_id: UUID,
+    payload: DeleteOutlineChaptersRequest,
+    store: StoreDep,
+    tenant: TenantDep,
+) -> DeleteOutlineChaptersResponse:
+    return await service.batch_delete_outline_chapters(
+        store,
+        workspace_id=tenant.workspace_id,
+        book_id=str(book_id),
         payload=payload,
     )
 

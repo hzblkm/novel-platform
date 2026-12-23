@@ -4358,6 +4358,78 @@ export async function switchBookBranchMode(
   }
 }
 
+export interface DeleteOutlineChaptersResponse {
+  book_id: string
+  deleted_chapters: number[]
+  skipped_published: number[]
+  deleted_count: number
+}
+
+export async function deleteOutlineChapter(
+  bookId: string,
+  chapterNum: number
+): Promise<DeleteOutlineChaptersResponse> {
+  if (IS_MOCK_MODE) {
+    await sleep(200)
+    const tree = getOrCreateMockTree(bookId)
+    tree.chapters = tree.chapters.filter(
+      (c) => !(c.chapter_num === chapterNum && !c.is_published && c.word_count === 0)
+    )
+    return {
+      book_id: bookId,
+      deleted_chapters: [chapterNum],
+      skipped_published: [],
+      deleted_count: 1,
+    }
+  }
+  return prewritingFetch<DeleteOutlineChaptersResponse>(
+    `/api/v1/books/${encodeURIComponent(bookId)}/outline/chapters/${chapterNum}`,
+    { method: 'DELETE' }
+  )
+}
+
+export async function batchDeleteOutlineChapters(
+  bookId: string,
+  req: { chapter_nums?: number[]; range_start?: number; range_end?: number } = {}
+): Promise<DeleteOutlineChaptersResponse> {
+  if (IS_MOCK_MODE) {
+    await sleep(260)
+    const tree = getOrCreateMockTree(bookId)
+    const deleted: number[] = []
+    const skipped: number[] = []
+    tree.chapters = tree.chapters.filter((c) => {
+      const inNums = req.chapter_nums?.length
+        ? req.chapter_nums.includes(c.chapter_num)
+        : true
+      const inRange =
+        (req.range_start == null || c.chapter_num >= req.range_start) &&
+        (req.range_end == null || c.chapter_num <= req.range_end)
+      if (inNums && inRange) {
+        if (c.is_published || c.status === 'published' || (c.word_count ?? 0) > 0) {
+          skipped.push(c.chapter_num)
+          return true
+        }
+        deleted.push(c.chapter_num)
+        return false
+      }
+      return true
+    })
+    return {
+      book_id: bookId,
+      deleted_chapters: deleted,
+      skipped_published: skipped,
+      deleted_count: deleted.length,
+    }
+  }
+  return prewritingFetch<DeleteOutlineChaptersResponse>(
+    `/api/v1/books/${encodeURIComponent(bookId)}/outline/chapters/batch-delete`,
+    {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }
+  )
+}
+
 export async function extendOutlineChapters(
   bookId: string,
   req: { batch_size?: number; volume_num?: number } = {}

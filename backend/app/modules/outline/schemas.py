@@ -137,6 +137,19 @@ class ExtendOutlineResponse(BaseModel):
     summary: str
 
 
+class DeleteOutlineChaptersRequest(BaseModel):
+    chapter_nums: list[int] | None = None
+    range_start: int | None = Field(default=None, ge=1)
+    range_end: int | None = Field(default=None, ge=1)
+
+
+class DeleteOutlineChaptersResponse(BaseModel):
+    book_id: UUID
+    deleted_chapters: list[int] = Field(default_factory=list)
+    skipped_published: list[int] = Field(default_factory=list)
+    deleted_count: int = 0
+
+
 class CheckpointRequest(BaseModel):
     window_size: int = Field(default=10, ge=3, le=30)
     volume_num: int | None = Field(default=None, ge=1)
