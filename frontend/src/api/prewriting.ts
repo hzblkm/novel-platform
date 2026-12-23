@@ -1434,6 +1434,20 @@ function normalizeOutlineTree(raw: unknown, fallbackBookId: string): OutlineTree
     if (s.includes('mentor') || s.includes('师') || s.includes('引路')) return 'mentor'
     return 'ally'
   }
+  const formatSecretOrFlaw = (c: Record<string, unknown>, altKey: 'flaw' | 'secret'): string => {
+    const raw = c.secret_or_flaw ?? c[altKey] ?? c.traits
+    if (typeof raw === 'string') return raw.trim()
+    if (Array.isArray(raw)) {
+      const items = asStringArray(raw).map((x) => x.trim()).filter(Boolean)
+      if (items.length === 0) return ''
+      // Heal legacy backend single-char split like ["记", "忆", "力", "极", "好"]
+      if (items.length >= 3 && items.every((x) => x.length === 1)) {
+        return items.join('')
+      }
+      return items.join('、')
+    }
+    return ''
+  }
   let character_tree: CharacterTreeData
   if (Array.isArray(rawCharTree)) {
     character_tree = {
@@ -1446,7 +1460,7 @@ function normalizeOutlineTree(raw: unknown, fallbackBookId: string): OutlineTree
           role_label: String(c.role_label ?? c.role ?? '核心角色'),
           identity: String(c.identity ?? c.faction ?? ''),
           core_desire: String(c.core_desire ?? c.goal ?? c.power_tier ?? ''),
-          secret_or_flaw: String(c.secret_or_flaw ?? c.flaw ?? asStringArray(c.traits).join('、')),
+          secret_or_flaw: formatSecretOrFlaw(c, 'flaw'),
           arc_summary: String(c.arc_summary ?? c.arc ?? ''),
         }
       }),
@@ -1472,7 +1486,7 @@ function normalizeOutlineTree(raw: unknown, fallbackBookId: string): OutlineTree
           role_label: String(c.role_label ?? c.tier ?? c.role ?? '核心角色'),
           identity: String(c.identity ?? c.faction ?? ''),
           core_desire: String(c.core_desire ?? c.motivation ?? c.power_tier ?? ''),
-          secret_or_flaw: String(c.secret_or_flaw ?? c.secret ?? asStringArray(c.traits).join('、')),
+          secret_or_flaw: formatSecretOrFlaw(c, 'secret'),
           arc_summary: String(c.arc_summary ?? c.arc ?? ''),
         }
       }),

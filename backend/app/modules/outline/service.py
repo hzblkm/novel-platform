@@ -233,6 +233,21 @@ def _parse_character_tree(blueprint_data: dict[str, Any]) -> CharacterTreeData:
     if isinstance(raw_bonds, list) and raw_bonds:
         bonds_raw = raw_bonds
 
+    def _coerce_traits(raw: Any) -> list[str]:
+        """Coerce LLM traits without ever splitting a string into single characters."""
+        if raw is None:
+            return []
+        if isinstance(raw, str):
+            s = raw.strip()
+            return [s] if s else []
+        if isinstance(raw, (list, tuple)):
+            items = [str(t).strip() for t in raw if str(t).strip()]
+            if len(items) >= 3 and all(len(x) == 1 for x in items):
+                return ["".join(items)]
+            return items
+        s = str(raw).strip()
+        return [s] if s else []
+
     characters: list[CharacterNode] = []
     for idx, item in enumerate(characters_raw, start=1):
         if isinstance(item, dict):
@@ -244,7 +259,7 @@ def _parse_character_tree(blueprint_data: dict[str, Any]) -> CharacterTreeData:
                     faction=str(item.get("faction") or ""),
                     power_tier=str(item.get("power_tier") or ""),
                     arc=str(item.get("arc") or ""),
-                    traits=[str(t) for t in (item.get("traits") or [])],
+                    traits=_coerce_traits(item.get("traits")),
                 )
             )
 

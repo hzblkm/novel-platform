@@ -18,11 +18,13 @@ from app.modules.outline.service import (
     _compact_snapshot_summary,
     _extract_entity_name_map,
     _format_chapter_label,
+    _parse_character_tree,
     batch_delete_outline_chapters,
     delete_outline_chapter,
     extend_outline_chapters,
     run_outline_checkpoint,
 )
+from app.modules.pipeline.dag import sanitize_prose_markdown
 
 
 class _FakeOutlineStore:
@@ -277,3 +279,27 @@ async def test_delete_and_batch_delete_protect_published_chapters():
     assert r2.deleted_chapters == [12]
     assert r2.skipped_published == [10]
     assert [r["num"] for r in store.rows] == [10]
+
+
+def test_sanitize_prose_strips_leading_bracket_chapter_title():
+    raw = "【第 10 章 总馆对峙】\n\n茶几上的名片忽然泛起冷光。\n方锐缓缓抬头。"
+    cleaned = sanitize_prose_markdown(raw)
+    assert not cleaned.startswith("【第 10 章")
+    assert cleaned.startswith("茶几上的名片忽然泛起冷光。")
+
+
+def test_character_tree_traits_never_split_string_to_single_chars():
+    tree = _parse_character_tree(
+        {
+            "character_tree": {
+                "characters": [
+                    {"id": "C1", "name": "陈默", "traits": "记忆力极好"},
+                    {"id": "C2", "name": "小马", "traits": ["记", "忆", "力", "极", "好"]},
+                    {"id": "C3", "name": "方锐", "traits": ["城府深沉", "老谋深算"]},
+                ]
+            }
+        }
+    )
+    assert tree.characters[0].traits == ["记忆力极好"]
+    assert tree.characters[1].traits == ["记忆力极好"]
+    assert tree.characters[2].traits == ["城府深沉", "老谋深算"]

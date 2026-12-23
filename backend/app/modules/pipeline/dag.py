@@ -743,12 +743,15 @@ _MD_HEADING_PREFIX_RE = re.compile(r"^\s*#{1,6}\s+")
 _MD_BOLD_RE = re.compile(r"\*\*([^*\n]+?)\*\*|__([^_\n]+?)__")
 _MD_ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+?)\*(?!\*)")
 _MD_INLINE_CODE_RE = re.compile(r"`([^`\n]+?)`")
+_LEADING_CHAPTER_TITLE_BRACKET_RE = re.compile(r"^\s*【\s*第\s*\d+\s*章[^】\n]*】\s*\n+")
 
 
 def sanitize_prose_markdown(text: str) -> str:
     """Hard deterministic post-processor removing horizontal rules, section numbers and raw Markdown."""
+    normalized = (text or "").replace("\r\n", "\n")
+    normalized = _LEADING_CHAPTER_TITLE_BRACKET_RE.sub("", normalized, count=1)
     cleaned_lines: list[str] = []
-    for raw_line in (text or "").replace("\r\n", "\n").splitlines():
+    for raw_line in normalized.splitlines():
         line = raw_line.strip()
         if not line:
             cleaned_lines.append("")
