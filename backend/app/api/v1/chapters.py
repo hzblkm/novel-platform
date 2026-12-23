@@ -239,6 +239,22 @@ async def rerun_chapter_review(
     hits = list(scan_deslop(body))
     hits.extend(scan_parallel_sentence_paragraphs(body, ratio_threshold=0.6))
     local_warnings = list(gate_res.violations)
+    from app.modules.ledger.service import load_snapshot
+    from app.modules.pipeline.continuity import scan_continuity
+
+    prev_snapshot = None
+    if num > 1:
+        try:
+            prev_snapshot = await load_snapshot(
+                store,
+                workspace_id=tenant.workspace_id,
+                book_id=str(book_id),
+                chapter_num=num - 1,
+            )
+        except Exception:
+            prev_snapshot = None
+    for ch_hit in scan_continuity(body, prev_snapshot):
+        local_warnings.append(ch_hit.to_violation())
     if num > 1:
         prev_rows = await store.fetch_all(
             "SELECT content FROM chapters WHERE workspace_id = :ws AND book_id = :book "
@@ -401,6 +417,42 @@ async def update_snapshot(
     if validated_facts is not None:
         resp["facts"] = validated_facts
     return resp
+
+
+@router.post("/books/{book_id}/chapters/{num}/review/patch")
+async def generate_chapter_review_patch(
+    book_id: UUID,
+    num: Annotated[int, Path(gt=0)],
+    payload: dict[str, Any],
+    store: StoreDep,
+    tenant: TenantDep,
+) -> dict[str, Any]:
+    """Generate a bounded local patch JSON for a continuity or knowledge_leak hit."""
+    from app.modules.pipeline.patch import generate_local_patch
+
+    chapter = await store.fetch_one(
+        "SELECT content FROM chapters WHERE workspace_id = :ws AND book_id = :book AND num = :num",
+        {"ws": tenant.workspace_id, "book": str(book_id), "num": num},
+    )
+    if chapter is None:
+        raise NotFoundError("chapter not found")
+
+    body = str(chapter.get("content") or "")
+    paragraph_index = int(payload.get("paragraph_index", 0) or 0)
+    match_text = str(payload.get("match_text") or "")
+    rule_code = str(payload.get("rule_code") or "")
+    truth = str(payload.get("truth") or "")
+    reason = str(payload.get("reason") or "")
+
+    return await generate_local_patch(
+        chapter_body=body,
+        paragraph_index=paragraph_index,
+        match_text=match_text,
+        rule_code=rule_code,
+        truth=truth,
+        reason=reason,
+        workspace_id=tenant.workspace_id,
+    )
 
 
 @router.post("/books/{book_id}/chapters/{num}/snapshot/resync")

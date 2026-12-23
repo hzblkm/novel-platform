@@ -32,6 +32,7 @@ import {
   patchChapter,
   patchOpenLoop,
   patchSnapshot,
+  requestReviewPatchApi,
   rerunChapterReviewApi,
   resyncChapterSnapshotApi,
   resumeWorkflowStream,
@@ -138,9 +139,11 @@ interface StudioState {
   isStyleRewriting: boolean
   chapterReview: ChapterReviewResponse | null
   isReviewingChapter: boolean
+  isPatchingWarningId: string | null
   isResyncingSnapshot: boolean
   loadChapterReview: (bookId: string, chapterNum: number) => Promise<void>
   rerunActiveChapterReview: () => Promise<void>
+  generatePatchForWarning: (warningId: string) => Promise<void>
 
   // Multi-book Shelf & World Bible
   books: BookProject[]
@@ -537,6 +540,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     isStyleRewriting: false,
     chapterReview: null,
     isReviewingChapter: false,
+    isPatchingWarningId: null,
     isResyncingSnapshot: false,
 
     books: IS_MOCK_MODE ? INITIAL_BOOKS : [],
@@ -2221,22 +2225,32 @@ export const useStudioStore = create<StudioState>((set, get) => {
           const msg = isObj ? String(v.message ?? v.reason ?? '') : String(v)
           if (!msg) return
           const snippet = isObj ? String(v.snippet ?? '').trim() : ''
+          const matchText = isObj ? String(v.match_text ?? '').trim() : ''
+          const truth = isObj ? String(v.truth ?? '').trim() : ''
           const pIdx =
             isObj && typeof v.paragraph_index === 'number'
               ? v.paragraph_index
-              : snippet
+              : snippet || matchText
                 ? 0
                 : -1
           gateWarnings.push({
             id: `rev-local-${chapterNum}-${idx}`,
             paragraph_index: pIdx,
-            category: 'hard_constraint',
+            category:
+              rule === 'timeline_regression' || rule === 'counter_regression' || rule === 'state_conflict'
+                ? 'state_continuity'
+                : 'hard_constraint',
             severity: isObj && v.severity === 'error' ? 'error' : 'warning',
             title: rule,
-            excerpt: snippet,
+            excerpt: matchText || snippet,
             reason: msg,
-            suggestion: '建议结合 15 维快照与文风契约核对对应段落',
+            suggestion: truth
+              ? `账本真值：${truth}`
+              : '建议结合 15 维快照与文风契约核对对应段落',
             status: 'pending',
+            rule_code: rule,
+            match_text: matchText || undefined,
+            truth: truth || undefined,
           })
         })
         review.sidecar_warnings.forEach((w, idx) => {
@@ -2244,10 +2258,13 @@ export const useStudioStore = create<StudioState>((set, get) => {
           const msg = isObj ? String(w.message ?? w.reason ?? '') : String(w)
           if (!msg) return
           const snippet = isObj ? String(w.snippet ?? '').trim() : ''
+          const matchText = isObj ? String(w.match_text ?? '').trim() : ''
+          const truth = isObj ? String(w.truth ?? '').trim() : ''
+          const isLeak = /knowledge_leak/i.test(msg) || (isObj && String(w.rule ?? '') === 'knowledge_leak')
           const pIdx =
             isObj && typeof w.paragraph_index === 'number'
               ? w.paragraph_index
-              : snippet
+              : snippet || matchText
                 ? 0
                 : -1
           gateWarnings.push({
@@ -2255,11 +2272,14 @@ export const useStudioStore = create<StudioState>((set, get) => {
             paragraph_index: pIdx,
             category: 'semantic_consistency',
             severity: 'warning',
-            title: isObj ? String(w.rule ?? '语义门禁提示') : '语义门禁提示',
-            excerpt: snippet,
+            title: isObj ? String(w.rule ?? (isLeak ? 'knowledge_leak' : '语义门禁提示')) : (isLeak ? 'knowledge_leak' : '语义门禁提示'),
+            excerpt: matchText || snippet,
             reason: msg,
-            suggestion: '建议微调对应表述以保持事实账本一致',
+            suggestion: truth ? `账本真值：${truth}` : '建议微调对应表述以保持事实账本一致',
             status: 'pending',
+            rule_code: isLeak ? 'knowledge_leak' : (isObj && w.rule ? String(w.rule) : undefined),
+            match_text: matchText || undefined,
+            truth: truth || undefined,
           })
         })
         const deslopDiffs: DeslopDiff[] = review.deslop_hits.map((h, idx) => {
@@ -2339,6 +2359,70 @@ export const useStudioStore = create<StudioState>((set, get) => {
         )
       } finally {
         set({ isReviewingChapter: false })
+      }
+    },
+
+    generatePatchForWarning: async (warningId) => {
+      const state = get()
+      const activeChapter = findChapter(state.volumes, state.activeChapterId)
+      const warning = state.gateWarnings.find((w) => w.id === warningId)
+      if (!state.activeBookId || !activeChapter || !warning) return
+      const matchText = (warning.match_text || warning.excerpt || '').trim()
+      const ruleCode = (warning.rule_code || warning.title || '').trim()
+      if (!matchText || !ruleCode) {
+        get().showToast('该告警缺少精确片段，无法生成局部 Patch', 'warning')
+        return
+      }
+      if (IS_MOCK_MODE) {
+        get().showToast('MOCK 模式下不支持服务端局部 Patch 生成，请切到 LIVE 模式', 'info')
+        return
+      }
+      set({ isPatchingWarningId: warningId })
+      try {
+        const patch = await requestReviewPatchApi(
+          state.activeBookId,
+          activeChapter.number,
+          {
+            paragraph_index: Math.max(0, warning.paragraph_index),
+            match_text: matchText,
+            rule_code: ruleCode,
+            truth: warning.truth ?? '',
+            reason: warning.reason,
+          }
+        )
+        const patchId = `patch-${warning.id}`
+        set((s) => {
+          const exists = s.deslopDiffs.some((d) => d.id === patchId)
+          const item: DeslopDiff = {
+            id: patchId,
+            paragraph_index: patch.paragraph_index,
+            slop_type: '高频套话',
+            original_text: patch.match_text,
+            suggested_text: patch.replacement,
+            reason: `[${patch.rule_code}] ${patch.reason}`,
+            status: 'pending',
+          }
+          return {
+            deslopDiffs: exists
+              ? s.deslopDiffs.map((d) => (d.id === patchId ? item : d))
+              : [item, ...s.deslopDiffs],
+            activeIssueId: patchId,
+          }
+        })
+        get().focusIssueInEditor(patch.paragraph_index, patchId)
+        get().showToast(
+          patch.replacement.trim()
+            ? '已生成局部 Patch，可在右侧卡片一键采纳替换'
+            : '未能生成安全替换文本，请点击「定位」后手工微调',
+          patch.replacement.trim() ? 'success' : 'warning'
+        )
+      } catch (err) {
+        get().showToast(
+          `局部 Patch 生成失败：${err instanceof Error ? err.message : '未知错误'}`,
+          'warning'
+        )
+      } finally {
+        set({ isPatchingWarningId: null })
       }
     },
 

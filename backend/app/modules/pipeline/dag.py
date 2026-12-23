@@ -28,6 +28,7 @@ from app.modules.ledger.service import (
     save_snapshot,
     sync_open_loops,
 )
+from app.modules.pipeline.continuity import scan_continuity
 from app.modules.pipeline.deslop import (
     scan_cross_chapter_repetition,
     scan_deslop,
@@ -825,6 +826,20 @@ async def hard_gates_node(ctx: PipelineContext) -> None:
     hits = list(scan_deslop(clean_body))
     hits.extend(scan_parallel_sentence_paragraphs(clean_body, ratio_threshold=0.6))
     local_warnings = list(result.violations)
+    prev_snapshot = None
+    if ctx.chapter_num > 1:
+        try:
+            prev_snapshot = await load_snapshot(
+                ctx.store,
+                workspace_id=ctx.workspace_id,
+                book_id=ctx.book_id,
+                chapter_num=ctx.chapter_num - 1,
+            )
+        except Exception:
+            prev_snapshot = None
+    continuity_hits = scan_continuity(clean_body, prev_snapshot)
+    for ch_hit in continuity_hits:
+        local_warnings.append(ch_hit.to_violation())
     if ctx.chapter_num > 1:
         prev_rows = await ctx.store.fetch_all(
             "SELECT content FROM chapters WHERE workspace_id = :ws AND book_id = :book "

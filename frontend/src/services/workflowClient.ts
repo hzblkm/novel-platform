@@ -175,6 +175,36 @@ export async function getChapterReviewApi(
   )
 }
 
+export interface ReviewPatchRequest {
+  paragraph_index: number
+  match_text: string
+  rule_code: string
+  truth?: string
+  reason?: string
+}
+
+export interface ReviewPatchResponse {
+  paragraph_index: number
+  match_text: string
+  replacement: string
+  reason: string
+  rule_code: string
+}
+
+export async function requestReviewPatchApi(
+  bookId: string,
+  chapterNum: number,
+  payload: ReviewPatchRequest
+): Promise<ReviewPatchResponse> {
+  return apiJson<ReviewPatchResponse>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}/chapters/${chapterNum}/review/patch`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  )
+}
+
 export async function rerunChapterReviewApi(
   bookId: string,
   chapterNum: number

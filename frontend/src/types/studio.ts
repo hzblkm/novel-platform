@@ -185,6 +185,9 @@ export interface GateWarning {
   reason: string
   suggestion: string
   status: 'pending' | 'resolved' | 'dismissed'
+  rule_code?: string
+  match_text?: string
+  truth?: string
 }
 
 export interface DeslopDiff {

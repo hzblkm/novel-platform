@@ -22,6 +22,13 @@ const CATEGORY_LABELS: Record<string, string> = {
   semantic_consistency: '语义一致性',
 }
 
+const PATCH_ELIGIBLE_RULES = new Set([
+  'timeline_regression',
+  'counter_regression',
+  'state_conflict',
+  'knowledge_leak',
+])
+
 export function SidecarReviewPanel() {
   const gateWarnings = useStudioStore((s) => s.gateWarnings)
   const deslopDiffs = useStudioStore((s) => s.deslopDiffs)
@@ -40,7 +47,9 @@ export function SidecarReviewPanel() {
   const styleRewriteActiveChapter = useStudioStore((s) => s.styleRewriteActiveChapter)
   const chapterReview = useStudioStore((s) => s.chapterReview)
   const isReviewingChapter = useStudioStore((s) => s.isReviewingChapter)
+  const isPatchingWarningId = useStudioStore((s) => s.isPatchingWarningId)
   const rerunActiveChapterReview = useStudioStore((s) => s.rerunActiveChapterReview)
+  const generatePatchForWarning = useStudioStore((s) => s.generatePatchForWarning)
 
   const activeChapter = volumes
     .flatMap((v) => v.chapters)
@@ -315,6 +324,24 @@ export function SidecarReviewPanel() {
                     <span className="text-[11px] text-muted-foreground">已忽略 / 已豁免</span>
                   ) : (
                     <>
+                      {PATCH_ELIGIBLE_RULES.has(warning.rule_code ?? warning.title) &&
+                        Boolean((warning.match_text ?? warning.excerpt).trim()) && (
+                          <Button
+                            id={`btn-patch-gate-${warning.id}`}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isPatchingWarningId === warning.id}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void generatePatchForWarning(warning.id)
+                            }}
+                            title="仅发送冲突段前后各 2 句与一条账本真值，生成最小局部替换 Patch"
+                          >
+                            <Wand2 className="h-3 w-3" />
+                            {isPatchingWarningId === warning.id ? '生成中…' : '生成局部 Patch'}
+                          </Button>
+                        )}
                       <Button
                         id={`btn-exempt-gate-${warning.id}`}
                         type="button"
