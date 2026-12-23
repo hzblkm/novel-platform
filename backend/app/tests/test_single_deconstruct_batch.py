@@ -1,5 +1,9 @@
 """Unit test for single_deconstruct batch plaintext import (up to 30 chapters) and empirical metrics."""
 
+import json
+import pytest
+
+from app.modules.trend_profile.service import build_profile_draft_from_kit
 from app.plugins.skills.single_deconstruct import (
     MAX_BATCH_CHAPTERS,
     run_single_deconstruct_blueprint,
@@ -95,3 +99,46 @@ def test_single_deconstruct_batch_30_cap_and_empirical_metrics():
 
     # Norm Markdown must include the empirical summary section
     assert "## 四、实证模板指标汇总" in blueprint.deconstruction_norm_markdown
+
+
+@pytest.mark.asyncio
+async def test_empirical_metrics_map_into_trend_profile_draft():
+    batch_text = "\n\n".join(_build_chapter(i) for i in range(1, 21))
+    blueprint, notes, style = run_single_deconstruct_blueprint(
+        "kit-emp-draft",
+        payload={
+            "benchmark_title": "实证画像联动测试书",
+            "genre": "都市高武",
+            "sample_text": batch_text,
+        },
+        llm_mock_mode=True,
+    )
+
+    class _FakeStore:
+        async def fetch_one(self, query, params):
+            return {
+                "id": "kit-emp-draft",
+                "workspace_id": "ws-test",
+                "source_mode": "single_deconstruct",
+                "blueprint_data": json.dumps(blueprint.model_dump(), ensure_ascii=False),
+                "deconstruction_notes": json.dumps(notes, ensure_ascii=False),
+                "extracted_style": json.dumps(style, ensure_ascii=False),
+                "market_insights": "{}",
+            }
+
+    draft = await build_profile_draft_from_kit(
+        _FakeStore(),  # type: ignore[arg-type]
+        workspace_id="ws-test",
+        kit_id="kit-emp-draft",
+        platform_target="fanqie",
+    )
+
+    assert draft.field_sources["empirical_metrics"] == "kit:single_deconstruct:empirical"
+    assert draft.field_sources["chapter_rhythm"] == "kit:single_deconstruct:empirical"
+    assert draft.pacing_contract.chapter_rhythm.cliffhanger_required is True
+    assert any("实证节奏锚定：" in t for t in draft.premise_contract.hard_taboos)
+    assert any("实证代价约束：" in t for t in draft.premise_contract.hard_taboos)
+    assert "高潮周期参考：" in draft.premise_contract.anti_trope_twist
+    emp_fp = notes["empirical_metrics"]["dialogue_and_sentence_fingerprint"]
+    expected_min_dlg = round(max(0.16, float(emp_fp["avg_dialogue_ratio"]) * 0.9), 2)
+    assert draft.pacing_contract.chapter_rhythm.min_dialogue_ratio == expected_min_dlg

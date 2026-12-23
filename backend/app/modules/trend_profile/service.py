@@ -266,6 +266,15 @@ async def build_profile_draft_from_kit(
     insights = _decode_json(kit_row.get("market_insights"))
     extracted_style = _decode_json(kit_row.get("extracted_style"))
     hints = notes.get("profile_draft_hints") if isinstance(notes.get("profile_draft_hints"), dict) else {}
+    empirical = notes.get("empirical_metrics") if isinstance(notes.get("empirical_metrics"), dict) else {}
+    emp_golden = empirical.get("golden_three_landing") if isinstance(empirical.get("golden_three_landing"), dict) else {}
+    emp_climax = empirical.get("climax_cycle") if isinstance(empirical.get("climax_cycle"), dict) else {}
+    emp_cost = empirical.get("golden_finger_cost_curve") if isinstance(empirical.get("golden_finger_cost_curve"), dict) else {}
+    emp_fp = (
+        empirical.get("dialogue_and_sentence_fingerprint")
+        if isinstance(empirical.get("dialogue_and_sentence_fingerprint"), dict)
+        else {}
+    )
 
     base_preset = get_preset(preset_key) or default_preset_for_platform(platform_target)
     track_info = insights.get("track_and_tags") if isinstance(insights.get("track_and_tags"), dict) else {}
@@ -310,6 +319,18 @@ async def build_profile_draft_from_kit(
     for pt in pain_points.get("poison_points_to_avoid") or []:
         if str(pt).strip():
             taboos.append(str(pt).strip())
+
+    # Enrich premise & taboos from batch empirical_metrics when present (zero breaking changes)
+    emp_climax_summary = str(emp_climax.get("summary") or "").strip()
+    if emp_climax_summary and emp_climax.get("avg_minor_interval") is not None:
+        taboos.append(f"实证节奏锚定：{emp_climax_summary}")
+    emp_cost_summary = str(emp_cost.get("summary") or "").strip()
+    if emp_cost_summary and int(emp_cost.get("total_cost_hits") or 0) > 0:
+        taboos.append(f"实证代价约束：{emp_cost_summary}")
+    if emp_climax_summary and emp_climax.get("avg_major_interval") is not None:
+        climax_note = f"高潮周期参考：{emp_climax_summary}"
+        if climax_note not in raw_twist:
+            raw_twist = f"{raw_twist}；{climax_note}".strip("；") if raw_twist else climax_note
 
     from_kit_premise = bool(subgenre or core_hook or raw_twist or taboos)
     used_preset_premise = not (subgenre and core_hook and raw_twist and taboos)
@@ -357,6 +378,28 @@ async def build_profile_draft_from_kit(
                         )
                     )
 
+    if not extracted_beats and isinstance(emp_golden.get("chapters"), list):
+        for ch_item in emp_golden["chapters"][:3]:
+            if not isinstance(ch_item, dict):
+                continue
+            ch_num = int(ch_item.get("chapter_num") or 0)
+            if ch_num in (1, 2, 3):
+                opening = str(ch_item.get("opening_snippet") or "").strip()
+                ending = str(ch_item.get("ending_hook_snippet") or "").strip()
+                signals = [str(s) for s in (ch_item.get("landing_signals") or []) if str(s)]
+                signal_suffix = f"（命中：{', '.join(signals[:3])}）" if signals else ""
+                extracted_beats.append(
+                    GoldenChapterBeat(
+                        chapter_num=ch_num,  # type: ignore[arg-type]
+                        must_hit=(
+                            f"第{ch_num}章切入「{opening}」{signal_suffix}"
+                            if opening
+                            else f"第{ch_num}章高密度冲突推进{signal_suffix}"
+                        ),
+                        hook_type=f"断章锚点：「{ending}」" if ending else "危机反转断章",
+                    )
+                )
+
     merged_golden, golden_src_kind = _merge_golden_beats_with_preset(
         extracted_beats, base_preset.pacing_contract.golden_3_chapters
     )
@@ -368,8 +411,16 @@ async def build_profile_draft_from_kit(
     pacing = base_preset.pacing_contract.model_copy(deep=True)
     pacing.golden_3_chapters = merged_golden
     style_fp = extracted_style or (bp.get("style_profile") if isinstance(bp.get("style_profile"), dict) else {}) or {}
-    dialogue_ratio = style_fp.get("dialogue_ratio")
-    avg_sentence_len = style_fp.get("avg_sentence_length")
+    dialogue_ratio = (
+        emp_fp.get("avg_dialogue_ratio")
+        if isinstance(emp_fp.get("avg_dialogue_ratio"), (int, float))
+        else style_fp.get("dialogue_ratio")
+    )
+    avg_sentence_len = (
+        emp_fp.get("avg_sentence_length")
+        if isinstance(emp_fp.get("avg_sentence_length"), (int, float))
+        else style_fp.get("avg_sentence_length")
+    )
     if isinstance(dialogue_ratio, (int, float)) and 0.05 <= float(dialogue_ratio) <= 0.75:
         pacing.chapter_rhythm.min_dialogue_ratio = round(max(0.16, float(dialogue_ratio) * 0.9), 2)
     if isinstance(avg_sentence_len, (int, float)):
@@ -377,6 +428,14 @@ async def build_profile_draft_from_kit(
             pacing.chapter_rhythm.max_avg_paragraph_chars = min(pacing.chapter_rhythm.max_avg_paragraph_chars, 95)
         elif float(avg_sentence_len) >= 28:
             pacing.chapter_rhythm.max_avg_paragraph_chars = max(pacing.chapter_rhythm.max_avg_paragraph_chars, 145)
+    if int(emp_golden.get("end_hook_hit_count") or 0) > 0:
+        pacing.chapter_rhythm.cliffhanger_required = True
+    if empirical:
+        field_sources["empirical_metrics"] = f"kit:{source_mode}:empirical"
+        if isinstance(emp_fp.get("avg_dialogue_ratio"), (int, float)) or isinstance(
+            emp_fp.get("avg_sentence_length"), (int, float)
+        ):
+            field_sources["chapter_rhythm"] = f"kit:{source_mode}:empirical"
 
     # 3. style_lexicon (tone_anchor_samples + banned_phrases_top <= 15)
     raw_samples = notes.get("tone_anchor_samples") or hints.get("tone_anchor_samples") or []

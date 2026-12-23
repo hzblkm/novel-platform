@@ -10,6 +10,7 @@ import {
   Flame,
   HelpCircle,
   Radar,
+  Wand2,
   Zap,
 } from 'lucide-react'
 import {
@@ -27,6 +28,7 @@ import { Button } from '@/components/ui/button'
 import { useStudioStore } from '@/store/useStudioStore'
 import { cn } from '@/lib/utils'
 import { ForgeRemixPanel } from './ForgeRemixPanel'
+import { FreezeProfileModal } from './FreezeProfileModal'
 import { InlineBlueprintCheckout } from './InlineBlueprintCheckout'
 import { MarketRadarDirectPanel } from './MarketRadarDirectPanel'
 import { QuickFreeStartPanel } from './QuickFreeStartPanel'
@@ -81,6 +83,7 @@ export function IdeationWorkshopTab({
   const [socraticChecks, setSocraticChecks] = useState<SocraticCheckItem[]>([])
   const [showSocraticPanel, setShowSocraticPanel] = useState(true)
   const [isSaveTemplateOpen, setIsSaveTemplateOpen] = useState(false)
+  const [isFreezeProfileOpen, setIsFreezeProfileOpen] = useState(false)
 
   useEffect(() => {
     setMode(initialMode)
@@ -188,6 +191,7 @@ export function IdeationWorkshopTab({
   const styleProfile = extra.style_fingerprint ?? effectiveBlueprint?.custom_style_profile
   const specMarkdown =
     extra.opening_and_pacing_spec_md ?? effectiveBlueprint?.opening_and_pacing_spec_md
+  const empiricalMetrics = extra.empirical_metrics
 
   return (
     <div className="space-y-5">
@@ -345,6 +349,17 @@ export function IdeationWorkshopTab({
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
+                    id="btn-deconstruct-apply-profile"
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!activeKitId}
+                    onClick={() => setIsFreezeProfileOpen(true)}
+                  >
+                    <Wand2 className="h-3.5 w-3.5 text-teal-700" />
+                    应用到文风画像
+                  </Button>
+                  <Button
                     id="btn-save-deconstruct-template"
                     type="button"
                     variant="outline"
@@ -377,6 +392,184 @@ export function IdeationWorkshopTab({
                     直接以此指纹开新书
                     <ArrowRight className="h-3.5 w-3.5" />
                   </Button>
+                </div>
+              </div>
+            )}
+
+            {/* 批量拆书 4 项结构化实证指标卡 */}
+            {empiricalMetrics && (
+              <div
+                id="deconstruct-empirical-metrics-grid"
+                className="space-y-2 rounded-lg border border-amber-200/90 bg-amber-50/35 p-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11.5px] font-semibold text-stone-900">
+                    实证模板指标卡（零 LLM 统计 · 可一键带入文风画像）
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="teal" className="text-[10px]">
+                      {empiricalMetrics.batch_summary.chapter_count} 章 ·{' '}
+                      {empiricalMetrics.batch_summary.total_chars} 字
+                    </Badge>
+                    {empiricalMetrics.batch_summary.truncated && (
+                      <Badge variant="amber" className="text-[10px]">
+                        已按上限 {empiricalMetrics.batch_summary.max_chapters} 章截断
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                  {/* 1. 黄金三章落点 */}
+                  <div className="rounded-md border bg-card p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-stone-900">
+                        黄金三章落点
+                      </span>
+                      <Badge variant="teal" className="text-[10px]">
+                        钩子 {empiricalMetrics.golden_three_landing.end_hook_hit_count}/
+                        {empiricalMetrics.golden_three_landing.covered_chapters}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-[10.5px] leading-relaxed text-stone-600">
+                      {empiricalMetrics.golden_three_landing.summary}
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {empiricalMetrics.golden_three_landing.chapters.map((ch) => (
+                        <span
+                          key={ch.chapter_num}
+                          className="rounded border bg-muted/50 px-1.5 py-0.5 text-[10px] text-stone-700"
+                        >
+                          第{ch.chapter_num}章：{ch.has_end_hook ? '含断章钩' : '常规收尾'}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 2. 高潮周期 */}
+                  <div className="rounded-md border bg-card p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-stone-900">
+                        高潮周期
+                      </span>
+                      <Badge variant="amber" className="text-[10px]">
+                        小 {empiricalMetrics.climax_cycle.minor_climax_chapters.length} / 大{' '}
+                        {empiricalMetrics.climax_cycle.major_climax_chapters.length}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-[10.5px] leading-relaxed text-stone-600">
+                      {empiricalMetrics.climax_cycle.summary}
+                    </p>
+                    <div className="mt-1.5 font-mono text-[10px] text-teal-800">
+                      小高潮均隔 {empiricalMetrics.climax_cycle.avg_minor_interval ?? '-'} 章 ·
+                      大高潮均隔 {empiricalMetrics.climax_cycle.avg_major_interval ?? '-'} 章
+                    </div>
+                  </div>
+
+                  {/* 3. 金手指代价曲线 */}
+                  <div className="rounded-md border bg-card p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-stone-900">
+                        金手指代价曲线
+                      </span>
+                      <Badge
+                        variant={
+                          empiricalMetrics.golden_finger_cost_curve.trend === 'rising'
+                            ? 'danger'
+                            : empiricalMetrics.golden_finger_cost_curve.trend === 'stable'
+                              ? 'teal'
+                              : 'muted'
+                        }
+                        className="text-[10px]"
+                      >
+                        趋势：
+                        {empiricalMetrics.golden_finger_cost_curve.trend === 'rising'
+                          ? '上升'
+                          : empiricalMetrics.golden_finger_cost_curve.trend === 'falling'
+                            ? '下降'
+                            : empiricalMetrics.golden_finger_cost_curve.trend === 'stable'
+                              ? '平稳'
+                              : '样本不足'}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-[10.5px] leading-relaxed text-stone-600">
+                      {empiricalMetrics.golden_finger_cost_curve.summary}
+                    </p>
+                    <div className="mt-1.5 font-mono text-[10px] text-stone-700">
+                      触发 {empiricalMetrics.golden_finger_cost_curve.total_activation_hits} 次 ·
+                      代价 {empiricalMetrics.golden_finger_cost_curve.total_cost_hits} 次 ·
+                      代价占比{' '}
+                      {Math.round(
+                        empiricalMetrics.golden_finger_cost_curve.overall_cost_ratio * 100
+                      )}
+                      %
+                    </div>
+                  </div>
+
+                  {/* 4. 对话占比与句长指纹 */}
+                  <div className="rounded-md border bg-card p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-stone-900">
+                        对话占比与句长指纹
+                      </span>
+                      <Badge variant="muted" className="text-[10px]">
+                        P90 {empiricalMetrics.dialogue_and_sentence_fingerprint.p90_sentence_length}{' '}
+                        字
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-[10.5px] leading-relaxed text-stone-600">
+                      {empiricalMetrics.dialogue_and_sentence_fingerprint.summary}
+                    </p>
+                    <div className="mt-1.5 flex h-2 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="bg-teal-600"
+                        style={{
+                          width: `${Math.round(empiricalMetrics.dialogue_and_sentence_fingerprint.short_sentence_ratio * 100)}%`,
+                        }}
+                        title="短句 ≤15 字"
+                      />
+                      <div
+                        className="bg-amber-500"
+                        style={{
+                          width: `${Math.round(empiricalMetrics.dialogue_and_sentence_fingerprint.medium_sentence_ratio * 100)}%`,
+                        }}
+                        title="中句 16–30 字"
+                      />
+                      <div
+                        className="bg-stone-500"
+                        style={{
+                          width: `${Math.round(empiricalMetrics.dialogue_and_sentence_fingerprint.long_sentence_ratio * 100)}%`,
+                        }}
+                        title="长句 >30 字"
+                      />
+                    </div>
+                    <div className="mt-1 flex justify-between font-mono text-[9.5px] text-muted-foreground">
+                      <span>
+                        短{' '}
+                        {Math.round(
+                          empiricalMetrics.dialogue_and_sentence_fingerprint.short_sentence_ratio *
+                            100
+                        )}
+                        %
+                      </span>
+                      <span>
+                        中{' '}
+                        {Math.round(
+                          empiricalMetrics.dialogue_and_sentence_fingerprint.medium_sentence_ratio *
+                            100
+                        )}
+                        %
+                      </span>
+                      <span>
+                        长{' '}
+                        {Math.round(
+                          empiricalMetrics.dialogue_and_sentence_fingerprint.long_sentence_ratio *
+                            100
+                        )}
+                        %
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
@@ -606,6 +799,21 @@ export function IdeationWorkshopTab({
         defaultEvidence={`基于对标样本《${deconstructTitle || '爆款样章'}》拆书提炼的节奏规范与文风指纹。`}
         sourceType="deconstruct_verified"
         onClose={() => setIsSaveTemplateOpen(false)}
+      />
+
+      <FreezeProfileModal
+        open={isFreezeProfileOpen}
+        kitId={activeKitId}
+        blueprint={effectiveBlueprint}
+        extra={extra}
+        onClose={() => setIsFreezeProfileOpen(false)}
+        onFrozen={(profile) => {
+          setIsFreezeProfileOpen(false)
+          showToast(
+            `已将拆书实证指标写入文风画像「${profile.name}」(v${profile.version})`,
+            'success'
+          )
+        }}
       />
     </div>
   )

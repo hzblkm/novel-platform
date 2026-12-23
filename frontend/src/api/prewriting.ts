@@ -297,6 +297,75 @@ export interface SocraticCheckItem {
   accepted?: boolean
 }
 
+export interface EmpiricalMetrics {
+  batch_summary: {
+    chapter_count: number
+    source_chapter_count: number
+    max_chapters: number
+    truncated: boolean
+    total_chars: number
+    avg_chars_per_chapter: number
+    summary: string
+  }
+  golden_three_landing: {
+    covered_chapters: number
+    end_hook_hit_count: number
+    chapters: Array<{
+      chapter_num: number
+      title: string
+      char_count: number
+      dialogue_ratio: number
+      avg_sentence_length: number
+      intensity_score: number
+      has_end_hook: boolean
+      landing_signals: string[]
+      opening_snippet: string
+      ending_hook_snippet: string
+    }>
+    summary: string
+  }
+  climax_cycle: {
+    minor_climax_chapters: number[]
+    major_climax_chapters: number[]
+    minor_interval_chapters: number[]
+    major_interval_chapters: number[]
+    avg_minor_interval: number | null
+    avg_major_interval: number | null
+    baseline_mean_intensity: number
+    baseline_std_intensity: number
+    summary: string
+  }
+  golden_finger_cost_curve: {
+    total_activation_hits: number
+    total_cost_hits: number
+    overall_cost_ratio: number
+    trend: 'rising' | 'stable' | 'falling' | 'insufficient_data' | string
+    points: Array<{
+      chapter_num: number
+      activation_hits: number
+      cost_hits: number
+      cost_ratio: number
+      cost_intensity: number
+      cost_excerpt: string
+    }>
+    summary: string
+  }
+  dialogue_and_sentence_fingerprint: {
+    avg_dialogue_ratio: number
+    min_dialogue_ratio: number
+    max_dialogue_ratio: number
+    avg_sentence_length: number
+    median_sentence_length: number
+    p90_sentence_length: number
+    std_sentence_length: number
+    short_sentence_ratio: number
+    medium_sentence_ratio: number
+    long_sentence_ratio: number
+    sentence_count: number
+    summary: string
+  }
+}
+
 export interface BlueprintGenerateExtra {
   world_cards?: SparkCardItem[]
   protagonist_cards?: SparkCardItem[]
@@ -308,6 +377,7 @@ export interface BlueprintGenerateExtra {
   socratic_checks?: SocraticCheckItem[]
   opening_and_pacing_spec_md?: string
   style_fingerprint?: StyleFingerprintProfile
+  empirical_metrics?: EmpiricalMetrics
   remix_summary?: string
   anti_collision_checks?: string[]
   collision_report?: CollisionReport
@@ -2799,6 +2869,10 @@ export async function getPrewritingKit(kitId: string): Promise<PrewritingKitDeta
             Object.keys(style).length > 0
               ? (style as unknown as StyleFingerprintProfile)
               : normalizedBlueprint?.custom_style_profile,
+          empirical_metrics:
+            notes.empirical_metrics && typeof notes.empirical_metrics === 'object'
+              ? (notes.empirical_metrics as EmpiricalMetrics)
+              : undefined,
         }
       : null
 
@@ -3630,6 +3704,11 @@ export async function generateBlueprint(
       (Object.keys(rawStyle).length > 0
         ? (rawStyle as unknown as StyleFingerprintProfile)
         : blueprint.custom_style_profile),
+    empirical_metrics:
+      (rawExtra.empirical_metrics as EmpiricalMetrics | undefined) ??
+      (rawNotes.empirical_metrics && typeof rawNotes.empirical_metrics === 'object'
+        ? (rawNotes.empirical_metrics as EmpiricalMetrics)
+        : undefined),
     remix_summary:
       (rawExtra.remix_summary as string | undefined) ??
       (rawRecipeList.length > 0
