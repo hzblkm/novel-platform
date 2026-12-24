@@ -622,3 +622,94 @@ def extract_bounded_window(
     start = max(0, target_idx - sentences_each_side)
     end = min(len(all_sents), target_idx + sentences_each_side + 1)
     return "".join(s for _, s in all_sents[start:end]).strip()
+
+
+def split_bounded_excerpt(
+    text: str,
+    paragraph_index: int,
+    match_text: str,
+    *,
+    radius: int = 60,
+) -> tuple[str, str, str]:
+    """Split a bounded window around ``match_text`` into (before, hit, after)."""
+    paragraphs = _split_paragraphs(text)
+    if not paragraphs:
+        return "", (match_text or "").strip()[:160], ""
+    p_idx = max(0, min(paragraph_index, len(paragraphs) - 1))
+    para = paragraphs[p_idx]
+    needle = (match_text or "").strip()
+    if needle:
+        pos = para.find(needle)
+        if pos != -1:
+            before = para[max(0, pos - radius) : pos].strip()
+            after = para[pos + len(needle) : pos + len(needle) + radius].strip()
+            return before, needle[:160], after
+    # Fallback to bounded window centered in paragraph
+    if not needle:
+        return "", para[:160].strip(), para[160 : 160 + radius].strip()
+    return "", needle[:160], ""
+
+
+def infer_ledger_path(hit: ContinuityHit) -> str:
+    """Map a ContinuityHit to a canonical ledger_path string."""
+    if hit.rule == "timeline_regression":
+        return "dim:01"
+    if hit.rule == "counter_regression":
+        return "dim:06"
+    if hit.rule == "state_conflict":
+        m = re.search(r"「([^」]{1,16})」", hit.message or "")
+        if m:
+            return f"entity:{m.group(1)}"
+        return "dim:04"
+    return hit.rule
+
+
+async def persist_continuity_hits(
+    store: Any,
+    *,
+    workspace_id: str,
+    user_id: str,
+    book_id: str,
+    chapter_num: int,
+    text: str,
+    hits: list[ContinuityHit],
+    source: str = "continuity",
+    workflow_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Persist detected continuity hits into pending_confirmations without mutating ledger."""
+    if not hits:
+        return []
+    from app.modules.ledger.pending import create_pending_confirmation
+
+    saved: list[dict[str, Any]] = []
+    for hit in hits:
+        before, hit_txt, after = split_bounded_excerpt(
+            text, hit.paragraph_index, hit.match_text
+        )
+        ledger_path = infer_ledger_path(hit)
+        row = await create_pending_confirmation(
+            store,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            book_id=book_id,
+            chapter_num=chapter_num,
+            source=source,
+            conflict_type=hit.rule,
+            ledger_path=ledger_path,
+            ledger_truth={
+                "summary": hit.truth or hit.message,
+                "rule": hit.rule,
+                "paragraph_index": hit.paragraph_index,
+                "match_text": hit.match_text,
+            },
+            paragraph_index=hit.paragraph_index,
+            excerpt_before=before,
+            excerpt_hit=hit_txt or hit.snippet,
+            excerpt_after=after,
+            message=hit.message,
+            severity=hit.severity,
+            workflow_id=workflow_id,
+            locked_entity=None,
+        )
+        saved.append(row)
+    return saved

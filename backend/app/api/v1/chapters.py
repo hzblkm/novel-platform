@@ -240,7 +240,7 @@ async def rerun_chapter_review(
     hits.extend(scan_parallel_sentence_paragraphs(body, ratio_threshold=0.6))
     local_warnings = list(gate_res.violations)
     from app.modules.ledger.service import load_snapshot
-    from app.modules.pipeline.continuity import scan_continuity
+    from app.modules.pipeline.continuity import persist_continuity_hits, scan_continuity
 
     prev_snapshot = None
     if num > 1:
@@ -253,8 +253,20 @@ async def rerun_chapter_review(
             )
         except Exception:
             prev_snapshot = None
-    for ch_hit in scan_continuity(body, prev_snapshot):
+    continuity_hits = scan_continuity(body, prev_snapshot)
+    for ch_hit in continuity_hits:
         local_warnings.append(ch_hit.to_violation())
+    if continuity_hits:
+        await persist_continuity_hits(
+            store,
+            workspace_id=tenant.workspace_id,
+            user_id=tenant.user_id,
+            book_id=str(book_id),
+            chapter_num=num,
+            text=body,
+            hits=continuity_hits,
+            source="continuity",
+        )
     if num > 1:
         prev_rows = await store.fetch_all(
             "SELECT content FROM chapters WHERE workspace_id = :ws AND book_id = :book "

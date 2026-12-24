@@ -17,9 +17,10 @@ from app.core.config import get_settings
 from app.core.deps import get_job_queue, get_store
 from app.core.errors import ApiError
 from app.core.tracing import trace_span
+from app.modules.ledger.pending import load_locked_keys, persist_locked_violations
 from app.modules.ledger.reducer import (
     LoopAction,
-    apply_changes,
+    apply_changes_with_guards,
     derive_loop_actions,
     parse_changes,
 )
@@ -28,7 +29,7 @@ from app.modules.ledger.service import (
     save_snapshot,
     sync_open_loops,
 )
-from app.modules.pipeline.continuity import scan_continuity
+from app.modules.pipeline.continuity import persist_continuity_hits, scan_continuity
 from app.modules.pipeline.deslop import (
     scan_cross_chapter_repetition,
     scan_deslop,
@@ -54,6 +55,7 @@ from app.repositories.base import JobQueue, StateStore
 from app.workflows.state_machine import (
     DAG_STEPS,
     TERMINAL_STATUSES,
+    capture_pre_write_snapshot,
     load_workflow,
     next_step,
     persist_progress,
@@ -843,6 +845,22 @@ async def hard_gates_node(ctx: PipelineContext) -> None:
     continuity_hits = scan_continuity(clean_body, prev_snapshot)
     for ch_hit in continuity_hits:
         local_warnings.append(ch_hit.to_violation())
+    if continuity_hits:
+        saved_pending = await persist_continuity_hits(
+            ctx.store,
+            workspace_id=ctx.workspace_id,
+            user_id=ctx.user_id,
+            book_id=ctx.book_id,
+            chapter_num=ctx.chapter_num,
+            text=clean_body,
+            hits=continuity_hits,
+            source="continuity",
+            workflow_id=ctx.workflow_id,
+        )
+        ctx.artifacts["pending_confirmation_ids"] = [
+            *list(ctx.artifacts.get("pending_confirmation_ids") or []),
+            *[str(r["id"]) for r in saved_pending],
+        ]
     if ctx.chapter_num > 1:
         prev_rows = await ctx.store.fetch_all(
             "SELECT content FROM chapters WHERE workspace_id = :ws AND book_id = :book "
@@ -989,6 +1007,13 @@ async def sidecar_node(ctx: PipelineContext) -> None:
 
 @registry.register("ledger_commit")
 async def ledger_commit_node(ctx: PipelineContext) -> None:
+    if "pre_write_snapshot" not in ctx.artifacts:
+        ctx.artifacts["pre_write_snapshot"] = await capture_pre_write_snapshot(
+            ctx.store,
+            workspace_id=ctx.workspace_id,
+            book_id=ctx.book_id,
+            chapter_num=ctx.chapter_num,
+        )
     draft = ctx.artifacts.get("draft", "")
     changes = parse_changes(draft)
     previous = await load_snapshot(
@@ -997,7 +1022,44 @@ async def ledger_commit_node(ctx: PipelineContext) -> None:
         book_id=ctx.book_id,
         chapter_num=ctx.chapter_num - 1,
     )
-    snapshot = apply_changes(previous, changes, chapter_num=ctx.chapter_num)
+    locked_keys = await load_locked_keys(
+        ctx.store, workspace_id=ctx.workspace_id, book_id=ctx.book_id
+    )
+    snapshot, locked_violations = apply_changes_with_guards(
+        previous, changes, chapter_num=ctx.chapter_num, locked_keys=locked_keys
+    )
+    if locked_violations:
+        saved_locked = await persist_locked_violations(
+            ctx.store,
+            workspace_id=ctx.workspace_id,
+            user_id=ctx.user_id,
+            book_id=ctx.book_id,
+            chapter_num=ctx.chapter_num,
+            source="continuity",
+            violations=locked_violations,
+            workflow_id=ctx.workflow_id,
+        )
+        ctx.artifacts["pending_confirmation_ids"] = [
+            *list(ctx.artifacts.get("pending_confirmation_ids") or []),
+            *[str(r["id"]) for r in saved_locked],
+        ]
+        ctx.emit(
+            "gate_warning",
+            {
+                "source": "local",
+                "passed": False,
+                "warnings": [
+                    {
+                        "rule": "locked_violation",
+                        "severity": "error",
+                        "scope": "chapter",
+                        "paragraph_index": -1,
+                        "message": v.message,
+                    }
+                    for v in locked_violations
+                ],
+            },
+        )
     clean_body = _strip_clean_body(draft)
     # Fallback: ensure chapter_end_state is never left blank after a real chapter commit
     if "chapter_end_state" not in snapshot.plot_nodes and clean_body:
@@ -1105,6 +1167,8 @@ async def ledger_commit_node(ctx: PipelineContext) -> None:
         },
     )
     ctx.artifacts["committed_dimensions"] = len(snapshot.dimension_names)
+    ctx.artifacts["ledger_committed"] = True
+    ctx.artifacts["committed_chapter_num"] = ctx.chapter_num
     ctx.complete = True
 
 

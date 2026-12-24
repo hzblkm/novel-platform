@@ -25,7 +25,66 @@ CHAPTER_STEPS = (
 )
 OUTLINE_STEPS = ("init", "outline", "wait_confirm", "finalize")
 DAG_STEPS = CHAPTER_STEPS
-TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
+TERMINAL_STATUSES = {"completed", "failed", "cancelled", "rolled_back"}
+
+
+async def capture_pre_write_snapshot(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    book_id: str,
+    chapter_num: int,
+) -> dict[str, Any]:
+    """Capture chapter prose + fact_snapshot before a writing round mutates DB."""
+    from datetime import datetime, timezone
+    import json
+
+    ch_row = await store.fetch_one(
+        "SELECT id, title, content, status, is_published, word_count, version, "
+        "to_jsonb(chapters)->'style_dirty' AS style_dirty, "
+        "COALESCE(to_jsonb(chapters)->>'style_dirty_reason', '') AS style_dirty_reason, "
+        "to_jsonb(chapters)->'applied_profile_version' AS applied_profile_version "
+        "FROM chapters WHERE workspace_id = :ws AND book_id = :book AND num = :num",
+        {"ws": workspace_id, "book": book_id, "num": chapter_num},
+    )
+    snap_row = await store.fetch_one(
+        "SELECT id, facts, is_dirty, version FROM fact_snapshots "
+        "WHERE workspace_id = :ws AND book_id = :book AND chapter_num = :num",
+        {"ws": workspace_id, "book": book_id, "num": chapter_num},
+    )
+    snap_facts: Any = None
+    if snap_row is not None:
+        raw_facts = snap_row.get("facts")
+        if isinstance(raw_facts, str):
+            try:
+                snap_facts = json.loads(raw_facts)
+            except ValueError:
+                snap_facts = None
+        else:
+            snap_facts = raw_facts
+
+    applied_ver = ch_row.get("applied_profile_version") if ch_row else None
+    if isinstance(applied_ver, str):
+        try:
+            applied_ver = int(applied_ver)
+        except ValueError:
+            applied_ver = None
+
+    return {
+        "captured_at": datetime.now(timezone.utc).isoformat(),
+        "chapter_existed": ch_row is not None,
+        "chapter_title": str(ch_row["title"]) if ch_row else "",
+        "chapter_content": str(ch_row["content"]) if ch_row else "",
+        "chapter_status": str(ch_row["status"]) if ch_row else "writing",
+        "chapter_is_published": bool(ch_row["is_published"]) if ch_row else False,
+        "chapter_word_count": int(ch_row["word_count"] or 0) if ch_row else 0,
+        "chapter_style_dirty": bool(ch_row.get("style_dirty")) if ch_row else False,
+        "chapter_style_dirty_reason": str(ch_row.get("style_dirty_reason") or "") if ch_row else "",
+        "chapter_applied_profile_version": applied_ver,
+        "snapshot_existed": snap_row is not None,
+        "snapshot_facts": snap_facts,
+        "snapshot_is_dirty": bool(snap_row["is_dirty"]) if snap_row else False,
+    }
 
 
 def next_step(kind: str, current: str) -> str | None:
@@ -50,9 +109,15 @@ async def create_workflow(
 ) -> dict[str, Any]:
     import json
 
-    artifacts = json.dumps(
-        {"hint": hint, "auto_confirm": auto_confirm}, ensure_ascii=False
-    )
+    initial_artifacts: dict[str, Any] = {"hint": hint, "auto_confirm": auto_confirm}
+    if kind != "create_book_outline" and chapter_num > 0:
+        initial_artifacts["pre_write_snapshot"] = await capture_pre_write_snapshot(
+            store,
+            workspace_id=workspace_id,
+            book_id=book_id,
+            chapter_num=chapter_num,
+        )
+    artifacts = json.dumps(initial_artifacts, ensure_ascii=False)
     row = await store.fetch_one(
         "INSERT INTO workflows (workspace_id, book_id, chapter_num, kind, status, current_step, "
         "step_artifacts, created_by) VALUES (:ws, :book, :num, :kind, 'pending', 'init', "
@@ -78,7 +143,7 @@ async def create_workflow(
             int(row["version"]),
             status="failed",
             current_step="init",
-            artifacts={"hint": hint, "auto_confirm": auto_confirm},
+            artifacts=initial_artifacts,
             error=err_msg,
         )
         raise
