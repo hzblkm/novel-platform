@@ -1,7 +1,9 @@
-import { AlertCircle, Database, RotateCcw } from 'lucide-react'
+import { useState } from 'react'
+import { AlertCircle, Database, RotateCcw, Undo2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
+import { IS_MOCK_MODE, isValidWorkflowId } from '@/services/workflowClient'
 import { useStudioStore } from '@/store/useStudioStore'
 import type { WorkflowStep } from '@/types/studio'
 import { cn } from '@/lib/utils'
@@ -34,6 +36,15 @@ export function RightSidebar() {
   const lastError = useStudioStore((s) => s.lastError)
   const workflowCheckpoint = useStudioStore((s) => s.workflowCheckpoint)
   const retryFailedWorkflow = useStudioStore((s) => s.retryFailedWorkflow)
+  const workflowId = useStudioStore((s) => s.workflowId)
+  const isRollingBackWorkflow = useStudioStore((s) => s.isRollingBackWorkflow)
+  const rollbackActiveWorkflow = useStudioStore((s) => s.rollbackActiveWorkflow)
+  const [confirmRollbackOpen, setConfirmRollbackOpen] = useState(false)
+
+  const canRollback =
+    !IS_MOCK_MODE &&
+    isValidWorkflowId(workflowId) &&
+    (workflowStep === 'completed' || workflowStep === 'sidecar_review')
 
   const currentIdx = STEP_ORDER[workflowStep]
   const failedIdx = workflowCheckpoint
@@ -83,9 +94,61 @@ export function RightSidebar() {
           })}
         </div>
 
-        <p className="mt-1.5 truncate text-[11px] text-muted-foreground">
-          {workflowLabel}
-        </p>
+        <div className="mt-1.5 flex items-center justify-between gap-2">
+          <p className="truncate text-[11px] text-muted-foreground">
+            {workflowLabel}
+          </p>
+          {canRollback && !confirmRollbackOpen && (
+            <button
+              id="btn-rollback-workflow"
+              type="button"
+              onClick={() => setConfirmRollbackOpen(true)}
+              className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium text-rose-700 hover:bg-rose-50"
+              title="按 workflow_id 快照回滚本轮正文与已落账事实快照"
+            >
+              <Undo2 className="h-3 w-3" />
+              撤销本轮
+            </button>
+          )}
+        </div>
+
+        {canRollback && confirmRollbackOpen && (
+          <div
+            id="card-rollback-confirm"
+            className="mt-2 rounded-md border border-rose-300 bg-rose-50/90 p-2 text-[10.5px] text-rose-950"
+          >
+            <p className="leading-relaxed">
+              确认撤销本轮？<strong>将丢弃本轮 AI 稿及之后本地未单独保存的修改</strong>
+              ，并同步回滚本轮已落账的事实快照与待确认项。
+            </p>
+            <div className="mt-2 flex items-center justify-end gap-1.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-[10.5px]"
+                disabled={isRollingBackWorkflow}
+                onClick={() => setConfirmRollbackOpen(false)}
+              >
+                取消
+              </Button>
+              <Button
+                id="btn-confirm-rollback-workflow"
+                type="button"
+                variant="default"
+                size="sm"
+                disabled={isRollingBackWorkflow}
+                className="h-6 bg-rose-700 px-2 text-[10.5px] text-white hover:bg-rose-800"
+                onClick={async () => {
+                  const ok = await rollbackActiveWorkflow()
+                  if (ok) setConfirmRollbackOpen(false)
+                }}
+              >
+                {isRollingBackWorkflow ? '回滚中…' : '确认整轮撤销'}
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* 工作流中断与断点续传卡片（retryWorkflow） */}
         {workflowStep === 'error' && workflowCheckpoint ? (

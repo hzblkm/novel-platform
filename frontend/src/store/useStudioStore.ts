@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { rollbackWorkflowApi } from '@/api/pending'
 import type { BookBlueprint, BranchMode } from '@/api/prewriting'
 import {
   bindBookTrendProfile as bindBookTrendProfileApi,
@@ -141,6 +142,11 @@ interface StudioState {
   isReviewingChapter: boolean
   isPatchingWarningId: string | null
   isResyncingSnapshot: boolean
+  isRollingBackWorkflow: boolean
+  pendingRefreshTick: number
+  bumpPendingRefresh: () => void
+  rollbackActiveWorkflow: () => Promise<boolean>
+  replaceSnippetInEditor: (originalText: string, replacement: string, paragraphIndex?: number) => boolean
   loadChapterReview: (bookId: string, chapterNum: number) => Promise<void>
   rerunActiveChapterReview: () => Promise<void>
   generatePatchForWarning: (warningId: string) => Promise<void>
@@ -436,6 +442,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
           isStreamingDraft: false,
           lastError: null,
           workflowCheckpoint: null,
+          pendingRefreshTick: s.pendingRefreshTick + 1,
           volumes: s.volumes.map((vol) => ({
             ...vol,
             chapters: vol.chapters.map((ch) =>
@@ -545,6 +552,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     isReviewingChapter: false,
     isPatchingWarningId: null,
     isResyncingSnapshot: false,
+    isRollingBackWorkflow: false,
+    pendingRefreshTick: 0,
 
     books: IS_MOCK_MODE ? INITIAL_BOOKS : [],
     activeBookId: IS_MOCK_MODE ? initialPrimaryBook.id : '',
@@ -2359,6 +2368,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         await rerunChapterReviewApi(state.activeBookId, activeChapter.number)
         await get().loadChapterReview(state.activeBookId, activeChapter.number)
         await get().refreshActiveBook(state.activeBookId, activeChapter.number)
+        get().bumpPendingRefresh()
         get().showToast(`已完成第 ${activeChapter.number} 章规则门禁与去 AI 味重审`, 'success')
       } catch (err) {
         get().showToast(
@@ -2872,6 +2882,77 @@ export const useStudioStore = create<StudioState>((set, get) => {
         `已标记为刻意设定并沉淀至世界观硬约束（共 ${existing.length + 1} 条），免疫同类门禁误报`,
         'success'
       )
+    },
+
+    bumpPendingRefresh: () => {
+      set((s) => ({ pendingRefreshTick: s.pendingRefreshTick + 1 }))
+    },
+
+    replaceSnippetInEditor: (originalText, replacement, paragraphIndex) => {
+      if (!editorBridge || !originalText || !replacement) return false
+      return editorBridge.replaceExactText(originalText, replacement, paragraphIndex)
+    },
+
+    rollbackActiveWorkflow: async () => {
+      const state = get()
+      const wfId = state.workflowId
+      const bookId = state.activeBookId
+      const activeChapter = findChapter(state.volumes, state.activeChapterId)
+      if (!bookId || !activeChapter || !wfId || !isValidWorkflowId(wfId)) {
+        get().showToast('当前没有可撤销的后端写作轮次', 'warning')
+        return false
+      }
+      if (IS_MOCK_MODE) {
+        get().showToast('MOCK 模式下不支持服务端整轮撤销，请切到 LIVE 模式', 'info')
+        return false
+      }
+      set({ isRollingBackWorkflow: true })
+      try {
+        const res = await rollbackWorkflowApi(bookId, wfId, activeChapter.version)
+        set((s) => ({
+          workflowStep: 'idle',
+          workflowLabel: '已整轮撤销至开写前快照',
+          workflowProgress: 0,
+          workflowId: null,
+          isStreamingDraft: false,
+          workflowCheckpoint: null,
+          pendingRefreshTick: s.pendingRefreshTick + 1,
+          volumes: s.volumes.map((vol) => ({
+            ...vol,
+            chapters: vol.chapters.map((ch) =>
+              ch.id === activeChapter.id
+                ? {
+                    ...ch,
+                    title: res.chapter_title || ch.title,
+                    content: res.chapter_content,
+                    word_count: res.word_count,
+                    version: res.chapter_version,
+                  }
+                : ch
+            ),
+          })),
+          liveWordCount: res.word_count,
+        }))
+        editorBridge?.loadChapterContent(res.chapter_content)
+        await get().refreshActiveBook(bookId, activeChapter.number)
+        get().showToast(
+          `已撤销本轮：正文回滚至 v${res.chapter_version}${res.ledger_rolled_back ? '，事实快照已同步回滚' : ''}${res.rejected_pending_count > 0 ? `，已关闭 ${res.rejected_pending_count} 条待确认项` : ''}`,
+          'success'
+        )
+        return true
+      } catch (err) {
+        if (err instanceof ApiConflictError) {
+          get().showToast('章节版本冲突 (HTTP 409)，请先刷新当前章节再执行整轮撤销', 'warning')
+        } else {
+          get().showToast(
+            `整轮撤销失败：${err instanceof Error ? err.message : '未知错误'}`,
+            'warning'
+          )
+        }
+        return false
+      } finally {
+        set({ isRollingBackWorkflow: false })
+      }
     },
 
     focusIssueInEditor: (paragraphIndex, issueId) => {

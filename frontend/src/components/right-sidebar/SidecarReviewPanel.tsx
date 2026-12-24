@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   Check,
@@ -10,10 +11,25 @@ import {
   Wand2,
   X,
 } from 'lucide-react'
+import {
+  acceptPendingConfirmationApi,
+  listPendingConfirmationsApi,
+  rejectPendingConfirmationApi,
+  type PendingConfirmationItem,
+} from '@/api/pending'
+import { IS_MOCK_MODE } from '@/services/workflowClient'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useStudioStore } from '@/store/useStudioStore'
 import { cn } from '@/lib/utils'
+
+const CONFLICT_TYPE_LABELS: Record<string, string> = {
+  timeline_regression: '时间倒流',
+  counter_regression: '计数回退',
+  state_conflict: '状态冲突',
+  locked_violation: '锁定冲突',
+  knowledge_leak: '越权知情',
+}
 
 const CATEGORY_LABELS: Record<string, string> = {
   hard_constraint: '硬约束',
@@ -51,11 +67,111 @@ export function SidecarReviewPanel() {
   const rerunActiveChapterReview = useStudioStore((s) => s.rerunActiveChapterReview)
   const generatePatchForWarning = useStudioStore((s) => s.generatePatchForWarning)
 
+  const activeBookId = useStudioStore((s) => s.activeBookId)
+  const pendingRefreshTick = useStudioStore((s) => s.pendingRefreshTick)
+  const refreshActiveBook = useStudioStore((s) => s.refreshActiveBook)
+  const selectChapter = useStudioStore((s) => s.selectChapter)
+  const replaceSnippetInEditor = useStudioStore((s) => s.replaceSnippetInEditor)
+  const showToast = useStudioStore((s) => s.showToast)
+  const queryClient = useQueryClient()
+
   const activeChapter = volumes
     .flatMap((v) => v.chapters)
     .find((ch) => ch.id === activeChapterId)
 
-  const [filter, setFilter] = useState<'all' | 'gate' | 'deslop'>('all')
+  const [filter, setFilter] = useState<'all' | 'gate' | 'deslop' | 'pending'>('all')
+  const [busyPendingId, setBusyPendingId] = useState<string | null>(null)
+
+  const { data: pendingConfirmations = [] } = useQuery<PendingConfirmationItem[]>({
+    queryKey: ['pending-confirmations', activeBookId],
+    queryFn: () => listPendingConfirmationsApi(activeBookId, 'pending'),
+    enabled: !IS_MOCK_MODE && Boolean(activeBookId),
+    refetchInterval: 15_000,
+  })
+
+  useEffect(() => {
+    if (!IS_MOCK_MODE && activeBookId && pendingRefreshTick > 0) {
+      void queryClient.invalidateQueries({
+        queryKey: ['pending-confirmations', activeBookId],
+      })
+    }
+  }, [activeBookId, pendingRefreshTick, queryClient])
+
+  const handleLocatePending = (item: PendingConfirmationItem) => {
+    const targetChapter = volumes
+      .flatMap((v) => v.chapters)
+      .find((ch) => ch.number === item.chapter_num)
+    if (targetChapter && targetChapter.id !== activeChapterId) {
+      selectChapter(targetChapter.id)
+      window.setTimeout(() => {
+        focusIssueInEditor(Math.max(0, item.paragraph_index), item.id)
+      }, 120)
+      return
+    }
+    focusIssueInEditor(Math.max(0, item.paragraph_index), item.id)
+  }
+
+  const handleAcceptPending = async (item: PendingConfirmationItem) => {
+    if (!activeBookId) return
+    setBusyPendingId(item.id)
+    try {
+      const res = await acceptPendingConfirmationApi(
+        activeBookId,
+        item.id,
+        item.version,
+        { mode: 'auto', apply_patch: false }
+      )
+      await queryClient.invalidateQueries({
+        queryKey: ['pending-confirmations', activeBookId],
+      })
+      if (res.ledger_updated) {
+        await refreshActiveBook(activeBookId, item.chapter_num)
+        showToast('已确认覆盖锁定实体并更新账本快照', 'success')
+      } else if (res.patch && res.patch.replacement.trim()) {
+        const applied =
+          activeChapter?.number === item.chapter_num &&
+          replaceSnippetInEditor(
+            res.patch.match_text,
+            res.patch.replacement,
+            res.patch.paragraph_index
+          )
+        showToast(
+          applied
+            ? '已接受冲突并无抖动应用局部修订 Patch'
+            : `已接受并生成局部 Patch：${res.patch.replacement}`,
+          'success'
+        )
+      } else {
+        showToast('已标记接受；未自动生成安全替换文本，请手工微调正文', 'info')
+      }
+    } catch (err) {
+      showToast(
+        `接受待确认项失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setBusyPendingId(null)
+    }
+  }
+
+  const handleRejectPending = async (item: PendingConfirmationItem) => {
+    if (!activeBookId) return
+    setBusyPendingId(item.id)
+    try {
+      await rejectPendingConfirmationApi(activeBookId, item.id, item.version)
+      await queryClient.invalidateQueries({
+        queryKey: ['pending-confirmations', activeBookId],
+      })
+      showToast('已拒绝并关闭该待确认项（账本真值保持不变）', 'info')
+    } catch (err) {
+      showToast(
+        `拒绝待确认项失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setBusyPendingId(null)
+    }
+  }
 
   const pendingWarnings = gateWarnings.filter((w) => w.status === 'pending')
   const pendingDiffs = deslopDiffs.filter((d) => d.status === 'pending')
@@ -71,13 +187,15 @@ export function SidecarReviewPanel() {
 
   const showWarnings = filter === 'all' || filter === 'gate'
   const showDeslop = filter === 'all' || filter === 'deslop'
-  const totalCount = gateWarnings.length + deslopDiffs.length
+  const showPending = filter === 'all' || filter === 'pending'
+  const totalCount =
+    gateWarnings.length + deslopDiffs.length + pendingConfirmations.length
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* 旁路审校过滤栏 + 重新审校按钮 */}
-      <div className="flex shrink-0 items-center justify-between gap-2 pb-2">
-        <div className="flex items-center gap-1">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 pb-2">
+        <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             onClick={() => setFilter('all')}
@@ -88,7 +206,7 @@ export function SidecarReviewPanel() {
                 : 'text-muted-foreground hover:bg-muted hover:text-foreground'
             )}
           >
-            全部 ({pendingWarnings.length + pendingDiffs.length})
+            全部 ({pendingWarnings.length + pendingDiffs.length + pendingConfirmations.length})
           </button>
           <button
             type="button"
@@ -113,6 +231,21 @@ export function SidecarReviewPanel() {
             )}
           >
             去 AI 味 ({pendingDiffs.length})
+          </button>
+          <button
+            id="btn-filter-pending-confirmations"
+            type="button"
+            onClick={() => setFilter('pending')}
+            className={cn(
+              'rounded-md px-2 py-1 text-[11px] font-medium transition-colors',
+              filter === 'pending'
+                ? 'bg-rose-700 text-white'
+                : pendingConfirmations.length > 0
+                  ? 'bg-rose-50 text-rose-800 hover:bg-rose-100'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+            )}
+          >
+            待确认 ({pendingConfirmations.length})
           </button>
         </div>
 
@@ -259,6 +392,102 @@ export function SidecarReviewPanel() {
             </p>
           </div>
         )}
+
+        {/* 待确认冲突队列卡片 */}
+        {filter === 'pending' && pendingConfirmations.length === 0 && (
+          <div className="rounded-lg border border-dashed border-border bg-background/60 px-3.5 py-6 text-center">
+            <ShieldCheck className="mx-auto h-5 w-5 text-teal-600" />
+            <p className="mt-2 text-xs font-medium text-stone-700">
+              当前没有待确认冲突
+            </p>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+              连续性硬冲突与锁定卡保护告警会持久化在此，作者拍板前不会静默改写账本。
+            </p>
+          </div>
+        )}
+
+        {showPending &&
+          pendingConfirmations.map((item) => {
+            const typeLabel = CONFLICT_TYPE_LABELS[item.conflict_type] ?? item.conflict_type
+            const truthSummary =
+              typeof item.ledger_truth?.summary === 'string'
+                ? item.ledger_truth.summary
+                : ''
+            const isBusy = busyPendingId === item.id
+            return (
+              <div
+                key={item.id}
+                id={`sidecar-card-${item.id}`}
+                className="rounded-lg border border-rose-300/90 bg-rose-50/40 p-3 transition-all hover:border-rose-400"
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant={item.severity === 'error' ? 'danger' : 'amber'} className="text-[10px]">
+                    待确认 · {typeLabel}
+                  </Badge>
+                  <Badge variant="muted" className="font-mono text-[10px]">
+                    第 {item.chapter_num} 章
+                  </Badge>
+                  {item.ledger_path && (
+                    <span className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[9.5px] text-stone-600 ring-1 ring-border">
+                      {item.ledger_path}
+                    </span>
+                  )}
+                </div>
+
+                <p className="mt-1.5 text-[11.5px] font-medium leading-relaxed text-stone-900">
+                  {item.message || typeLabel}
+                </p>
+
+                {item.excerpt_hit && (
+                  <div className="mt-1.5 rounded border-l-2 border-rose-500 bg-white/85 px-2 py-1 font-serif text-[11.5px] leading-relaxed text-stone-700">
+                    <span>{item.excerpt_before}</span>
+                    <mark className="mx-0.5 rounded bg-rose-100 px-0.5 text-rose-900 underline decoration-dashed decoration-rose-500">
+                      {item.excerpt_hit}
+                    </mark>
+                    <span>{item.excerpt_after}</span>
+                  </div>
+                )}
+
+                {truthSummary && (
+                  <p className="mt-1 text-[10.5px] leading-relaxed text-rose-900/90">
+                    账本真值：{truthSummary}
+                  </p>
+                )}
+
+                <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleLocatePending(item)}
+                  >
+                    <Crosshair className="h-3 w-3" />
+                    定位
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="teal"
+                    size="sm"
+                    disabled={isBusy}
+                    onClick={() => void handleAcceptPending(item)}
+                  >
+                    <Check className="h-3 w-3" />
+                    {isBusy ? '处理中…' : '接受'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={isBusy}
+                    onClick={() => void handleRejectPending(item)}
+                  >
+                    <X className="h-3 w-3" />
+                    拒绝
+                  </Button>
+                </div>
+              </div>
+            )
+          })}
 
         {/* gate_warning 卡片 */}
         {showWarnings &&
