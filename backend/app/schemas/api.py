@@ -24,6 +24,8 @@ class HardConstraintRuleSchema(BaseModel):
     title: str
     rule: str
     strictness: str = "hard"
+    locked: bool = False
+    locked_at: str | None = None
 
 
 class WorldBibleSchema(BaseModel):
@@ -61,6 +63,7 @@ class BookSummary(BaseModel):
     updated_at: str
     trend_profile_id: UUID | None = None
     trend_profile_version: int | None = None
+    locked_entities: dict[str, Any] = Field(default_factory=dict)
 
 
 class WorldBibleUpdate(BaseModel):
@@ -213,3 +216,68 @@ class TitleBlurbGenerateResponse(BaseModel):
     context_used: dict[str, Any] = Field(default_factory=dict)
     titles: list[TitleBlurbItem] = Field(default_factory=list)
     blurbs: list[BlurbVariant] = Field(default_factory=list)
+
+
+class PendingConfirmationItem(BaseModel):
+    id: UUID
+    workspace_id: UUID
+    book_id: UUID
+    chapter_num: int
+    source: str
+    conflict_type: str
+    ledger_path: str = ""
+    ledger_truth: dict[str, Any] = Field(default_factory=dict)
+    paragraph_index: int = -1
+    excerpt_before: str = ""
+    excerpt_hit: str = ""
+    excerpt_after: str = ""
+    message: str = ""
+    severity: str = "error"
+    status: str = "pending"
+    workflow_id: UUID | None = None
+    locked_entity: str | None = None
+    resolution_note: str = ""
+    resolved_by: UUID | None = None
+    resolved_at: str | None = None
+    version: int
+    created_by: UUID
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class PendingAcceptRequest(BaseModel):
+    mode: str = "auto"  # auto | patch | ledger_only
+    apply_patch: bool = False
+    note: str = ""
+
+
+class PendingRejectRequest(BaseModel):
+    note: str = ""
+
+
+class EntityLockUpdate(BaseModel):
+    locked: bool
+    label: str | None = None
+    dimension: str | None = None
+
+
+class EntityLockResponse(BaseModel):
+    book_id: str
+    entity_id: str
+    locked: bool
+    locked_at: str | None = None
+    version: int
+
+
+class WorkflowRollbackResponse(BaseModel):
+    book_id: UUID
+    workflow_id: UUID
+    chapter_num: int
+    chapter_version: int
+    chapter_title: str
+    chapter_content: str
+    word_count: int
+    status: str = "rolled_back"
+    ledger_rolled_back: bool = False
+    snapshot_version: int | None = None
+    rejected_pending_count: int = 0

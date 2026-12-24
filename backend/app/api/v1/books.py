@@ -93,6 +93,11 @@ def _book_to_summary(row: dict[str, Any], bible_map: dict[str, Any]) -> BookSumm
             if row.get("trend_profile_version") is not None
             else None
         ),
+        locked_entities=(
+            json.loads(row["locked_entities"])
+            if isinstance(row.get("locked_entities"), str)
+            else dict(row.get("locked_entities") or {})
+        ),
     )
 
 
