@@ -11,8 +11,9 @@ from typing import Any
 from app.core.config import get_settings
 from app.core.errors import ApiError, NotFoundError
 from app.modules.ledger.models import FactSnapshot
+from app.modules.ledger.pending import load_locked_keys, persist_locked_violations
 from app.modules.ledger.reducer import (
-    apply_changes,
+    apply_changes_with_guards,
     derive_loop_actions,
     parse_changes,
     reconcile_oaths_and_tide_countdown,
@@ -220,11 +221,27 @@ async def resync_chapter_snapshot_and_rag(
                 code="RESYNC_PARSE_FAILED",
             ) from exc
 
-    snapshot = apply_changes(previous, changes, chapter_num=chapter_num)
+    locked_keys = await load_locked_keys(
+        store, workspace_id=workspace_id, book_id=book_id
+    )
+    snapshot, locked_violations = apply_changes_with_guards(
+        previous, changes, chapter_num=chapter_num, locked_keys=locked_keys
+    )
     # Apply resync-specific body reconciliation (e.g. tide countdown sync & expired date pruning)
     snap_data = snapshot.model_dump(mode="json")
-    reconcile_oaths_and_tide_countdown(snap_data, body_text=body)
+    reconcile_oaths_and_tide_countdown(snap_data, body_text=body, locked_keys=locked_keys)
     snapshot = FactSnapshot.model_validate(snap_data)
+    pending_rows = []
+    if locked_violations:
+        pending_rows = await persist_locked_violations(
+            store,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            book_id=book_id,
+            chapter_num=chapter_num,
+            source="resync",
+            violations=locked_violations,
+        )
     await save_snapshot(
         store,
         workspace_id=workspace_id,
@@ -319,6 +336,8 @@ async def resync_chapter_snapshot_and_rag(
         "is_dirty": False,
         "facts": snapshot.model_dump(mode="json"),
         "changes_count": len(changes),
+        "locked_violations_count": len(locked_violations),
+        "pending_confirmation_ids": [str(r["id"]) for r in pending_rows],
         "reindexed_chunks": reindexed_count,
         "rag_reindexed_async": rag_reindexed_async,
         "downstream_dirty_count": downstream_dirty,

@@ -85,6 +85,8 @@ class ItemState(StrictModel):
 class HardConstraint(StrictModel):
     rule: str
     scope: str = ""
+    locked: bool = False
+    locked_at: str | None = None
 
 
 class SecretState(StrictModel):
@@ -363,7 +365,12 @@ def normalize_snapshot_facts(
                 seen = {str(r.get("rule") or "") for r in rules if isinstance(r, dict)}
                 for r in v:
                     if isinstance(r, dict) and str(r.get("rule") or "").strip():
-                        clean_r = {"rule": str(r["rule"]).strip(), "scope": str(r.get("scope") or "")}
+                        clean_r: dict[str, Any] = {
+                            "rule": str(r["rule"]).strip(),
+                            "scope": str(r.get("scope") or ""),
+                            "locked": bool(r.get("locked", False)),
+                            "locked_at": str(r["locked_at"]) if r.get("locked_at") else None,
+                        }
                         if clean_r["rule"] not in seen:
                             rules.append(clean_r)
                             seen.add(clean_r["rule"])

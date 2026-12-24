@@ -510,16 +510,84 @@ def format_remaining_hours(hours: float) -> str:
     return f"剩余 {h} 小时 {m} 分"
 
 
+@dataclass(frozen=True)
+class LockedViolation:
+    entity_id: str
+    dimension: str
+    change_kind: str
+    ledger_path: str
+    truth: Any
+    proposed: dict[str, Any]
+    message: str
+
+
+_DIMENSION_CODE_MAP: dict[str, str] = {
+    "timeline": "dim:01",
+    "location_states": "dim:02",
+    "location_features": "dim:03",
+    "character_locations": "dim:04",
+    "plot_nodes": "dim:05",
+    "character_states": "dim:06",
+    "item_states": "dim:08",
+    "conflict_progress": "dim:10",
+    "faction_states": "dim:11",
+    "oath_constraints": "dim:13",
+    "world_hard_constraints": "dim:14",
+    "secret_states": "dim:15",
+    "foreshadowing": "foreshadowing",
+    "deadline_constraints": "deadline_constraints",
+}
+
+
+def _extract_locked_set(
+    data: dict[str, Any], locked_keys: set[str] | dict[str, Any] | None
+) -> set[str]:
+    result: set[str] = set()
+    if isinstance(locked_keys, dict):
+        for k, v in locked_keys.items():
+            if v is True or (isinstance(v, dict) and v.get("locked", False)):
+                result.add(str(k).strip())
+    elif locked_keys:
+        for k in locked_keys:
+            clean = str(k).strip()
+            if clean:
+                result.add(clean)
+    # Also respect locked flags directly on world_hard_constraints items
+    for hc in data.get("world_hard_constraints") or []:
+        if isinstance(hc, dict) and hc.get("locked"):
+            rule = str(hc.get("rule") or "").strip()
+            if rule:
+                result.add(f"rule:{rule}")
+    return result
+
+
+def _is_entity_locked(
+    locked: set[str], dimension: str, entity_id: str | None = None
+) -> bool:
+    if not locked:
+        return False
+    dim_code = _DIMENSION_CODE_MAP.get(dimension, dimension)
+    if dimension in locked or dim_code in locked:
+        return True
+    if entity_id:
+        eid = str(entity_id).strip()
+        if eid in locked or f"entity:{eid}" in locked or f"{dimension}:{eid}" in locked:
+            return True
+    return False
+
+
 def reconcile_deadlines_with_timeline(
     data: dict[str, Any],
     *,
     elapsed_hours: float | None,
     explicitly_updated_ids: set[str],
+    locked_keys: set[str] | None = None,
 ) -> None:
     """Deterministically advance active countdowns on time_advance and close resolved items."""
     deadlines = data.get("deadline_constraints")
     if not isinstance(deadlines, dict) or not deadlines:
         return
+    locked = locked_keys or set()
 
     resolved_keys: set[str] = set()
     for cid, cval in (data.get("conflict_progress") or {}).items():
@@ -531,6 +599,8 @@ def reconcile_deadlines_with_timeline(
 
     for did, entry in list(deadlines.items()):
         if not isinstance(entry, dict):
+            continue
+        if _is_entity_locked(locked, "deadline_constraints", did):
             continue
         if str(entry.get("status") or "active") != "active":
             continue
@@ -593,10 +663,12 @@ def reconcile_oaths_and_tide_countdown(
     data: dict[str, Any],
     *,
     body_text: str = "",
+    locked_keys: set[str] | None = None,
 ) -> None:
     """Sync spirit-tide countdown in oath_constraints and prune expired past-date items."""
     oaths = data.get("oath_constraints")
     deadlines = data.get("deadline_constraints")
+    locked = locked_keys or set()
 
     # Determine latest story date from timeline[-1] or body_text
     latest_date: tuple[int, int] | None = None
@@ -621,8 +693,10 @@ def reconcile_oaths_and_tide_countdown(
             latest_cd = m_cd.group(1).strip()
 
     if isinstance(oaths, dict):
-        for entry in oaths.values():
+        for oath_id, entry in oaths.items():
             if not isinstance(entry, dict):
+                continue
+            if _is_entity_locked(locked, "oath_constraints", oath_id):
                 continue
             cond = str(entry.get("conditions") or "").strip()
             if not cond:
@@ -646,8 +720,10 @@ def reconcile_oaths_and_tide_countdown(
             entry["conditions"] = "；".join(kept)
 
     if isinstance(deadlines, dict) and latest_date is not None:
-        for entry in deadlines.values():
+        for dl_id, entry in deadlines.items():
             if not isinstance(entry, dict):
+                continue
+            if _is_entity_locked(locked, "deadline_constraints", dl_id):
                 continue
             if str(entry.get("status") or "active") != "active":
                 continue
@@ -659,16 +735,77 @@ def reconcile_oaths_and_tide_countdown(
                 entry["due_at"] = "已过期"
 
 
-def apply_changes(
-    prev: FactSnapshot, changes: list[Change], *, chapter_num: int = 1
-) -> FactSnapshot:
-    """Deterministically reduce CHANGES into the next 15-dimensional snapshot."""
+def _target_for_change(change: Change) -> tuple[str, str]:
+    kind = change.kind
+    if kind == "character_state_change":
+        return "character_states", change.character_id
+    if kind == "character_move":
+        return "character_locations", change.character_id
+    if kind == "conflict_progress":
+        return "conflict_progress", change.conflict_id
+    if kind == "plot_node":
+        return "plot_nodes", change.node_id
+    if kind == "foreshadow_action":
+        return "foreshadowing", change.foreshadow_id
+    if kind == "location_state_change":
+        return "location_states", change.location_id
+    if kind == "location_feature":
+        return "location_features", change.location_id
+    if kind == "faction_state_change":
+        return "faction_states", change.faction_id
+    if kind == "time_advance":
+        return "timeline", f"ch:{change.chapter_num}"
+    if kind == "item_transfer":
+        return "item_states", change.item_id
+    if kind == "secret_reveal":
+        return "secret_states", change.secret_id
+    if kind == "oath_constraint_change":
+        return "oath_constraints", change.oath_id
+    return "deadline_constraints", change.deadline_id
+
+
+def apply_changes_with_guards(
+    prev: FactSnapshot,
+    changes: list[Change],
+    *,
+    chapter_num: int = 1,
+    locked_keys: set[str] | dict[str, Any] | None = None,
+) -> tuple[FactSnapshot, list[LockedViolation]]:
+    """Deterministically reduce CHANGES while never overwriting locked entities."""
     data = prev.model_dump(mode="json")
+    locked = _extract_locked_set(data, locked_keys)
+    violations: list[LockedViolation] = []
     elapsed_hours_total = 0.0
     explicitly_updated_deadlines: set[str] = set()
 
     for change in changes:
         kind = change.kind
+        dim_name, target_id = _target_for_change(change)
+        is_dim_locked = (
+            _is_entity_locked(locked, "timeline", None)
+            if kind == "time_advance"
+            else _is_entity_locked(locked, dim_name, target_id)
+        )
+        if is_dim_locked:
+            dim_val = data.get(dim_name)
+            current_truth = dim_val.get(target_id) if isinstance(dim_val, dict) else dim_val
+            ledger_path = (
+                f"{_DIMENSION_CODE_MAP.get(dim_name, dim_name)}:{target_id}"
+                if kind != "time_advance"
+                else _DIMENSION_CODE_MAP["timeline"]
+            )
+            violations.append(
+                LockedViolation(
+                    entity_id=target_id,
+                    dimension=dim_name,
+                    change_kind=kind,
+                    ledger_path=ledger_path,
+                    truth=current_truth,
+                    proposed=change.model_dump(mode="json"),
+                    message=f"锁定实体保护：禁止自动覆盖已锁定的「{target_id}」（{dim_name} / {kind}）",
+                )
+            )
+            continue
 
         if kind == "character_state_change":
             state = data["character_states"].setdefault(
@@ -838,8 +975,9 @@ def apply_changes(
         data,
         elapsed_hours=elapsed_hours_total if elapsed_hours_total > 0 else None,
         explicitly_updated_ids=explicitly_updated_deadlines,
+        locked_keys=locked,
     )
-    reconcile_oaths_and_tide_countdown(data)
+    reconcile_oaths_and_tide_countdown(data, locked_keys=locked)
 
     # Ensure every dimension has a well-typed shape even when untouched.
     data.setdefault("character_appearances", {})
@@ -850,4 +988,18 @@ def apply_changes(
         HardConstraint.model_validate(value).model_dump()
         for value in data["world_hard_constraints"]
     ]
-    return FactSnapshot.model_validate(data)
+    return FactSnapshot.model_validate(data), violations
+
+
+def apply_changes(
+    prev: FactSnapshot,
+    changes: list[Change],
+    *,
+    chapter_num: int = 1,
+    locked_keys: set[str] | dict[str, Any] | None = None,
+) -> FactSnapshot:
+    """Deterministically reduce CHANGES into the next 15-dimensional snapshot."""
+    snapshot, _ = apply_changes_with_guards(
+        prev, changes, chapter_num=chapter_num, locked_keys=locked_keys
+    )
+    return snapshot

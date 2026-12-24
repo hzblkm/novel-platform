@@ -21,6 +21,7 @@ _ALLOWED_TABLES = {
     "book_volumes",
     "planning_plugins",
     "trend_style_profiles",
+    "pending_confirmations",
 }
 
 
