@@ -347,6 +347,11 @@ def parse_uploaded_skill(
     meta["stored_truncated"] = stored_truncated
     meta["slot_truncated"] = slot_truncated
     meta["frontmatter"] = frontmatter
+    from app.modules.skills.style_metrics import parse_style_metrics_from_frontmatter
+
+    style_metrics = parse_style_metrics_from_frontmatter(frontmatter)
+    if style_metrics is not None:
+        meta["style_metrics"] = style_metrics.model_dump()
 
     return ParsedSkill(
         name=name,

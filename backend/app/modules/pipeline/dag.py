@@ -50,7 +50,15 @@ from app.modules.rag.context_budget import (
 from app.modules.rag.embedding import build_embedding
 from app.modules.rag.service import index_document, search
 from app.modules.skills.injector import render_skill_slot_block
-from app.modules.skills.service import load_book_writing_skills
+from app.modules.skills.service import (
+    load_book_writing_skills,
+    resolve_effective_style_metrics,
+)
+from app.modules.skills.style_metrics import (
+    StyleMetricsTarget,
+    evaluate_style_drift,
+    render_style_metrics_directive,
+)
 from app.modules.trend_profile.injector import (
     render_draft_slice,
     render_outline_slice,
@@ -256,6 +264,10 @@ class LiteLLMChapterLLM:
         )
         if prose_skill:
             user_content += f"{prose_skill}\n\n"
+        else:
+            fallback_directive = str(ctx.artifacts.get("style_metrics_directive") or "").strip()
+            if fallback_directive:
+                user_content += f"{fallback_directive}\n\n"
         user_content += "请开始撰写本章正文："
         return [
             {
@@ -455,6 +467,24 @@ async def rag_retrieve_node(ctx: PipelineContext) -> None:
             ctx.artifacts.pop("writing_skill_slices", None)
     else:
         ctx.artifacts.pop("writing_skill_slices", None)
+
+    eff_target, eff_source = await resolve_effective_style_metrics(
+        ctx.store,
+        workspace_id=ctx.workspace_id,
+        book_id=ctx.book_id,
+        mounted_skills=mounted_skills,
+        active_profile=active_profile,
+    )
+    if eff_target is not None and not eff_target.is_empty():
+        ctx.artifacts["style_metrics_target"] = eff_target.model_dump()
+        ctx.artifacts["style_metrics_source"] = eff_source
+        ctx.artifacts["style_metrics_directive"] = render_style_metrics_directive(
+            eff_target, source_label=eff_source
+        )
+    else:
+        ctx.artifacts.pop("style_metrics_target", None)
+        ctx.artifacts.pop("style_metrics_source", None)
+        ctx.artifacts.pop("style_metrics_directive", None)
 
     prev_tail = ""
     if ctx.chapter_num > 1:
@@ -977,6 +1007,24 @@ async def hard_gates_node(ctx: PipelineContext) -> None:
             ctx.artifacts["style_dirty_flag"] = True
             ctx.artifacts["style_dirty_reason"] = "；".join(metrics.violations[:3])
             local_warnings.extend(metrics.violations)
+
+    # P1-7 pure-rule style_drift sidecar check (non-blocking, NEVER writes pending_confirmations)
+    raw_sm_target = ctx.artifacts.get("style_metrics_target")
+    sm_target = (
+        StyleMetricsTarget.model_validate(raw_sm_target)
+        if isinstance(raw_sm_target, dict)
+        else None
+    )
+    sm_source = str(ctx.artifacts.get("style_metrics_source") or "")
+    drift_report = evaluate_style_drift(
+        clean_body, sm_target, source_label=sm_source
+    )
+    if drift_report is not None:
+        ctx.artifacts["style_drift_report"] = drift_report
+        if drift_report.get("warnings"):
+            local_warnings.extend(drift_report["warnings"])
+    else:
+        ctx.artifacts.pop("style_drift_report", None)
 
     ctx.artifacts["local_gates"] = {
         "passed": result.passed,

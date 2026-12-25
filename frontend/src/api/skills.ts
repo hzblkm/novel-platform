@@ -30,6 +30,14 @@ export const WRITING_SKILL_SLOTS: Array<{
 export const PRIORITY_LOCK_LABEL =
   'World Bible & 15 维快照真值 > locked 核心卡 > 挂载的 writing_skill > 默认系统 Prompt'
 
+export interface StyleMetricsTarget {
+  dialogue_ratio_range?: [number, number] | null
+  avg_sentence_len_range?: [number, number] | null
+  paragraph_len_range?: [number, number] | null
+  banned_cliches?: string[]
+  max_em_dash_per_1k?: number | null
+}
+
 export interface WritingSkillSummary {
   id: string
   workspace_id: string
@@ -43,6 +51,8 @@ export interface WritingSkillSummary {
   is_truncated: boolean
   excerpt: string
   metadata: Record<string, unknown>
+  style_metrics?: StyleMetricsTarget | null
+  style_metrics_label?: string
   version: number
   created_by: string
   created_at: string
@@ -141,7 +151,12 @@ export async function uploadWritingSkillApi(params: {
 export async function updateWritingSkillApi(
   skillId: string,
   version: number,
-  payload: { name?: string; slot?: WritingSkillSlot; description?: string }
+  payload: {
+    name?: string
+    slot?: WritingSkillSlot
+    description?: string
+    style_metrics?: StyleMetricsTarget | null
+  }
 ): Promise<WritingSkillSummary> {
   return apiJson<WritingSkillSummary>(
     `${getApiOrigin()}/api/v1/skills/${encodeURIComponent(skillId)}`,

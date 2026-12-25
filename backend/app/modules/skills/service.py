@@ -11,6 +11,10 @@ from app.core.config import get_settings
 from app.core.errors import ApiError, ConflictError, NotFoundError
 from app.modules.ledger.service import load_snapshot
 from app.modules.skills.injector import PRIORITY_LOCK_HEADER, render_skill_slot_block
+from app.modules.skills.style_metrics import (
+    StyleMetricsTarget,
+    style_metrics_from_trend_profile,
+)
 from app.modules.skills.parser import (
     MAX_SLOT_CHARS,
     SLOT_LABELS,
@@ -41,6 +45,18 @@ def _parse_json_obj(raw: Any) -> dict[str, Any]:
 
 def serialize_skill(row: dict[str, Any], *, include_content: bool = True) -> dict[str, Any]:
     content = str(row.get("content") or "")
+    meta = _parse_json_obj(row.get("metadata"))
+    raw_metrics = meta.get("style_metrics")
+    style_metrics_dict: dict[str, Any] | None = None
+    style_metrics_label = ""
+    if isinstance(raw_metrics, dict):
+        try:
+            target = StyleMetricsTarget.model_validate(raw_metrics)
+            if not target.is_empty():
+                style_metrics_dict = target.model_dump()
+                style_metrics_label = target.format_summary_label()
+        except Exception:
+            style_metrics_dict = None
     out: dict[str, Any] = {
         "id": str(row["id"]),
         "workspace_id": str(row["workspace_id"]),
@@ -53,7 +69,9 @@ def serialize_skill(row: dict[str, Any], *, include_content: bool = True) -> dic
         "token_estimate": int(row.get("token_estimate") or 0),
         "is_truncated": bool(row.get("is_truncated") or False),
         "excerpt": content[:240],
-        "metadata": _parse_json_obj(row.get("metadata")),
+        "metadata": meta,
+        "style_metrics": style_metrics_dict,
+        "style_metrics_label": style_metrics_label,
         "version": int(row.get("version") or 1),
         "created_by": str(row["created_by"]),
         "created_at": _iso(row.get("created_at")),
@@ -143,6 +161,8 @@ async def update_skill(
     name: str | None = None,
     slot: str | None = None,
     description: str | None = None,
+    style_metrics: dict[str, Any] | None = None,
+    style_metrics_provided: bool = False,
 ) -> dict[str, Any]:
     existing = await get_skill(store, workspace_id=workspace_id, skill_id=skill_id)
     updates: dict[str, Any] = {}
@@ -158,6 +178,17 @@ async def update_skill(
         updates["slot"] = clean_slot
     if description is not None:
         updates["description"] = description.strip()[:300]
+    if style_metrics_provided:
+        meta = _parse_json_obj(existing.get("metadata"))
+        if style_metrics is None:
+            meta.pop("style_metrics", None)
+        else:
+            validated = StyleMetricsTarget.model_validate(style_metrics)
+            if validated.is_empty():
+                meta.pop("style_metrics", None)
+            else:
+                meta["style_metrics"] = validated.model_dump()
+        updates["metadata"] = json.dumps(meta, ensure_ascii=False)
     if not updates:
         return serialize_skill(existing, include_content=True)
 
@@ -257,6 +288,53 @@ async def load_book_writing_skills(
         if skill_row is not None:
             result[slot_name] = dict(skill_row)
     return result
+
+
+async def resolve_effective_style_metrics(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    book_id: str,
+    mounted_skills: dict[str, dict[str, Any]] | None = None,
+    active_profile: Any | None = None,
+) -> tuple[StyleMetricsTarget | None, str]:
+    """Resolve active StyleMetricsTarget with strict priority:
+    1) mounted `prose_dialogue` writing_skill.metadata.style_metrics
+    2) bound TrendStyleProfile empirical chapter_rhythm fallback
+    3) None (zero regression when unconfigured)
+    """
+    skills_map = (
+        mounted_skills
+        if mounted_skills is not None
+        else await load_book_writing_skills(
+            store, workspace_id=workspace_id, book_id=book_id
+        )
+    )
+    prose_skill = skills_map.get("prose_dialogue")
+    if prose_skill:
+        meta = _parse_json_obj(prose_skill.get("metadata"))
+        raw_metrics = meta.get("style_metrics")
+        if isinstance(raw_metrics, dict):
+            try:
+                target = StyleMetricsTarget.model_validate(raw_metrics)
+                if not target.is_empty():
+                    return target, f"skill:{prose_skill.get('name') or prose_skill.get('id')}"
+            except Exception:
+                pass
+
+    profile = active_profile
+    if profile is None:
+        from app.modules.trend_profile.service import load_book_active_profile
+
+        profile = await load_book_active_profile(
+            store, workspace_id=workspace_id, book_id=book_id
+        )
+    if profile is not None:
+        fallback = style_metrics_from_trend_profile(profile)
+        if fallback is not None and not fallback.is_empty():
+            return fallback, f"profile:{getattr(profile, 'name', 'TrendStyleProfile')}"
+
+    return None, ""
 
 
 async def get_book_skill_slots_response(

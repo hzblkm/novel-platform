@@ -130,6 +130,7 @@ def _format_review_payload(
         "sidecar_warnings": list(artifacts.get("sidecar_warnings") or []),
         "deslop_hits": list(artifacts.get("deslop_hits") or []),
         "profile_style_metrics": artifacts.get("profile_style_metrics"),
+        "style_drift_report": artifacts.get("style_drift_report"),
         "style_dirty_flag": bool(artifacts.get("style_dirty_flag") or False),
         "style_dirty_reason": str(artifacts.get("style_dirty_reason") or ""),
         "updated_at": updated_at,
@@ -320,6 +321,22 @@ async def rerun_chapter_review(
             style_dirty_reason = "；".join(metrics.violations[:3])
             local_warnings.extend(metrics.violations)
 
+    # P1-7 pure-rule quantitative style_drift check (never writes pending_confirmations)
+    from app.modules.skills.service import resolve_effective_style_metrics
+    from app.modules.skills.style_metrics import evaluate_style_drift
+
+    eff_target, eff_source = await resolve_effective_style_metrics(
+        store,
+        workspace_id=tenant.workspace_id,
+        book_id=str(book_id),
+        active_profile=active_profile,
+    )
+    style_drift_report = evaluate_style_drift(
+        body, eff_target, source_label=eff_source
+    )
+    if style_drift_report and style_drift_report.get("warnings"):
+        local_warnings.extend(style_drift_report["warnings"])
+
     elapsed_ms = int(round((time.perf_counter() - t0) * 1000))
     now_iso = datetime.now(timezone.utc).isoformat()
     artifacts: dict[str, Any] = {
@@ -334,6 +351,7 @@ async def rerun_chapter_review(
         "sidecar_warnings": [],
         "deslop_hits": [h.__dict__ for h in hits],
         "profile_style_metrics": profile_metrics_dict,
+        "style_drift_report": style_drift_report,
         "style_dirty_flag": style_dirty_flag,
         "style_dirty_reason": style_dirty_reason,
     }

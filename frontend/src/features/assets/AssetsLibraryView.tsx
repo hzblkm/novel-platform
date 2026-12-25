@@ -18,6 +18,7 @@ import {
   updateWritingSkillApi,
   uploadWritingSkillApi,
   WRITING_SKILL_SLOTS,
+  type StyleMetricsTarget,
   type WritingSkillSlot,
   type WritingSkillSummary,
 } from '@/api/skills'
@@ -36,7 +37,78 @@ export function AssetsLibraryView() {
   const [uploadSlot, setUploadSlot] = useState<WritingSkillSlot | ''>('')
   const [uploading, setUploading] = useState(false)
   const [busySkillId, setBusySkillId] = useState<string | null>(null)
+  const [editingMetricsId, setEditingMetricsId] = useState<string | null>(null)
+  const [metricsDraft, setMetricsDraft] = useState<{
+    dMin: string
+    dMax: string
+    sMin: string
+    sMax: string
+    pMin: string
+    pMax: string
+    maxDash: string
+  }>({ dMin: '', dMax: '', sMin: '', sMax: '', pMin: '', pMax: '', maxDash: '' })
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  const openMetricsEditor = (skill: WritingSkillSummary) => {
+    if (editingMetricsId === skill.id) {
+      setEditingMetricsId(null)
+      return
+    }
+    const sm = skill.style_metrics
+    setMetricsDraft({
+      dMin: sm?.dialogue_ratio_range ? String(Math.round(sm.dialogue_ratio_range[0] * 100)) : '',
+      dMax: sm?.dialogue_ratio_range ? String(Math.round(sm.dialogue_ratio_range[1] * 100)) : '',
+      sMin: sm?.avg_sentence_len_range ? String(sm.avg_sentence_len_range[0]) : '',
+      sMax: sm?.avg_sentence_len_range ? String(sm.avg_sentence_len_range[1]) : '',
+      pMin: sm?.paragraph_len_range ? String(sm.paragraph_len_range[0]) : '',
+      pMax: sm?.paragraph_len_range ? String(sm.paragraph_len_range[1]) : '',
+      maxDash: sm?.max_em_dash_per_1k != null ? String(sm.max_em_dash_per_1k) : '',
+    })
+    setEditingMetricsId(skill.id)
+  }
+
+  const saveMetricsEditor = async (skill: WritingSkillSummary) => {
+    const payload: StyleMetricsTarget = {}
+    if (metricsDraft.dMin.trim() && metricsDraft.dMax.trim()) {
+      payload.dialogue_ratio_range = [
+        Number(metricsDraft.dMin) / 100,
+        Number(metricsDraft.dMax) / 100,
+      ]
+    }
+    if (metricsDraft.sMin.trim() && metricsDraft.sMax.trim()) {
+      payload.avg_sentence_len_range = [
+        Number(metricsDraft.sMin),
+        Number(metricsDraft.sMax),
+      ]
+    }
+    if (metricsDraft.pMin.trim() && metricsDraft.pMax.trim()) {
+      payload.paragraph_len_range = [
+        Number(metricsDraft.pMin),
+        Number(metricsDraft.pMax),
+      ]
+    }
+    if (metricsDraft.maxDash.trim()) {
+      payload.max_em_dash_per_1k = Number(metricsDraft.maxDash)
+    }
+    const isEmpty = Object.keys(payload).length === 0
+    setBusySkillId(skill.id)
+    try {
+      await updateWritingSkillApi(skill.id, skill.version, {
+        style_metrics: isEmpty ? null : payload,
+      })
+      await queryClient.invalidateQueries({ queryKey: ['writing-skills'] })
+      await queryClient.invalidateQueries({ queryKey: ['book-writing-skills'] })
+      setEditingMetricsId(null)
+      showToast(isEmpty ? '已清空该 Skill 的量化文风区间' : '已保存量化文风区间', 'success')
+    } catch (err) {
+      showToast(
+        `保存区间失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setBusySkillId(null)
+    }
+  }
 
   const books = useStudioStore((s) => s.books)
   const loreDocuments = useStudioStore((s) => s.loreDocuments)
@@ -450,6 +522,128 @@ export function AssetsLibraryView() {
                             <p className="mt-1.5 text-[10px] text-amber-800">
                               已安全剥离 {skipped.length} 个非纯文本/二进制条目
                             </p>
+                          )}
+
+                          {skill.slot === 'prose_dialogue' && (
+                            <div className="mt-2 space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                {skill.style_metrics_label ? (
+                                  <span className="rounded border border-teal-200 bg-teal-50/80 px-1.5 py-0.5 font-mono text-[10px] text-teal-900">
+                                    {skill.style_metrics_label}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] text-muted-foreground">
+                                    未配置量化文风区间
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => openMetricsEditor(skill)}
+                                  className="text-[10.5px] font-medium text-teal-700 hover:underline"
+                                >
+                                  {editingMetricsId === skill.id ? '收起' : '调整区间'}
+                                </button>
+                              </div>
+
+                              {editingMetricsId === skill.id && (
+                                <div className="rounded-md border border-border bg-background/80 p-2 text-[10.5px]">
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    <label className="flex flex-col gap-0.5 text-muted-foreground">
+                                      对话比 (%)
+                                      <div className="flex items-center gap-1">
+                                        <input
+                                          type="number"
+                                          placeholder="25"
+                                          value={metricsDraft.dMin}
+                                          onChange={(e) => setMetricsDraft((d) => ({ ...d, dMin: e.target.value }))}
+                                          className="h-6 w-full rounded border bg-card px-1.5 font-mono text-[10.5px] text-stone-900"
+                                        />
+                                        <span>–</span>
+                                        <input
+                                          type="number"
+                                          placeholder="45"
+                                          value={metricsDraft.dMax}
+                                          onChange={(e) => setMetricsDraft((d) => ({ ...d, dMax: e.target.value }))}
+                                          className="h-6 w-full rounded border bg-card px-1.5 font-mono text-[10.5px] text-stone-900"
+                                        />
+                                      </div>
+                                    </label>
+                                    <label className="flex flex-col gap-0.5 text-muted-foreground">
+                                      均句长 (字)
+                                      <div className="flex items-center gap-1">
+                                        <input
+                                          type="number"
+                                          placeholder="14"
+                                          value={metricsDraft.sMin}
+                                          onChange={(e) => setMetricsDraft((d) => ({ ...d, sMin: e.target.value }))}
+                                          className="h-6 w-full rounded border bg-card px-1.5 font-mono text-[10.5px] text-stone-900"
+                                        />
+                                        <span>–</span>
+                                        <input
+                                          type="number"
+                                          placeholder="26"
+                                          value={metricsDraft.sMax}
+                                          onChange={(e) => setMetricsDraft((d) => ({ ...d, sMax: e.target.value }))}
+                                          className="h-6 w-full rounded border bg-card px-1.5 font-mono text-[10.5px] text-stone-900"
+                                        />
+                                      </div>
+                                    </label>
+                                    <label className="flex flex-col gap-0.5 text-muted-foreground">
+                                      段均字 (字)
+                                      <div className="flex items-center gap-1">
+                                        <input
+                                          type="number"
+                                          placeholder="30"
+                                          value={metricsDraft.pMin}
+                                          onChange={(e) => setMetricsDraft((d) => ({ ...d, pMin: e.target.value }))}
+                                          className="h-6 w-full rounded border bg-card px-1.5 font-mono text-[10.5px] text-stone-900"
+                                        />
+                                        <span>–</span>
+                                        <input
+                                          type="number"
+                                          placeholder="90"
+                                          value={metricsDraft.pMax}
+                                          onChange={(e) => setMetricsDraft((d) => ({ ...d, pMax: e.target.value }))}
+                                          className="h-6 w-full rounded border bg-card px-1.5 font-mono text-[10.5px] text-stone-900"
+                                        />
+                                      </div>
+                                    </label>
+                                    <label className="flex flex-col gap-0.5 text-muted-foreground">
+                                      破折号上限/千字
+                                      <input
+                                        type="number"
+                                        step="0.5"
+                                        placeholder="2"
+                                        value={metricsDraft.maxDash}
+                                        onChange={(e) => setMetricsDraft((d) => ({ ...d, maxDash: e.target.value }))}
+                                        className="h-6 w-full rounded border bg-card px-1.5 font-mono text-[10.5px] text-stone-900"
+                                      />
+                                    </label>
+                                  </div>
+                                  <div className="mt-2 flex justify-end gap-1.5">
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      className="h-6 px-2 text-[10.5px]"
+                                      onClick={() => setEditingMetricsId(null)}
+                                    >
+                                      取消
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="teal"
+                                      size="sm"
+                                      className="h-6 px-2 text-[10.5px]"
+                                      disabled={isBusy}
+                                      onClick={() => void saveMetricsEditor(skill)}
+                                    >
+                                      保存区间
+                                    </Button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
                           )}
                         </div>
 

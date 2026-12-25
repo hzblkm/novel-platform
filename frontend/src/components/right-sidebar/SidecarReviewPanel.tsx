@@ -332,6 +332,55 @@ export function SidecarReviewPanel() {
                 </div>
               </div>
             )}
+            {chapterReview.style_drift_report && (
+              <div
+                id="card-style-drift-status"
+                className={cn(
+                  'mt-2 rounded border px-2 py-1.5 text-[10.5px]',
+                  chapterReview.style_drift_report.status === 'ok'
+                    ? 'border-teal-300 bg-teal-50/80 text-teal-950'
+                    : 'border-amber-300 bg-amber-50/80 text-amber-950'
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold">
+                    {chapterReview.style_drift_report.status === 'ok'
+                      ? '量化文风达标'
+                      : `量化文风偏离（${chapterReview.style_drift_report.warnings.length} 项）`}
+                  </span>
+                  <span className="truncate font-mono text-[9.5px] opacity-80">
+                    {chapterReview.style_drift_report.source}
+                  </span>
+                </div>
+                {chapterReview.style_drift_report.checks.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {chapterReview.style_drift_report.checks.map((chk) => {
+                      const fmtVal =
+                        chk.metric === 'dialogue_ratio'
+                          ? `${Math.round(chk.actual * 100)}%`
+                          : `${chk.actual}`
+                      const fmtRange =
+                        chk.metric === 'dialogue_ratio'
+                          ? `${Math.round(chk.target_range[0] * 100)}–${Math.round(chk.target_range[1] * 100)}%`
+                          : `${chk.target_range[0]}–${chk.target_range[1]}`
+                      return (
+                        <span
+                          key={chk.metric}
+                          className={cn(
+                            'rounded px-1.5 py-0.5 font-mono text-[9.5px] ring-1',
+                            chk.passed
+                              ? 'bg-emerald-50 text-emerald-900 ring-emerald-200'
+                              : 'bg-amber-100 text-amber-950 ring-amber-300'
+                          )}
+                        >
+                          {chk.label} {fmtVal} ({fmtRange})
+                        </span>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
         {/* style_dirty 定向去 AI 味风格润色警告横幅 */}

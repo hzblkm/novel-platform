@@ -163,6 +163,33 @@ export interface ChapterReviewMetrics {
   violations: string[]
 }
 
+export interface StyleDriftCheckItem {
+  metric: string
+  label: string
+  actual: number
+  target_range: [number, number]
+  passed: boolean
+}
+
+export interface StyleDriftReport {
+  status: 'ok' | 'drift'
+  source: string
+  target: Record<string, unknown>
+  target_label: string
+  measured: {
+    char_count: number
+    paragraph_count: number
+    avg_paragraph_chars: number
+    sentence_count: number
+    avg_sentence_len: number
+    dialogue_ratio: number
+    em_dash_count: number
+    em_dash_per_1k: number
+  }
+  checks: StyleDriftCheckItem[]
+  warnings: Array<Record<string, unknown>>
+}
+
 export interface ChapterReviewResponse {
   book_id: string
   chapter_num: number
@@ -179,6 +206,7 @@ export interface ChapterReviewResponse {
   sidecar_warnings: Array<string | Record<string, unknown>>
   deslop_hits: Array<Record<string, unknown>>
   profile_style_metrics: ChapterReviewMetrics | null
+  style_drift_report?: StyleDriftReport | null
   style_dirty_flag: boolean
   style_dirty_reason: string
   updated_at: string

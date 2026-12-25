@@ -29,6 +29,7 @@ class SkillUpdateRequest(BaseModel):
     name: str | None = None
     slot: str | None = None
     description: str | None = None
+    style_metrics: dict[str, Any] | None = None
 
 
 class BookSkillSlotsUpdate(BaseModel):
@@ -104,6 +105,8 @@ async def update_writing_skill_endpoint(
         name=payload.name,
         slot=payload.slot,
         description=payload.description,
+        style_metrics=payload.style_metrics,
+        style_metrics_provided="style_metrics" in payload.model_fields_set,
     )
 
 
