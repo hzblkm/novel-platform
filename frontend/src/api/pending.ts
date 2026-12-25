@@ -83,6 +83,29 @@ export interface WorkflowRollbackResponse {
   rejected_pending_count: number
 }
 
+export interface EntityLockEntry {
+  locked: boolean
+  locked_at?: string | null
+  locked_by?: string | null
+  label?: string
+  dimension?: string
+  rule?: string
+}
+
+export interface EntityLocksListResponse {
+  book_id: string
+  book_version: number
+  locked_entities: Record<string, EntityLockEntry>
+}
+
+export interface EntityLockResponse {
+  book_id: string
+  entity_id: string
+  locked: boolean
+  locked_at: string | null
+  version: number
+}
+
 export async function listPendingConfirmationsApi(
   bookId: string,
   status: 'pending' | 'accepted' | 'rejected' | 'all' = 'pending'
@@ -134,6 +157,30 @@ export async function rollbackWorkflowApi(
     {
       method: 'POST',
       headers: { 'If-Match': String(chapterVersion) },
+    }
+  )
+}
+
+export async function getBookEntityLocksApi(
+  bookId: string
+): Promise<EntityLocksListResponse> {
+  return apiJson<EntityLocksListResponse>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}/entities/locks`
+  )
+}
+
+export async function toggleEntityLockApi(
+  bookId: string,
+  entityId: string,
+  bookVersion: number,
+  payload: { locked: boolean; label?: string; dimension?: string }
+): Promise<EntityLockResponse> {
+  return apiJson<EntityLockResponse>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}/entities/${encodeURIComponent(entityId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'If-Match': String(bookVersion) },
+      body: JSON.stringify(payload),
     }
   )
 }

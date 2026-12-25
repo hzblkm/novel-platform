@@ -9,10 +9,12 @@ import {
   CheckCircle2,
   Database,
   FolderOpen,
+  Lock,
   Pencil,
   Pin,
   RefreshCw,
   RotateCcw,
+  Unlock,
   X,
 } from 'lucide-react'
 import {
@@ -20,7 +22,11 @@ import {
   updateEntityArchivePinApi,
   updateLoopArchivePinApi,
 } from '@/api/archive'
-import { IS_MOCK_MODE } from '@/services/workflowClient'
+import {
+  getBookEntityLocksApi,
+  toggleEntityLockApi,
+} from '@/api/pending'
+import { ApiConflictError, IS_MOCK_MODE } from '@/services/workflowClient'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -35,6 +41,44 @@ const GROUP_META: Record<SnapshotDimensionItem['group'], string> = {
   world: '阵营与世界红线 (11–15)',
 }
 
+const LOCK_TOOLTIP = '锁定后不可被归档或静默覆写，冲突仅进待确认'
+const PLACEHOLDER_TOKENS = new Set([
+  '暂无',
+  '无',
+  '待记录',
+  '待补充',
+  '暂无记录',
+  '暂无在场角色',
+  'n/a',
+  'none',
+])
+
+function extractEntityTokens(rawValue: string): { tokens: string[]; hasDetails: boolean } {
+  const trimmed = rawValue.trim()
+  if (!trimmed || PLACEHOLDER_TOKENS.has(trimmed.toLowerCase())) {
+    return { tokens: [], hasDetails: false }
+  }
+  const parts = trimmed
+    .split(/[;；、,\n]+/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+  const seen = new Set<string>()
+  const tokens: string[] = []
+  let hasDetails = false
+  for (const part of parts) {
+    const colonIdx = part.search(/[:：（(]/)
+    const id = (colonIdx >= 0 ? part.slice(0, colonIdx) : part).trim()
+    if (colonIdx >= 0) {
+      hasDetails = true
+    }
+    if (!id || id.length > 40 || PLACEHOLDER_TOKENS.has(id.toLowerCase())) continue
+    if (seen.has(id)) continue
+    seen.add(id)
+    tokens.push(id)
+  }
+  return { tokens, hasDetails }
+}
+
 export function StateSnapshotPanel() {
   const factSnapshot = useStudioStore((s) => s.factSnapshot)
   const activeBookId = useStudioStore((s) => s.activeBookId)
@@ -42,6 +86,20 @@ export function StateSnapshotPanel() {
   const queryClient = useQueryClient()
   const [showArchived, setShowArchived] = useState(false)
   const [busyArchiveKey, setBusyArchiveKey] = useState<string | null>(null)
+  const [busyLockKey, setBusyLockKey] = useState<string | null>(null)
+  const [latestBookVersionState, setLatestBookVersionState] = useState<{
+    bookId: string
+    version: number
+  } | null>(null)
+  const setLatestBookVersion = (version: number) => {
+    if (activeBookId) {
+      setLatestBookVersionState({ bookId: activeBookId, version })
+    }
+  }
+  const latestBookVersion =
+    latestBookVersionState?.bookId === activeBookId
+      ? latestBookVersionState.version
+      : null
 
   const { data: archiveState } = useQuery({
     queryKey: ['book-archive', activeBookId],
@@ -49,26 +107,145 @@ export function StateSnapshotPanel() {
     enabled: !IS_MOCK_MODE && Boolean(activeBookId),
   })
 
+  const { data: entityLocksData } = useQuery({
+    queryKey: ['book-entity-locks', activeBookId],
+    queryFn: () => getBookEntityLocksApi(activeBookId),
+    enabled: !IS_MOCK_MODE && Boolean(activeBookId),
+  })
+
   const archivedEntityList = archiveState?.archived_entities ?? []
+  const archivedEntitySet = new Set(archivedEntityList)
   const pinnedEntitySet = new Set(archiveState?.pinned_entities ?? [])
   const archivedLoopMap = new Map(
     (archiveState?.loops ?? []).map((l) => [l.code, l])
   )
 
+  const lockedEntitiesMap = entityLocksData?.locked_entities ?? {}
+  const lockedEntitySet = new Set<string>([
+    ...Object.keys(lockedEntitiesMap),
+    ...(archiveState?.locked_keys ?? []),
+  ])
+  const isEntityLocked = (entityId: string) =>
+    lockedEntitySet.has(entityId) || lockedEntitySet.has(`entity:${entityId}`)
+
+  const currentBookVersion = Math.max(
+    entityLocksData?.book_version ?? 0,
+    archiveState?.book_version ?? 0,
+    latestBookVersion ?? 0,
+    1
+  )
+
+  const lockedEntries = Object.entries(lockedEntitiesMap).filter(
+    ([, meta]) => meta?.locked
+  )
+
+  const refreshBookGuards = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['book-entity-locks', activeBookId] }),
+      queryClient.invalidateQueries({ queryKey: ['book-archive', activeBookId] }),
+    ])
+  }
+
+  const handleToggleEntityLock = async (
+    entityId: string,
+    currentlyLocked: boolean,
+    label?: string,
+    dimension?: string
+  ) => {
+    if (!activeBookId) return
+    if (IS_MOCK_MODE) {
+      showToast('当前为本地 Mock 模式，连接后端后可持久化锁定状态', 'warning')
+      return
+    }
+    setBusyLockKey(entityId)
+    try {
+      const res = await toggleEntityLockApi(
+        activeBookId,
+        entityId,
+        currentBookVersion,
+        {
+          locked: !currentlyLocked,
+          label: label || entityId,
+          dimension,
+        }
+      )
+      setLatestBookVersion(res.version)
+      await refreshBookGuards()
+      showToast(
+        !currentlyLocked
+          ? `已锁定「${label || entityId}」：不可被归档或静默覆写`
+          : `已解锁「${label || entityId}」`,
+        'success'
+      )
+    } catch (err) {
+      if (err instanceof ApiConflictError) {
+        await refreshBookGuards()
+        showToast('书籍版本已更新（409），已刷新最新状态，请重试', 'warning')
+      } else {
+        showToast(
+          `锁定切换失败：${err instanceof Error ? err.message : '未知错误'}`,
+          'warning'
+        )
+      }
+    } finally {
+      setBusyLockKey(null)
+    }
+  }
+
+  const handleArchiveEntity = async (entityId: string) => {
+    if (!activeBookId || !archiveState) return
+    if (isEntityLocked(entityId)) {
+      showToast(`「${entityId}」已锁定，不可归档（请先解锁）`, 'warning')
+      return
+    }
+    setBusyArchiveKey(`ent:${entityId}`)
+    try {
+      const res = await updateEntityArchivePinApi(activeBookId, entityId, currentBookVersion, {
+        archived: true,
+      })
+      setLatestBookVersion(res.version)
+      await refreshBookGuards()
+      showToast(`已归档「${entityId}」（默认不注入写手）`, 'success')
+    } catch (err) {
+      if (err instanceof ApiConflictError) {
+        await refreshBookGuards()
+        showToast(
+          err.message.includes('locked') || err.message.includes('锁定')
+            ? `「${entityId}」已锁定，后端拒绝归档（409）`
+            : '书籍版本已更新（409），已刷新最新状态，请重试',
+          'warning'
+        )
+      } else {
+        showToast(
+          `归档失败：${err instanceof Error ? err.message : '未知错误'}`,
+          'warning'
+        )
+      }
+    } finally {
+      setBusyArchiveKey(null)
+    }
+  }
+
   const handlePinEntity = async (entityId: string) => {
     if (!activeBookId || !archiveState) return
     setBusyArchiveKey(`ent:${entityId}`)
     try {
-      await updateEntityArchivePinApi(activeBookId, entityId, archiveState.book_version, {
+      const res = await updateEntityArchivePinApi(activeBookId, entityId, currentBookVersion, {
         pinned: true,
       })
-      await queryClient.invalidateQueries({ queryKey: ['book-archive', activeBookId] })
+      setLatestBookVersion(res.version)
+      await refreshBookGuards()
       showToast(`已将「${entityId}」调回本卷参与上下文注入`, 'success')
     } catch (err) {
-      showToast(
-        `调回失败：${err instanceof Error ? err.message : '未知错误'}`,
-        'warning'
-      )
+      if (err instanceof ApiConflictError) {
+        await refreshBookGuards()
+        showToast('书籍版本已更新（409），已刷新最新状态，请重试', 'warning')
+      } else {
+        showToast(
+          `调回失败：${err instanceof Error ? err.message : '未知错误'}`,
+          'warning'
+        )
+      }
     } finally {
       setBusyArchiveKey(null)
     }
@@ -270,31 +447,92 @@ export function StateSnapshotPanel() {
             </div>
           </div>
 
+          {lockedEntries.length > 0 && (
+            <div
+              id="locked-entities-strip"
+              className="mb-2.5 rounded-md border border-amber-300/80 bg-amber-50/70 p-2"
+            >
+              <div className="mb-1.5 flex items-center gap-1 text-[10px] font-semibold text-amber-900">
+                <Lock className="h-2.5 w-2.5 shrink-0" />
+                已锁定核心卡（{lockedEntries.length}）
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {lockedEntries.map(([entityId, meta]) => {
+                  const display = meta.label || entityId
+                  return (
+                    <button
+                      key={entityId}
+                      type="button"
+                      disabled={busyLockKey === entityId}
+                      onClick={() =>
+                        void handleToggleEntityLock(
+                          entityId,
+                          true,
+                          display,
+                          meta.dimension
+                        )
+                      }
+                      title={`${LOCK_TOOLTIP}（点击解锁）`}
+                      className="inline-flex max-w-full items-center gap-1 rounded border border-amber-300 bg-white/90 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 transition-colors hover:bg-amber-100 disabled:opacity-50"
+                    >
+                      <Lock className="h-2.5 w-2.5 shrink-0 text-amber-600" />
+                      <span className="truncate">{display}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
           {showArchived && archivedEntityList.length > 0 && (
             <div className="mb-2.5 rounded-md border border-dashed border-stone-300 bg-muted/40 p-2">
               <div className="mb-1.5 text-[10px] font-medium text-stone-600">
                 已归档实体（默认不注入写手，{archivedEntityList.length} 项）
               </div>
               <div className="space-y-1">
-                {archivedEntityList.map((entityId) => (
-                  <div
-                    key={entityId}
-                    className="flex items-center justify-between gap-2 rounded bg-background/80 px-2 py-1 text-[11px] text-stone-500"
-                  >
-                    <span className="truncate line-through decoration-stone-300">
-                      {entityId}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={busyArchiveKey === `ent:${entityId}`}
-                      onClick={() => void handlePinEntity(entityId)}
-                      className="inline-flex shrink-0 items-center gap-0.5 rounded border border-teal-300 bg-teal-50 px-1.5 py-0.5 text-[10px] font-medium text-teal-800 hover:bg-teal-100"
+                {archivedEntityList.map((entityId) => {
+                  const locked = isEntityLocked(entityId)
+                  return (
+                    <div
+                      key={entityId}
+                      className="flex items-center justify-between gap-2 rounded bg-background/80 px-2 py-1 text-[11px] text-stone-500"
                     >
-                      <Pin className="h-2.5 w-2.5" />
-                      调回本卷
-                    </button>
-                  </div>
-                ))}
+                      <span className="truncate line-through decoration-stone-300">
+                        {entityId}
+                      </span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={busyLockKey === entityId}
+                          onClick={() => void handleToggleEntityLock(entityId, locked, entityId)}
+                          title={LOCK_TOOLTIP}
+                          className={cn(
+                            'inline-flex items-center gap-0.5 rounded border px-1 py-0.5 text-[10px] font-medium transition-colors disabled:opacity-50',
+                            locked
+                              ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                              : 'border-border bg-background text-stone-500 hover:bg-muted hover:text-stone-800'
+                          )}
+                        >
+                          {locked ? (
+                            <Lock className="h-2.5 w-2.5" />
+                          ) : (
+                            <Unlock className="h-2.5 w-2.5" />
+                          )}
+                          {locked ? '已锁' : '锁定'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyArchiveKey === `ent:${entityId}`}
+                          onClick={() => void handlePinEntity(entityId)}
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded border border-teal-300 bg-teal-50 px-1.5 py-0.5 text-[10px] font-medium text-teal-800 hover:bg-teal-100"
+                        >
+                          <Pin className="h-2.5 w-2.5" />
+                          调回本卷
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
             </div>
           )}
@@ -377,6 +615,121 @@ export function StateSnapshotPanel() {
                               </Button>
                             </div>
                           </div>
+                        ) : dim.key === 'present_characters' ? (
+                          (() => {
+                            const { tokens, hasDetails } = extractEntityTokens(dim.value)
+                            if (tokens.length === 0) {
+                              return (
+                                <div className="mt-0.5 text-[11.5px] leading-snug text-stone-800">
+                                  {dim.value}
+                                </div>
+                              )
+                            }
+                            return (
+                              <div className="mt-1 space-y-1.5">
+                                <div className="flex flex-wrap gap-1">
+                                  {tokens.map((entityId) => {
+                                    const locked = isEntityLocked(entityId)
+                                    const archived = archivedEntitySet.has(entityId)
+                                    const isLockBusy = busyLockKey === entityId
+                                    const isArchiveBusy = busyArchiveKey === `ent:${entityId}`
+                                    return (
+                                      <div
+                                        key={entityId}
+                                        className={cn(
+                                          'inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[11px] transition-colors',
+                                          locked
+                                            ? 'border-amber-300 bg-amber-50/80 text-amber-950'
+                                            : archived
+                                              ? 'border-dashed border-stone-300 bg-muted/50 text-stone-400'
+                                              : 'border-border bg-card text-stone-800'
+                                        )}
+                                      >
+                                        <span
+                                          className={cn(
+                                            'max-w-[120px] truncate font-medium',
+                                            archived && 'line-through decoration-stone-300'
+                                          )}
+                                        >
+                                          {entityId}
+                                        </span>
+                                        <button
+                                          id={`btn-lock-entity-${entityId}`}
+                                          type="button"
+                                          disabled={isLockBusy}
+                                          onClick={() =>
+                                            void handleToggleEntityLock(
+                                              entityId,
+                                              locked,
+                                              entityId,
+                                              dim.key
+                                            )
+                                          }
+                                          title={LOCK_TOOLTIP}
+                                          aria-label={locked ? `解锁 ${entityId}` : `锁定 ${entityId}`}
+                                          className={cn(
+                                            'ml-0.5 inline-flex items-center rounded p-0.5 transition-colors disabled:opacity-50',
+                                            locked
+                                              ? 'text-amber-700 hover:bg-amber-200/60'
+                                              : 'text-stone-400 hover:bg-muted hover:text-stone-700'
+                                          )}
+                                        >
+                                          {locked ? (
+                                            <Lock className="h-2.5 w-2.5" />
+                                          ) : (
+                                            <Unlock className="h-2.5 w-2.5" />
+                                          )}
+                                        </button>
+                                        {archived ? (
+                                          <button
+                                            type="button"
+                                            disabled={isArchiveBusy || IS_MOCK_MODE}
+                                            onClick={() => void handlePinEntity(entityId)}
+                                            title="已归档，点击调回本卷"
+                                            aria-label={`调回 ${entityId}`}
+                                            className="inline-flex items-center rounded p-0.5 text-teal-700 hover:bg-teal-100 disabled:opacity-50"
+                                          >
+                                            <Pin className="h-2.5 w-2.5" />
+                                          </button>
+                                        ) : (
+                                          !IS_MOCK_MODE && (
+                                            <button
+                                              type="button"
+                                              disabled={locked || isArchiveBusy}
+                                              onClick={() => void handleArchiveEntity(entityId)}
+                                              title={
+                                                locked
+                                                  ? '已锁定，不可归档（请先解锁）'
+                                                  : '归档该实体（默认不注入写手）'
+                                              }
+                                              aria-label={
+                                                locked
+                                                  ? `${entityId} 已锁定不可归档`
+                                                  : `归档 ${entityId}`
+                                              }
+                                              className={cn(
+                                                'inline-flex items-center rounded p-0.5 transition-colors',
+                                                locked
+                                                  ? 'cursor-not-allowed text-stone-300'
+                                                  : 'text-stone-400 hover:bg-muted hover:text-stone-700 disabled:opacity-50'
+                                              )}
+                                            >
+                                              <Archive className="h-2.5 w-2.5" />
+                                            </button>
+                                          )
+                                        )}
+                                      </div>
+                                    )
+                                  })}
+                                </div>
+                                {hasDetails && (
+                                  <div className="text-[11px] leading-snug text-stone-600">
+                                    {dim.value}
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          })()
                         ) : (
                           <div className="mt-0.5 text-[11.5px] leading-snug text-stone-800">
                             {dim.value}
