@@ -74,6 +74,9 @@ async def prepare_test_database():
     v20_migration = (
         Path(__file__).resolve().parents[2] / "migrations" / "v20_p1_writing_skills.sql"
     ).read_text(encoding="utf-8")
+    v21_migration = (
+        Path(__file__).resolve().parents[2] / "migrations" / "v21_p1_volume_archive.sql"
+    ).read_text(encoding="utf-8")
     conn = await asyncpg.connect(
         "postgresql://novel:novel_dev_pass@localhost:5432/novel_test"
     )
@@ -86,6 +89,7 @@ async def prepare_test_database():
         await conn.execute(v18_migration)
         await conn.execute(v19_migration)
         await conn.execute(v20_migration)
+        await conn.execute(v21_migration)
     finally:
         await conn.close()
     yield

@@ -17,6 +17,11 @@ from app.core.config import get_settings
 from app.core.deps import get_job_queue, get_store
 from app.core.errors import ApiError
 from app.core.tracing import trace_span
+from app.modules.ledger.archive import (
+    filter_snapshot_for_context,
+    load_archive_state,
+    load_loops_for_context,
+)
 from app.modules.ledger.pending import load_locked_keys, persist_locked_violations
 from app.modules.ledger.reducer import (
     LoopAction,
@@ -355,9 +360,25 @@ async def rag_retrieve_node(ctx: PipelineContext) -> None:
     )
     from app.modules.ledger.service import active_foreshadows
 
-    loops = await active_foreshadows(
+    archive_state = await load_archive_state(
         ctx.store, workspace_id=ctx.workspace_id, book_id=ctx.book_id
     )
+    include_archived = bool(ctx.artifacts.get("include_archived", False))
+    if archive_state.has_archive_filters and not include_archived:
+        previous_for_ctx = filter_snapshot_for_context(
+            previous, archive_state=archive_state
+        )
+        loops = await load_loops_for_context(
+            ctx.store,
+            workspace_id=ctx.workspace_id,
+            book_id=ctx.book_id,
+            archive_state=archive_state,
+        )
+    else:
+        previous_for_ctx = previous
+        loops = await active_foreshadows(
+            ctx.store, workspace_id=ctx.workspace_id, book_id=ctx.book_id
+        )
     hits = await search(
         ctx.store,
         embedder,
@@ -365,6 +386,8 @@ async def rag_retrieve_node(ctx: PipelineContext) -> None:
         book_id=ctx.book_id,
         query=ctx.artifacts.get("hint") or "钥匙 伏笔",
         max_chapter_num=ctx.chapter_num,
+        include_archived=include_archived,
+        exclude_chapter_ranges=archive_state.archived_chapter_ranges,
     )
     book_row = await ctx.store.fetch_one(
         "SELECT title, genre FROM books WHERE id = :id AND workspace_id = :ws",
@@ -445,7 +468,7 @@ async def rag_retrieve_node(ctx: PipelineContext) -> None:
     bundle = build_chapter_context(
         style_preset=ctx.artifacts["style_preset"],
         chapter_outline=f"{book_header}\n本章写作指令：{hint}" if hint else book_header,
-        previous_snapshot=previous,
+        previous_snapshot=previous_for_ctx,
         active_loops=loops,
         rag_hits=hits,
         previous_tail=prev_tail,

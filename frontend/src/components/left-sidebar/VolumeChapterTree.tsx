@@ -1,5 +1,8 @@
 import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Archive,
+  ArchiveRestore,
   ChevronDown,
   ChevronRight,
   FileEdit,
@@ -8,22 +11,72 @@ import {
   PenLine,
   Plus,
 } from 'lucide-react'
+import {
+  getBookArchiveApi,
+  toggleVolumeArchiveApi,
+} from '@/api/archive'
+import { IS_MOCK_MODE } from '@/services/workflowClient'
 import { useStudioStore } from '@/store/useStudioStore'
 import { cn } from '@/lib/utils'
 
 export function VolumeChapterTree() {
   const volumes = useStudioStore((s) => s.volumes)
+  const activeBookId = useStudioStore((s) => s.activeBookId)
   const activeChapterId = useStudioStore((s) => s.activeChapterId)
   const selectChapter = useStudioStore((s) => s.selectChapter)
   const createNextChapter = useStudioStore((s) => s.createNextChapter)
   const renameChapter = useStudioStore((s) => s.renameChapter)
+  const showToast = useStudioStore((s) => s.showToast)
   const simulateHistoricalChapterEdit = useStudioStore(
     (s) => s.simulateHistoricalChapterEdit
   )
+  const queryClient = useQueryClient()
+
+  const { data: archiveState } = useQuery({
+    queryKey: ['book-archive', activeBookId],
+    queryFn: () => getBookArchiveApi(activeBookId),
+    enabled: !IS_MOCK_MODE && Boolean(activeBookId),
+  })
 
   const [collapsedVols, setCollapsedVols] = useState<Record<string, boolean>>({})
+  const [busyVolId, setBusyVolId] = useState<string | null>(null)
   const [editingChapterId, setEditingChapterId] = useState<string | null>(null)
   const [editingTitle, setEditingTitle] = useState('')
+
+  const findArchiveMeta = (volId: string, volOrder: number) =>
+    archiveState?.volumes.find((v) => v.id === volId || v.volume_num === volOrder)
+
+  const handleToggleArchive = async (
+    volMeta: { id: string; title: string; version: number; archived: boolean }
+  ) => {
+    if (!activeBookId) return
+    setBusyVolId(volMeta.id)
+    try {
+      const nextArchived = !volMeta.archived
+      await toggleVolumeArchiveApi(
+        activeBookId,
+        volMeta.id,
+        volMeta.version,
+        nextArchived
+      )
+      await queryClient.invalidateQueries({
+        queryKey: ['book-archive', activeBookId],
+      })
+      showToast(
+        nextArchived
+          ? `已归档《${volMeta.title}》：默认不再注入写手与 RAG（locked 核心卡始终保留）`
+          : `已取消归档《${volMeta.title}》：已恢复参与上下文与 RAG 检索`,
+        'success'
+      )
+    } catch (err) {
+      showToast(
+        `切换归档状态失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setBusyVolId(null)
+    }
+  }
 
   const toggleVolume = (volId: string) => {
     setCollapsedVols((prev) => ({ ...prev, [volId]: !prev[volId] }))
@@ -96,21 +149,66 @@ export function VolumeChapterTree() {
           </div>
         ) : (
           volumes.map((vol) => {
-          const isCollapsed = Boolean(collapsedVols[vol.id])
+          const archiveMeta = findArchiveMeta(vol.id, vol.order)
+          const isArchived = Boolean(archiveMeta?.archived)
+          // Archived volumes default to collapsed unless the author explicitly expands them.
+          const isCollapsed =
+            collapsedVols[vol.id] !== undefined
+              ? Boolean(collapsedVols[vol.id])
+              : isArchived
           return (
             <div key={vol.id} className="mb-1">
-              <button
-                type="button"
-                onClick={() => toggleVolume(vol.id)}
-                className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs font-medium text-stone-700 hover:bg-muted/80"
-              >
-                {isCollapsed ? (
-                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              <div className="group flex items-center justify-between gap-1 rounded-md px-1.5 py-1 hover:bg-muted/80">
+                <button
+                  type="button"
+                  onClick={() => toggleVolume(vol.id)}
+                  className={cn(
+                    'flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs font-medium',
+                    isArchived ? 'text-stone-400' : 'text-stone-700'
+                  )}
+                >
+                  {isCollapsed ? (
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="truncate">{vol.title}</span>
+                  {isArchived && (
+                    <span className="shrink-0 rounded bg-stone-200 px-1 py-0.5 text-[9.5px] font-medium text-stone-600">
+                      已归档
+                    </span>
+                  )}
+                </button>
+                {archiveMeta && (
+                  <button
+                    id={`btn-toggle-archive-vol-${archiveMeta.volume_num}`}
+                    type="button"
+                    disabled={busyVolId === archiveMeta.id}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      void handleToggleArchive(archiveMeta)
+                    }}
+                    title={
+                      isArchived
+                        ? '取消归档该卷（恢复默认上下文/RAG注入）'
+                        : '归档该卷（默认不再注入写手与 RAG，数据完整保留）'
+                    }
+                    className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-stone-500 opacity-0 transition-opacity hover:bg-stone-200/80 hover:text-stone-900 group-hover:opacity-100 focus:opacity-100"
+                  >
+                    {isArchived ? (
+                      <>
+                        <ArchiveRestore className="h-3 w-3" />
+                        取消归档
+                      </>
+                    ) : (
+                      <>
+                        <Archive className="h-3 w-3" />
+                        归档
+                      </>
+                    )}
+                  </button>
                 )}
-                <span className="truncate">{vol.title}</span>
-              </button>
+              </div>
 
               {!isCollapsed && (
                 <div className="mt-0.5 space-y-0.5 pl-3">

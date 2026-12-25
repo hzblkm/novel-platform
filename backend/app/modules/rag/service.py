@@ -111,7 +111,10 @@ async def search(
     query: str,
     max_chapter_num: int,
     top_k: int = 8,
+    include_archived: bool = False,
+    exclude_chapter_ranges: list[tuple[int, int]] | None = None,
 ) -> list[HybridHit]:
+    effective_ranges = None if include_archived else exclude_chapter_ranges
     segmented_query = segment(query)
     try:
         vector = (await embedder.embed([segmented_query]))[0]
@@ -128,6 +131,7 @@ async def search(
             query_text=segmented_query,
             max_chapter_num=max_chapter_num,
             top_k=top_k,
+            exclude_chapter_ranges=effective_ranges,
         )
     return await hybrid_search(
         store,
@@ -137,4 +141,5 @@ async def search(
         query_vector=vector,
         max_chapter_num=max_chapter_num,
         top_k=top_k,
+        exclude_chapter_ranges=effective_ranges,
     )

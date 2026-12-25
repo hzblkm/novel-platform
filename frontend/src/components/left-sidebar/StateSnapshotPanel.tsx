@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
+  Archive,
   ArchiveX,
   Bookmark,
   Check,
@@ -8,10 +10,17 @@ import {
   Database,
   FolderOpen,
   Pencil,
+  Pin,
   RefreshCw,
   RotateCcw,
   X,
 } from 'lucide-react'
+import {
+  getBookArchiveApi,
+  updateEntityArchivePinApi,
+  updateLoopArchivePinApi,
+} from '@/api/archive'
+import { IS_MOCK_MODE } from '@/services/workflowClient'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -28,6 +37,63 @@ const GROUP_META: Record<SnapshotDimensionItem['group'], string> = {
 
 export function StateSnapshotPanel() {
   const factSnapshot = useStudioStore((s) => s.factSnapshot)
+  const activeBookId = useStudioStore((s) => s.activeBookId)
+  const showToast = useStudioStore((s) => s.showToast)
+  const queryClient = useQueryClient()
+  const [showArchived, setShowArchived] = useState(false)
+  const [busyArchiveKey, setBusyArchiveKey] = useState<string | null>(null)
+
+  const { data: archiveState } = useQuery({
+    queryKey: ['book-archive', activeBookId],
+    queryFn: () => getBookArchiveApi(activeBookId),
+    enabled: !IS_MOCK_MODE && Boolean(activeBookId),
+  })
+
+  const archivedEntityList = archiveState?.archived_entities ?? []
+  const pinnedEntitySet = new Set(archiveState?.pinned_entities ?? [])
+  const archivedLoopMap = new Map(
+    (archiveState?.loops ?? []).map((l) => [l.code, l])
+  )
+
+  const handlePinEntity = async (entityId: string) => {
+    if (!activeBookId || !archiveState) return
+    setBusyArchiveKey(`ent:${entityId}`)
+    try {
+      await updateEntityArchivePinApi(activeBookId, entityId, archiveState.book_version, {
+        pinned: true,
+      })
+      await queryClient.invalidateQueries({ queryKey: ['book-archive', activeBookId] })
+      showToast(`已将「${entityId}」调回本卷参与上下文注入`, 'success')
+    } catch (err) {
+      showToast(
+        `调回失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setBusyArchiveKey(null)
+    }
+  }
+
+  const handlePinLoop = async (loopCode: string) => {
+    if (!activeBookId) return
+    const meta = archivedLoopMap.get(loopCode)
+    if (!meta) return
+    setBusyArchiveKey(`loop:${loopCode}`)
+    try {
+      await updateLoopArchivePinApi(activeBookId, meta.id, meta.version, {
+        pinned: true,
+      })
+      await queryClient.invalidateQueries({ queryKey: ['book-archive', activeBookId] })
+      showToast(`已将伏笔 ${loopCode} 调回本卷继续追踪`, 'success')
+    } catch (err) {
+      showToast(
+        `调回失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setBusyArchiveKey(null)
+    }
+  }
   const openLoops = useStudioStore((s) => s.openLoops)
   const loreDocuments = useStudioStore((s) => s.loreDocuments)
   const reconcileFactSnapshot = useStudioStore((s) => s.reconcileFactSnapshot)
@@ -158,32 +224,86 @@ export function StateSnapshotPanel() {
           value="snapshot"
           className="mt-2.5 flex-1 overflow-y-auto pb-4 pr-0.5"
         >
-          <div className="mb-2 flex items-center justify-between gap-1.5 px-0.5">
-            <span className="text-[11px] text-muted-foreground">
-              第 {factSnapshot.chapter_number} 章事实锚点
-            </span>
-            <div className="flex items-center gap-1.5">
+          <div className="mb-2 space-y-1.5 px-0.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate text-[11px] text-muted-foreground">
+                第 {factSnapshot.chapter_number} 章事实锚点
+              </span>
+              <div className="shrink-0">
+                {factSnapshot.is_dirty ? (
+                  <Badge variant="amber">待校对</Badge>
+                ) : (
+                  <Badge variant="teal">
+                    <CheckCircle2 className="h-3 w-3" />
+                    v{factSnapshot.version}
+                  </Badge>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-1.5">
+              <button
+                id="btn-toggle-show-archived-snapshot"
+                type="button"
+                onClick={() => setShowArchived((v) => !v)}
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+                  showArchived
+                    ? 'border-stone-700 bg-stone-800 text-stone-50'
+                    : 'border-border bg-background text-stone-600 hover:bg-muted'
+                )}
+                title="显示已归档条目并支持调回本卷"
+              >
+                <Archive className="h-2.5 w-2.5 shrink-0" />
+                显示已归档
+              </button>
               <button
                 id="btn-resync-snapshot-from-prose"
                 type="button"
                 disabled={isResyncingSnapshot}
                 onClick={() => void resyncActiveChapterSnapshot()}
                 title="按当前最新正文重新提取 15 维快照并重建本章 RAG 向量切片"
-                className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-stone-700 hover:bg-muted disabled:opacity-50"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-stone-700 hover:bg-muted disabled:opacity-50"
               >
-                <RefreshCw className={cn('h-2.5 w-2.5', isResyncingSnapshot && 'animate-spin')} />
+                <RefreshCw className={cn('h-2.5 w-2.5 shrink-0', isResyncingSnapshot && 'animate-spin')} />
                 {isResyncingSnapshot ? '重同步中…' : '按正文重同步'}
               </button>
-              {factSnapshot.is_dirty ? (
-                <Badge variant="amber">待校对</Badge>
-              ) : (
-                <Badge variant="teal">
-                  <CheckCircle2 className="h-3 w-3" />
-                  v{factSnapshot.version}
-                </Badge>
-              )}
             </div>
           </div>
+
+          {showArchived && archivedEntityList.length > 0 && (
+            <div className="mb-2.5 rounded-md border border-dashed border-stone-300 bg-muted/40 p-2">
+              <div className="mb-1.5 text-[10px] font-medium text-stone-600">
+                已归档实体（默认不注入写手，{archivedEntityList.length} 项）
+              </div>
+              <div className="space-y-1">
+                {archivedEntityList.map((entityId) => (
+                  <div
+                    key={entityId}
+                    className="flex items-center justify-between gap-2 rounded bg-background/80 px-2 py-1 text-[11px] text-stone-500"
+                  >
+                    <span className="truncate line-through decoration-stone-300">
+                      {entityId}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busyArchiveKey === `ent:${entityId}`}
+                      onClick={() => void handlePinEntity(entityId)}
+                      className="inline-flex shrink-0 items-center gap-0.5 rounded border border-teal-300 bg-teal-50 px-1.5 py-0.5 text-[10px] font-medium text-teal-800 hover:bg-teal-100"
+                    >
+                      <Pin className="h-2.5 w-2.5" />
+                      调回本卷
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {showArchived && pinnedEntitySet.size > 0 && (
+            <div className="mb-2 text-[10px] text-teal-700">
+              已显式调回本卷：{Array.from(pinnedEntitySet).join('、')}
+            </div>
+          )}
 
           <div className="space-y-3">
             {groupedDimensions.map((section) => (
@@ -275,12 +395,40 @@ export function StateSnapshotPanel() {
           value="loops"
           className="mt-2.5 flex-1 overflow-y-auto pb-4 pr-0.5"
         >
+          <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
+            <span className="text-[10.5px] text-muted-foreground">
+              共 {openLoops.length} 条伏笔
+            </span>
+            <button
+              id="btn-toggle-show-archived-loops"
+              type="button"
+              onClick={() => setShowArchived((v) => !v)}
+              className={cn(
+                'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+                showArchived
+                  ? 'border-stone-700 bg-stone-800 text-stone-50'
+                  : 'border-border bg-background text-stone-600 hover:bg-muted'
+              )}
+            >
+              <Archive className="h-2.5 w-2.5" />
+              显示已归档
+            </button>
+          </div>
           <div className="space-y-2">
-            {openLoops.map((loop) => {
+            {openLoops
+              .filter((loop) => {
+                const meta = archivedLoopMap.get(loop.id)
+                if (!meta?.archived) return true
+                return showArchived
+              })
+              .map((loop) => {
               const distance = Math.max(
                 1,
                 factSnapshot.chapter_number - loop.planted_chapter
               )
+              const meta = archivedLoopMap.get(loop.id)
+              const isLoopArchived = Boolean(meta?.archived)
+              const isLoopPinned = Boolean(meta?.pinned)
               const isResolved = loop.status === 'resolved'
               const isAbandoned = loop.status === 'abandoned'
               const isClosed = isResolved || isAbandoned
@@ -292,11 +440,13 @@ export function StateSnapshotPanel() {
                   id={`open-loop-card-${loop.id}`}
                   className={cn(
                     'rounded-lg border p-2.5 transition-all',
-                    isResolved
-                      ? 'border-teal-200/90 bg-teal-50/40'
-                      : isAbandoned
-                        ? 'border-border/60 bg-muted/50 opacity-75'
-                        : 'border-border/80 bg-background/80'
+                    isLoopArchived
+                      ? 'border-dashed border-stone-300 bg-muted/40 opacity-65'
+                      : isResolved
+                        ? 'border-teal-200/90 bg-teal-50/40'
+                        : isAbandoned
+                          ? 'border-border/60 bg-muted/50 opacity-75'
+                          : 'border-border/80 bg-background/80'
                   )}
                 >
                   <div className="flex items-center justify-between gap-1.5">
@@ -304,6 +454,28 @@ export function StateSnapshotPanel() {
                       {loop.id}
                     </span>
                     <div className="flex flex-wrap items-center justify-end gap-1">
+                      {isLoopArchived && (
+                        <>
+                          <Badge variant="muted" className="text-[10px]">
+                            已归档
+                          </Badge>
+                          <button
+                            type="button"
+                            disabled={busyArchiveKey === `loop:${loop.id}`}
+                            onClick={() => void handlePinLoop(loop.id)}
+                            className="inline-flex items-center gap-0.5 rounded border border-teal-300 bg-teal-50 px-1.5 py-0.5 text-[10px] font-medium text-teal-800 hover:bg-teal-100"
+                          >
+                            <Pin className="h-2.5 w-2.5" />
+                            调回本卷
+                          </button>
+                        </>
+                      )}
+                      {isLoopPinned && (
+                        <Badge variant="teal" className="text-[10px]">
+                          <Pin className="h-2.5 w-2.5" />
+                          已调回
+                        </Badge>
+                      )}
                       <Badge variant="muted" className="font-mono text-[10px]">
                         第{loop.planted_chapter}章 · 跨{distance}章
                       </Badge>

@@ -66,6 +66,25 @@ LIMIT :top_k
 """
 
 
+def _build_archive_exclusion_clause(
+    exclude_chapter_ranges: list[tuple[int, int]] | None,
+    params: dict[str, object],
+    *,
+    col: str = "chapter_num",
+) -> str:
+    """Return SQL predicate excluding archived volume chapter ranges (keeps chapter_num=0 lore_docs)."""
+    if not exclude_chapter_ranges:
+        return ""
+    checks: list[str] = []
+    for idx, (start, end) in enumerate(exclude_chapter_ranges):
+        sk = f"arch_s_{idx}"
+        ek = f"arch_e_{idx}"
+        params[sk] = int(start)
+        params[ek] = int(end)
+        checks.append(f"({col} BETWEEN :{sk} AND :{ek})")
+    return f" AND ({col} IS NULL OR {col} = 0 OR NOT ({' OR '.join(checks)}))"
+
+
 async def fulltext_search(
     store: StateStore,
     *,
@@ -74,20 +93,26 @@ async def fulltext_search(
     query_text: str,
     max_chapter_num: int,
     top_k: int = 8,
+    exclude_chapter_ranges: list[tuple[int, int]] | None = None,
 ) -> list[HybridHit]:
     """Keyword-only fallback over jieba-segmented tsvector (GIN) when embedding fails."""
     if max_chapter_num is None:
         raise ValueError("max_chapter_num is mandatory: never retrieve future chapters")
-    rows = await store.fetch_all(
-        _FULLTEXT_SQL,
-        {
-            "ws": workspace_id,
-            "book": book_id,
-            "query": query_text,
-            "max_chapter": max_chapter_num,
-            "top_k": top_k,
-        },
-    )
+    params: dict[str, object] = {
+        "ws": workspace_id,
+        "book": book_id,
+        "query": query_text,
+        "max_chapter": max_chapter_num,
+        "top_k": top_k,
+    }
+    sql = _FULLTEXT_SQL
+    exclusion = _build_archive_exclusion_clause(exclude_chapter_ranges, params)
+    if exclusion:
+        sql = sql.replace(
+            "AND chapter_num < :max_chapter",
+            f"AND chapter_num < :max_chapter{exclusion}",
+        )
+    rows = await store.fetch_all(sql, params)
     return [
         HybridHit(
             chunk_id=str(row["id"]),
@@ -111,24 +136,30 @@ async def hybrid_search(
     max_chapter_num: int,
     top_k: int = 8,
     candidates: int = 50,
+    exclude_chapter_ranges: list[tuple[int, int]] | None = None,
 ) -> list[HybridHit]:
     if max_chapter_num is None:
         raise ValueError("max_chapter_num is mandatory: never retrieve future chapters")
     if len(query_vector) != EMBEDDING_DIM:
         raise ValueError(f"query vector must have {EMBEDDING_DIM} dims")
     vector_literal = "[" + ",".join(f"{value:.6f}" for value in query_vector) + "]"
-    rows = await store.fetch_all(
-        _SQL,
-        {
-            "ws": workspace_id,
-            "book": book_id,
-            "query": query_text,
-            "vector": vector_literal,
-            "max_chapter": max_chapter_num,
-            "candidates": candidates,
-            "top_k": top_k,
-        },
-    )
+    params: dict[str, object] = {
+        "ws": workspace_id,
+        "book": book_id,
+        "query": query_text,
+        "vector": vector_literal,
+        "max_chapter": max_chapter_num,
+        "top_k": top_k,
+        "candidates": candidates,
+    }
+    sql = _SQL
+    exclusion = _build_archive_exclusion_clause(exclude_chapter_ranges, params)
+    if exclusion:
+        sql = sql.replace(
+            "AND chapter_num < :max_chapter",
+            f"AND chapter_num < :max_chapter{exclusion}",
+        )
+    rows = await store.fetch_all(sql, params)
     return [
         HybridHit(
             chunk_id=str(row["id"]),
