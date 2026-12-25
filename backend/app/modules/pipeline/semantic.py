@@ -58,12 +58,22 @@ class MockLLM:
         return self.response
 
 
-def build_prompt(draft: str, snapshot_summary: str) -> list[dict[str, str]]:
+def build_prompt(
+    draft: str,
+    snapshot_summary: str,
+    *,
+    deslop_skill_block: str = "",
+) -> list[dict[str, str]]:
     # Keep only what the reviewer actually needs: hard constraints, active loops
     # and the current chapter body. Truncation is on char boundaries and never
     # touches the source artifacts used elsewhere.
     short_snapshot = snapshot_summary.strip()[:_MAX_SNAPSHOT_CHARS]
     short_draft = draft.strip()[:_MAX_DRAFT_CHARS]
+    user_parts = [f"快照与伏笔（精简）：\n{short_snapshot}"]
+    skill_slice = (deslop_skill_block or "").strip()
+    if skill_slice:
+        user_parts.append(skill_slice)
+    user_parts.append(f"本章正文：\n{short_draft}")
     return [
         {
             "role": "system",
@@ -80,7 +90,7 @@ def build_prompt(draft: str, snapshot_summary: str) -> list[dict[str, str]]:
                 "通过则 warnings=[]；不通过给1-2条≤40字核心冲突（信息差泄露请在开头标 [knowledge_leak]）；仅明显AI腔给1条 deslop_diff，否则 []。"
             ),
         },
-        {"role": "user", "content": f"快照与伏笔（精简）：\n{short_snapshot}\n\n本章正文：\n{short_draft}"},
+        {"role": "user", "content": "\n\n".join(user_parts)},
     ]
 
 
@@ -105,12 +115,19 @@ async def run_sidecar(
     *,
     llm: JsonLLM | None = None,
     model: str | None = None,
+    deslop_skill_block: str = "",
 ) -> list[tuple[str, dict[str, Any]]]:
     """Execute the single structured call and return SSE-ready events."""
     client = llm or _build_litellm_client(model)
     started = time.monotonic()
     with trace_span("pipeline.semantic_gate_deslop", execution="sidecar"):
-        raw = await client.complete_json(build_prompt(draft, snapshot_summary))
+        raw = await client.complete_json(
+            build_prompt(
+                draft,
+                snapshot_summary,
+                deslop_skill_block=deslop_skill_block,
+            )
+        )
     elapsed_ms = (time.monotonic() - started) * 1000
     logger.info(
         "sidecar semantic call completed in %.0fms (draft_chars=%d, snapshot_chars=%d, model=%s)",

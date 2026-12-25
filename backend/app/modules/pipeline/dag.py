@@ -44,6 +44,8 @@ from app.modules.rag.context_budget import (
 )
 from app.modules.rag.embedding import build_embedding
 from app.modules.rag.service import index_document, search
+from app.modules.skills.injector import render_skill_slot_block
+from app.modules.skills.service import load_book_writing_skills
 from app.modules.trend_profile.injector import (
     render_draft_slice,
     render_outline_slice,
@@ -202,6 +204,14 @@ class LiteLLMChapterLLM:
         user_content = f"请为第 {ctx.chapter_num} 章生成细纲：\n\n{context_prompt}"
         if outline_slice:
             user_content += f"\n\n【风向与节拍契约（仅大纲阶段，优先级低于15维快照）】\n{outline_slice}"
+        skill_slices = ctx.artifacts.get("writing_skill_slices")
+        outline_skill = (
+            str(skill_slices.get("outline_rhythm") or "").strip()
+            if isinstance(skill_slices, dict)
+            else ""
+        )
+        if outline_skill:
+            user_content += f"\n\n{outline_skill}"
         return [
             {
                 "role": "system",
@@ -233,6 +243,14 @@ class LiteLLMChapterLLM:
             user_content += (
                 f"【文风与去AI味约束（仅正文阶段，优先级低于15维快照）】\n{draft_slice}\n\n"
             )
+        skill_slices = ctx.artifacts.get("writing_skill_slices")
+        prose_skill = (
+            str(skill_slices.get("prose_dialogue") or "").strip()
+            if isinstance(skill_slices, dict)
+            else ""
+        )
+        if prose_skill:
+            user_content += f"{prose_skill}\n\n"
         user_content += "请开始撰写本章正文："
         return [
             {
@@ -398,6 +416,22 @@ async def rag_retrieve_node(ctx: PipelineContext) -> None:
         ctx.artifacts.pop("profile_outline_slice", None)
         ctx.artifacts.pop("profile_draft_slice", None)
         ctx.artifacts.pop("trend_profile_meta", None)
+
+    mounted_skills = await load_book_writing_skills(
+        ctx.store, workspace_id=ctx.workspace_id, book_id=ctx.book_id
+    )
+    if mounted_skills:
+        rendered_slices: dict[str, str] = {}
+        for slot_name, skill_row in mounted_skills.items():
+            block = render_skill_slot_block(skill_row, slot=slot_name)
+            if block:
+                rendered_slices[slot_name] = block
+        if rendered_slices:
+            ctx.artifacts["writing_skill_slices"] = rendered_slices
+        else:
+            ctx.artifacts.pop("writing_skill_slices", None)
+    else:
+        ctx.artifacts.pop("writing_skill_slices", None)
 
     prev_tail = ""
     if ctx.chapter_num > 1:
@@ -971,9 +1005,20 @@ async def sidecar_node(ctx: PipelineContext) -> None:
     # Outer timeout must exceed the single-call client timeout + one bounded
     # retry; otherwise wait_for always wins and the review is skipped.
     outer_timeout = settings.sidecar_timeout_seconds * (settings.sidecar_max_retries + 1) + 10.0
+    skill_slices = ctx.artifacts.get("writing_skill_slices")
+    deslop_skill_block = (
+        str(skill_slices.get("deslop_polish") or "").strip()
+        if isinstance(skill_slices, dict)
+        else ""
+    )
     try:
         events = await asyncio.wait_for(
-            run_sidecar(ctx.artifacts.get("draft", ""), snapshot_ctx, llm=llm),
+            run_sidecar(
+                ctx.artifacts.get("draft", ""),
+                snapshot_ctx,
+                llm=llm,
+                deslop_skill_block=deslop_skill_block,
+            ),
             timeout=outer_timeout,
         )
         elapsed_ms = (time.monotonic() - started) * 1000

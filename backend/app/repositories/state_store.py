@@ -22,6 +22,7 @@ _ALLOWED_TABLES = {
     "planning_plugins",
     "trend_style_profiles",
     "pending_confirmations",
+    "writing_skills",
 }
 
 

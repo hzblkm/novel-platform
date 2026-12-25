@@ -22,6 +22,7 @@ USER_ID = str(uuid.UUID(int=2))
 BOOK_ID = str(uuid.UUID(int=3))
 
 TABLES = [
+    "writing_skills",
     "pending_confirmations",
     "trend_style_profile_revisions",
     "trend_style_profiles",
@@ -70,6 +71,9 @@ async def prepare_test_database():
     v19_migration = (
         Path(__file__).resolve().parents[2] / "migrations" / "v19_p0_pending_locked_rollback.sql"
     ).read_text(encoding="utf-8")
+    v20_migration = (
+        Path(__file__).resolve().parents[2] / "migrations" / "v20_p1_writing_skills.sql"
+    ).read_text(encoding="utf-8")
     conn = await asyncpg.connect(
         "postgresql://novel:novel_dev_pass@localhost:5432/novel_test"
     )
@@ -81,6 +85,7 @@ async def prepare_test_database():
         await conn.execute(v17_migration)
         await conn.execute(v18_migration)
         await conn.execute(v19_migration)
+        await conn.execute(v20_migration)
     finally:
         await conn.close()
     yield
