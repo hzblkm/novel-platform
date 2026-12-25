@@ -383,6 +383,530 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
         '428':
           description: Missing If-Match header
+  /api/v1/skills:
+    get:
+      tags:
+      - writing-skills
+      summary: List Writing Skills
+      description: List workspace-scoped writing_skill assets, optionally filtered by slot.
+      operationId: list_writing_skills_api_v1_skills_get
+      parameters:
+      - name: slot
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            enum:
+            - outline_rhythm
+            - prose_dialogue
+            - deslop_polish
+          - type: 'null'
+          title: Slot
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WritingSkillSummary'
+                title: Response List Writing Skills Api V1 Skills Get
+        '400':
+          description: Invalid skill slot (INVALID_SKILL_SLOT)
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/skills/upload:
+    post:
+      tags:
+      - writing-skills
+      summary: Upload Writing Skill
+      description: >-
+        Upload and parse a .md / .txt / .zip writing_skill asset (ZIP extracts SKILL.md
+        and optional references/ text with size and Zip-Slip guardrails). Optional
+        quantitative style_metrics are parsed from frontmatter.
+      operationId: upload_writing_skill_api_v1_skills_upload_post
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Skill file (.md, .txt, or .zip)
+                slot:
+                  anyOf:
+                  - type: string
+                    enum:
+                    - outline_rhythm
+                    - prose_dialogue
+                    - deslop_polish
+                  - type: 'null'
+                name:
+                  anyOf:
+                  - type: string
+                  - type: 'null'
+                description:
+                  anyOf:
+                  - type: string
+                  - type: 'null'
+              required:
+              - file
+              title: Body Upload Writing Skill
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WritingSkillDetail'
+        '400':
+          description: Invalid file format, size exceeded, Zip Slip blocked, or invalid slot
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/skills/{skill_id}:
+    get:
+      tags:
+      - writing-skills
+      summary: Get Writing Skill
+      description: Return full writing_skill metadata and content.
+      operationId: get_writing_skill_api_v1_skills__skill_id__get
+      parameters:
+      - name: skill_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Skill Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WritingSkillDetail'
+        '404':
+          description: writing_skill not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - writing-skills
+      summary: Update Writing Skill
+      description: >-
+        Update writing_skill name, slot, description, or quantitative style_metrics
+        with optimistic locking (If-Match: <skill.version>). Changing slot detaches
+        stale bindings from books holding the skill on its old slot.
+      operationId: update_writing_skill_api_v1_skills__skill_id__patch
+      parameters:
+      - name: skill_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Skill Id
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          title: If-Match
+        description: Current writing_skill version for optimistic locking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SkillUpdateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WritingSkillDetail'
+        '400':
+          description: Invalid skill name or slot
+        '404':
+          description: writing_skill not found
+        '409':
+          description: writing_skill version optimistic lock conflict
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '428':
+          description: Missing If-Match header
+    delete:
+      tags:
+      - writing-skills
+      summary: Delete Writing Skill
+      description: Delete a writing_skill and detach dangling slot references from books in the workspace without modifying books.locked_entities.
+      operationId: delete_writing_skill_api_v1_skills__skill_id__delete
+      parameters:
+      - name: skill_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Skill Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillDeleteResponse'
+        '404':
+          description: writing_skill not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/skills:
+    get:
+      tags:
+      - writing-skills
+      summary: Get Book Writing Skill Slots
+      description: Return the 3 writing_skill slot bindings for a book (outline_rhythm, prose_dialogue, deslop_polish).
+      operationId: get_book_skills_api_v1_books__book_id__skills_get
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookSkillSlotsResponse'
+        '404':
+          description: Book not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    put:
+      tags:
+      - writing-skills
+      summary: Update Book Writing Skill Slots
+      description: >-
+        Mount or unmount writing_skills across the 3 standard slots using book-level
+        optimistic locking (If-Match: <book.version>). Never modifies books.locked_entities.
+      operationId: update_book_skills_api_v1_books__book_id__skills_put
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          title: If-Match
+        description: Current book version for optimistic locking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookSkillSlotsUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookSkillSlotsResponse'
+        '400':
+          description: Invalid slot or skill slot mismatch
+        '404':
+          description: Book or writing_skill not found
+        '409':
+          description: Book version optimistic lock conflict
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '428':
+          description: Missing If-Match header
+  /api/v1/books/{book_id}/skills/preview:
+    post:
+      tags:
+      - writing-skills
+      summary: Preview Writing Skill On Book
+      description: >-
+        Read-only dry-run preview of a candidate writing_skill on the book or a given
+        scene prompt. Never persists prose or modifies 15-dim fact_snapshots. Reuses
+        workspace BYOK LLM configuration (or LLM_MOCK_MODE fallback).
+      operationId: preview_book_skill_api_v1_books__book_id__skills_preview_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SkillPreviewRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillPreviewResponse'
+        '400':
+          description: Invalid skill slot
+        '404':
+          description: Book or writing_skill not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '502':
+          description: Preview LLM call failed (SKILL_PREVIEW_FAILED)
+  /api/v1/books/{book_id}/archive:
+    get:
+      tags:
+      - volume-archive
+      summary: Get Book Archive State
+      description: Return volume, entity, and open_loop archive/pin states plus active locked_keys for context denoising.
+      operationId: get_book_archive_api_v1_books__book_id__archive_get
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookArchiveState'
+        '404':
+          description: Book not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/volumes/{volume_id}:
+    patch:
+      tags:
+      - volume-archive
+      summary: Update Volume Archive Flag
+      description: >-
+        Soft-archive or unarchive a book volume with optimistic locking
+        (If-Match: <volume.version>). Never deletes chapters or overrides locked core cards.
+      operationId: update_volume_archive_api_v1_books__book_id__volumes__volume_id__patch
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: volume_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Volume Id
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          title: If-Match
+        description: Current book_volume version for optimistic locking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VolumeArchiveUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VolumeArchiveResponse'
+        '404':
+          description: Volume not found
+        '409':
+          description: Volume version optimistic lock conflict
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '428':
+          description: Missing If-Match header
+  /api/v1/books/{book_id}/archive/entities/{entity_id}:
+    patch:
+      tags:
+      - volume-archive
+      summary: Update Entity Archive Or Pin
+      description: >-
+        Soft-archive or explicitly pin an entity for writer context injection using
+        book-level optimistic locking (If-Match: <book.version>). Attempting to archive
+        a locked core card returns 409 Conflict.
+      operationId: update_entity_archive_api_v1_books__book_id__archive_entities__entity_id__patch
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: entity_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Entity Id
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          title: If-Match
+        description: Current book version for optimistic locking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EntityArchiveUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntityArchiveResponse'
+        '404':
+          description: Book or entity not found
+        '409':
+          description: Book version conflict or entity is locked and cannot be archived
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '428':
+          description: Missing If-Match header
+  /api/v1/books/{book_id}/archive/loops/{loop_id}:
+    patch:
+      tags:
+      - volume-archive
+      summary: Update Open Loop Archive Or Pin
+      description: >-
+        Soft-archive or explicitly pin an open_loop using optimistic locking
+        (If-Match: <open_loop.version>). Archiving never deletes loop history.
+      operationId: update_loop_archive_api_v1_books__book_id__archive_loops__loop_id__patch
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: loop_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Loop Id
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          title: If-Match
+        description: Current open_loop version for optimistic locking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoopArchiveUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoopArchiveResponse'
+        '404':
+          description: open_loop not found
+        '409':
+          description: open_loop version optimistic lock conflict
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '428':
+          description: Missing If-Match header
   /api/v1/books/{book_id}/world-bible:
     patch:
       tags:
@@ -824,10 +1348,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: true
-                title: Response Get Chapter Review Api V1 Books  Book Id  Chapters  Num  Review
-                  Get
+                $ref: '#/components/schemas/ChapterReviewResponse'
         '422':
           description: Validation Error
           content:
@@ -839,8 +1360,8 @@ paths:
       tags:
       - chapters
       summary: Rerun Chapter Review
-      description: Deterministically rerun Layer-1 gates, deslop scan and profile
-        style metrics.
+      description: Deterministically rerun Layer-1 gates, deslop scan, profile
+        style metrics and pure-rule style_drift check (never writes pending_confirmations).
       operationId: rerun_chapter_review_api_v1_books__book_id__chapters__num__review_run_post
       parameters:
       - name: book_id
@@ -863,10 +1384,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: true
-                title: Response Rerun Chapter Review Api V1 Books  Book Id  Chapters  Num  Review
-                  Run Post
+                $ref: '#/components/schemas/ChapterReviewResponse'
         '422':
           description: Validation Error
           content:
@@ -6248,3 +6766,844 @@ components:
       - chapter_content
       - word_count
       title: WorkflowRollbackResponse
+    StyleMetricsTarget:
+      properties:
+        dialogue_ratio_range:
+          anyOf:
+          - type: array
+            items:
+              type: number
+            minItems: 2
+            maxItems: 2
+          - type: 'null'
+          title: Dialogue Ratio Range
+        avg_sentence_len_range:
+          anyOf:
+          - type: array
+            items:
+              type: number
+            minItems: 2
+            maxItems: 2
+          - type: 'null'
+          title: Avg Sentence Len Range
+        paragraph_len_range:
+          anyOf:
+          - type: array
+            items:
+              type: number
+            minItems: 2
+            maxItems: 2
+          - type: 'null'
+          title: Paragraph Len Range
+        banned_cliches:
+          type: array
+          items:
+            type: string
+          title: Banned Cliches
+          default: []
+        max_em_dash_per_1k:
+          anyOf:
+          - type: number
+            minimum: 0.0
+            maximum: 100.0
+          - type: 'null'
+          title: Max Em Dash Per 1k
+      type: object
+      title: StyleMetricsTarget
+    StyleDriftMeasured:
+      properties:
+        char_count:
+          type: integer
+          title: Char Count
+        paragraph_count:
+          type: integer
+          title: Paragraph Count
+        avg_paragraph_chars:
+          type: number
+          title: Avg Paragraph Chars
+        sentence_count:
+          type: integer
+          title: Sentence Count
+        avg_sentence_len:
+          type: number
+          title: Avg Sentence Len
+        dialogue_ratio:
+          type: number
+          title: Dialogue Ratio
+        em_dash_count:
+          type: integer
+          title: Em Dash Count
+        em_dash_per_1k:
+          type: number
+          title: Em Dash Per 1k
+      type: object
+      required:
+      - char_count
+      - paragraph_count
+      - avg_paragraph_chars
+      - sentence_count
+      - avg_sentence_len
+      - dialogue_ratio
+      - em_dash_count
+      - em_dash_per_1k
+      title: StyleDriftMeasured
+    StyleDriftCheckItem:
+      properties:
+        metric:
+          type: string
+          title: Metric
+        label:
+          type: string
+          title: Label
+        actual:
+          type: number
+          title: Actual
+        target_range:
+          type: array
+          items:
+            type: number
+          minItems: 2
+          maxItems: 2
+          title: Target Range
+        passed:
+          type: boolean
+          title: Passed
+      type: object
+      required:
+      - metric
+      - label
+      - actual
+      - target_range
+      - passed
+      title: StyleDriftCheckItem
+    StyleDriftWarning:
+      properties:
+        rule:
+          type: string
+          title: Rule
+          default: style_drift
+        severity:
+          type: string
+          title: Severity
+          default: warning
+        scope:
+          type: string
+          title: Scope
+          default: chapter
+        paragraph_index:
+          type: integer
+          title: Paragraph Index
+          default: -1
+        metric:
+          type: string
+          title: Metric
+        actual:
+          type: number
+          title: Actual
+        target_range:
+          type: array
+          items:
+            type: number
+          minItems: 2
+          maxItems: 2
+          title: Target Range
+        message:
+          type: string
+          title: Message
+        suggestion:
+          type: string
+          title: Suggestion
+      type: object
+      required:
+      - rule
+      - severity
+      - scope
+      - paragraph_index
+      - metric
+      - actual
+      - target_range
+      - message
+      - suggestion
+      title: StyleDriftWarning
+    StyleDriftReport:
+      properties:
+        status:
+          type: string
+          enum:
+          - ok
+          - drift
+          title: Status
+        source:
+          type: string
+          title: Source
+        target:
+          $ref: '#/components/schemas/StyleMetricsTarget'
+        target_label:
+          type: string
+          title: Target Label
+        measured:
+          $ref: '#/components/schemas/StyleDriftMeasured'
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/StyleDriftCheckItem'
+          title: Checks
+          default: []
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/StyleDriftWarning'
+          title: Warnings
+          default: []
+      type: object
+      required:
+      - status
+      - source
+      - target
+      - target_label
+      - measured
+      title: StyleDriftReport
+    ChapterReviewResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        chapter_num:
+          type: integer
+          title: Chapter Num
+        status:
+          type: string
+          title: Status
+        workflow_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Workflow Id
+        sidecar_status:
+          type: string
+          title: Sidecar Status
+        sidecar_elapsed_ms:
+          type: integer
+          title: Sidecar Elapsed Ms
+        total_chars:
+          type: integer
+          title: Total Chars
+        local_gates:
+          type: object
+          additionalProperties: true
+          title: Local Gates
+        sidecar_warnings:
+          type: array
+          items:
+            additionalProperties: true
+            type: object
+          title: Sidecar Warnings
+          default: []
+        deslop_hits:
+          type: array
+          items:
+            additionalProperties: true
+            type: object
+          title: Deslop Hits
+          default: []
+        profile_style_metrics:
+          anyOf:
+          - type: object
+            additionalProperties: true
+          - type: 'null'
+          title: Profile Style Metrics
+        style_drift_report:
+          anyOf:
+          - $ref: '#/components/schemas/StyleDriftReport'
+          - type: 'null'
+          title: Style Drift Report
+        style_dirty_flag:
+          type: boolean
+          title: Style Dirty Flag
+          default: false
+        style_dirty_reason:
+          type: string
+          title: Style Dirty Reason
+          default: ''
+        updated_at:
+          type: string
+          title: Updated At
+          default: ''
+      type: object
+      required:
+      - book_id
+      - chapter_num
+      - status
+      - sidecar_status
+      - sidecar_elapsed_ms
+      - total_chars
+      - local_gates
+      title: ChapterReviewResponse
+    WritingSkillSummary:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        workspace_id:
+          type: string
+          format: uuid
+          title: Workspace Id
+        name:
+          type: string
+          title: Name
+        slot:
+          type: string
+          enum:
+          - outline_rhythm
+          - prose_dialogue
+          - deslop_polish
+          title: Slot
+        slot_label:
+          type: string
+          title: Slot Label
+        description:
+          type: string
+          title: Description
+          default: ''
+        source_filename:
+          type: string
+          title: Source Filename
+          default: ''
+        source_format:
+          type: string
+          enum:
+          - md
+          - txt
+          - zip
+          title: Source Format
+          default: md
+        token_estimate:
+          type: integer
+          title: Token Estimate
+          default: 0
+        is_truncated:
+          type: boolean
+          title: Is Truncated
+          default: false
+        excerpt:
+          type: string
+          title: Excerpt
+          default: ''
+        metadata:
+          type: object
+          additionalProperties: true
+          title: Metadata
+          default: {}
+        style_metrics:
+          anyOf:
+          - $ref: '#/components/schemas/StyleMetricsTarget'
+          - type: 'null'
+          title: Style Metrics
+        style_metrics_label:
+          type: string
+          title: Style Metrics Label
+          default: ''
+        version:
+          type: integer
+          title: Version
+        created_by:
+          type: string
+          format: uuid
+          title: Created By
+        created_at:
+          type: string
+          title: Created At
+        updated_at:
+          type: string
+          title: Updated At
+      type: object
+      required:
+      - id
+      - workspace_id
+      - name
+      - slot
+      - slot_label
+      - version
+      - created_by
+      - created_at
+      - updated_at
+      title: WritingSkillSummary
+    WritingSkillDetail:
+      allOf:
+      - $ref: '#/components/schemas/WritingSkillSummary'
+      - type: object
+        properties:
+          content:
+            type: string
+            title: Content
+            default: ''
+          references_text:
+            type: string
+            title: References Text
+            default: ''
+      title: WritingSkillDetail
+    SkillUpdateRequest:
+      properties:
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+        slot:
+          anyOf:
+          - type: string
+            enum:
+            - outline_rhythm
+            - prose_dialogue
+            - deslop_polish
+          - type: 'null'
+          title: Slot
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        style_metrics:
+          anyOf:
+          - $ref: '#/components/schemas/StyleMetricsTarget'
+          - type: 'null'
+          title: Style Metrics
+      type: object
+      title: SkillUpdateRequest
+    SkillDeleteResponse:
+      properties:
+        skill_id:
+          type: string
+          format: uuid
+          title: Skill Id
+        deleted:
+          type: boolean
+          title: Deleted
+          default: true
+        detached_books:
+          type: integer
+          title: Detached Books
+          default: 0
+      type: object
+      required:
+      - skill_id
+      - deleted
+      - detached_books
+      title: SkillDeleteResponse
+    BookSkillSlotsMap:
+      properties:
+        outline_rhythm:
+          anyOf:
+          - $ref: '#/components/schemas/WritingSkillSummary'
+          - type: 'null'
+        prose_dialogue:
+          anyOf:
+          - $ref: '#/components/schemas/WritingSkillSummary'
+          - type: 'null'
+        deslop_polish:
+          anyOf:
+          - $ref: '#/components/schemas/WritingSkillSummary'
+          - type: 'null'
+      type: object
+      title: BookSkillSlotsMap
+    BookSkillSlotsResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        book_version:
+          type: integer
+          title: Book Version
+        slots:
+          $ref: '#/components/schemas/BookSkillSlotsMap'
+        priority_rule:
+          type: string
+          title: Priority Rule
+        max_slot_chars:
+          type: integer
+          title: Max Slot Chars
+      type: object
+      required:
+      - book_id
+      - book_version
+      - slots
+      - priority_rule
+      - max_slot_chars
+      title: BookSkillSlotsResponse
+    BookSkillSlotsUpdate:
+      properties:
+        outline_rhythm:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Outline Rhythm
+        prose_dialogue:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Prose Dialogue
+        deslop_polish:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Deslop Polish
+      type: object
+      title: BookSkillSlotsUpdate
+    SkillPreviewRequest:
+      properties:
+        skill_id:
+          type: string
+          format: uuid
+          title: Skill Id
+        slot:
+          type: string
+          enum:
+          - outline_rhythm
+          - prose_dialogue
+          - deslop_polish
+          title: Slot
+        scene_prompt:
+          type: string
+          title: Scene Prompt
+          default: ''
+        chapter_num:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0
+          - type: 'null'
+          title: Chapter Num
+      type: object
+      required:
+      - skill_id
+      - slot
+      title: SkillPreviewRequest
+    SkillPreviewResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        skill_id:
+          type: string
+          format: uuid
+          title: Skill Id
+        skill_name:
+          type: string
+          title: Skill Name
+        slot:
+          type: string
+          enum:
+          - outline_rhythm
+          - prose_dialogue
+          - deslop_polish
+          title: Slot
+        slot_label:
+          type: string
+          title: Slot Label
+        is_truncated:
+          type: boolean
+          title: Is Truncated
+        token_estimate:
+          type: integer
+          title: Token Estimate
+        preview_text:
+          type: string
+          title: Preview Text
+        persisted:
+          type: boolean
+          title: Persisted
+          default: false
+        priority_rule:
+          type: string
+          title: Priority Rule
+      type: object
+      required:
+      - book_id
+      - skill_id
+      - skill_name
+      - slot
+      - slot_label
+      - is_truncated
+      - token_estimate
+      - preview_text
+      - persisted
+      - priority_rule
+      title: SkillPreviewResponse
+    ArchiveVolumeItem:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        volume_num:
+          type: integer
+          title: Volume Num
+        title:
+          type: string
+          title: Title
+        chapter_start:
+          type: integer
+          title: Chapter Start
+        chapter_end:
+          type: integer
+          title: Chapter End
+        status:
+          type: string
+          title: Status
+        archived:
+          type: boolean
+          title: Archived
+        archived_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Archived At
+        version:
+          type: integer
+          title: Version
+      type: object
+      required:
+      - id
+      - volume_num
+      - title
+      - chapter_start
+      - chapter_end
+      - status
+      - archived
+      - version
+      title: ArchiveVolumeItem
+    ArchiveLoopItem:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        code:
+          type: string
+          title: Code
+        title:
+          type: string
+          title: Title
+        status:
+          type: string
+          title: Status
+        opened_chapter:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Opened Chapter
+        closed_chapter:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Closed Chapter
+        archived:
+          type: boolean
+          title: Archived
+        pinned:
+          type: boolean
+          title: Pinned
+        archived_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Archived At
+        version:
+          type: integer
+          title: Version
+      type: object
+      required:
+      - id
+      - code
+      - title
+      - status
+      - archived
+      - pinned
+      - version
+      title: ArchiveLoopItem
+    BookArchiveState:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        book_version:
+          type: integer
+          title: Book Version
+        volumes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArchiveVolumeItem'
+          title: Volumes
+          default: []
+        archived_entities:
+          type: array
+          items:
+            type: string
+          title: Archived Entities
+          default: []
+        pinned_entities:
+          type: array
+          items:
+            type: string
+          title: Pinned Entities
+          default: []
+        locked_keys:
+          type: array
+          items:
+            type: string
+          title: Locked Keys
+          default: []
+        loops:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArchiveLoopItem'
+          title: Loops
+          default: []
+      type: object
+      required:
+      - book_id
+      - book_version
+      - volumes
+      - archived_entities
+      - pinned_entities
+      - locked_keys
+      - loops
+      title: BookArchiveState
+    VolumeArchiveUpdate:
+      properties:
+        archived:
+          type: boolean
+          title: Archived
+      type: object
+      required:
+      - archived
+      title: VolumeArchiveUpdate
+    VolumeArchiveResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        volume_num:
+          type: integer
+          title: Volume Num
+        title:
+          type: string
+          title: Title
+        archived:
+          type: boolean
+          title: Archived
+        archived_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Archived At
+        version:
+          type: integer
+          title: Version
+      type: object
+      required:
+      - id
+      - book_id
+      - volume_num
+      - title
+      - archived
+      - version
+      title: VolumeArchiveResponse
+    EntityArchiveUpdate:
+      properties:
+        archived:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Archived
+        pinned:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Pinned
+      type: object
+      title: EntityArchiveUpdate
+    EntityArchiveResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        entity_id:
+          type: string
+          title: Entity Id
+        archived:
+          type: boolean
+          title: Archived
+        pinned:
+          type: boolean
+          title: Pinned
+        version:
+          type: integer
+          title: Version
+      type: object
+      required:
+      - book_id
+      - entity_id
+      - archived
+      - pinned
+      - version
+      title: EntityArchiveResponse
+    LoopArchiveUpdate:
+      properties:
+        archived:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Archived
+        pinned:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Pinned
+      type: object
+      title: LoopArchiveUpdate
+    LoopArchiveResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        code:
+          type: string
+          title: Code
+        archived:
+          type: boolean
+          title: Archived
+          default: false
+        pinned:
+          type: boolean
+          title: Pinned
+          default: false
+        version:
+          type: integer
+          title: Version
+      type: object
+      required:
+      - id
+      - book_id
+      - code
+      - version
+      title: LoopArchiveResponse

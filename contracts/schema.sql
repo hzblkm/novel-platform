@@ -58,8 +58,11 @@ CREATE TABLE IF NOT EXISTS books (
     genre           TEXT NOT NULL DEFAULT '',
     target_words    INTEGER NOT NULL DEFAULT 0,
     status          TEXT NOT NULL DEFAULT 'draft',
-    locked_entities JSONB NOT NULL DEFAULT '{}'::jsonb,
-    version         INTEGER NOT NULL DEFAULT 1,
+    locked_entities     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    writing_skill_slots JSONB NOT NULL DEFAULT '{}'::jsonb,
+    archived_entities   JSONB NOT NULL DEFAULT '{}'::jsonb,
+    pinned_entities     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    version             INTEGER NOT NULL DEFAULT 1,
     created_by      UUID NOT NULL,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -123,6 +126,9 @@ CREATE TABLE IF NOT EXISTS open_loops (
     status           TEXT NOT NULL DEFAULT 'open',                -- open | resolved | abandoned
     opened_chapter   INTEGER,
     closed_chapter   INTEGER,
+    archived         BOOLEAN NOT NULL DEFAULT false,
+    archived_at      TIMESTAMPTZ,
+    pinned           BOOLEAN NOT NULL DEFAULT false,
     version          INTEGER NOT NULL DEFAULT 1,
     created_by       UUID NOT NULL,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -243,4 +249,58 @@ CREATE INDEX IF NOT EXISTS idx_pending_confirmations_workflow
     WHERE workflow_id IS NOT NULL;
 DROP TRIGGER IF EXISTS trg_pending_confirmations_updated_at ON pending_confirmations;
 CREATE TRIGGER trg_pending_confirmations_updated_at BEFORE UPDATE ON pending_confirmations
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 11. writing_skills — P1-5/P1-7 workspace writing skill assets & style_metrics
+CREATE TABLE IF NOT EXISTS writing_skills (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    workspace_id    UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name            TEXT NOT NULL,
+    slot            TEXT NOT NULL CHECK (slot IN ('outline_rhythm', 'prose_dialogue', 'deslop_polish')),
+    description     TEXT NOT NULL DEFAULT '',
+    source_filename TEXT NOT NULL DEFAULT '',
+    source_format   TEXT NOT NULL DEFAULT 'md' CHECK (source_format IN ('md', 'txt', 'zip')),
+    content         TEXT NOT NULL DEFAULT '',
+    references_text TEXT NOT NULL DEFAULT '',
+    token_estimate  INTEGER NOT NULL DEFAULT 0,
+    is_truncated    BOOLEAN NOT NULL DEFAULT false,
+    metadata        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    version         INTEGER NOT NULL DEFAULT 1,
+    created_by      UUID NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_writing_skills_workspace_slot
+    ON writing_skills(workspace_id, slot);
+DROP TRIGGER IF EXISTS trg_writing_skills_updated_at ON writing_skills;
+CREATE TRIGGER trg_writing_skills_updated_at BEFORE UPDATE ON writing_skills
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 12. book_volumes — L2 volume plans (synced from v15/0001 + v18/0004 + v21/0007 archive columns)
+CREATE TABLE IF NOT EXISTS book_volumes (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    book_id           UUID NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    workspace_id      UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    created_by        UUID NOT NULL,
+    version           INTEGER NOT NULL DEFAULT 1,
+    volume_num        INTEGER NOT NULL,
+    title             VARCHAR(200) NOT NULL,
+    chapter_start     INTEGER NOT NULL DEFAULT 1,
+    chapter_end       INTEGER NOT NULL DEFAULT 100,
+    summary           TEXT NOT NULL DEFAULT '',
+    climax_design     TEXT NOT NULL DEFAULT '',
+    planned_loops     JSONB NOT NULL DEFAULT '[]'::jsonb,
+    checkpoint_report JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status            VARCHAR(20) NOT NULL DEFAULT 'planned'
+                      CHECK (status IN ('planned', 'writing', 'completed')),
+    archived          BOOLEAN NOT NULL DEFAULT false,
+    archived_at       TIMESTAMPTZ,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (book_id, volume_num)
+);
+CREATE INDEX IF NOT EXISTS idx_book_volumes_ws_book
+    ON book_volumes(workspace_id, book_id, volume_num);
+DROP TRIGGER IF EXISTS trg_book_volumes_updated_at ON book_volumes;
+CREATE TRIGGER trg_book_volumes_updated_at BEFORE UPDATE ON book_volumes
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
