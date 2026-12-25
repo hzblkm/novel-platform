@@ -99,6 +99,24 @@ export async function createBookApi(payload: BookCreate): Promise<BookSummary> {
   })
 }
 
+export interface BookDeleteResponse {
+  book_id: string
+  deleted: boolean
+  unlinked_planning_kits: number
+  world_bible_removed: boolean
+}
+
+export async function deleteBook(bookId: string): Promise<BookDeleteResponse> {
+  return apiJson<BookDeleteResponse>(
+    `${getApiOrigin()}/api/v1/books/${encodeURIComponent(bookId)}`,
+    { method: 'DELETE' }
+  )
+}
+
+export async function deleteBookApi(bookId: string): Promise<BookDeleteResponse> {
+  return deleteBook(bookId)
+}
+
 export async function updateWorldBibleApi(
   bookId: string,
   version: number,

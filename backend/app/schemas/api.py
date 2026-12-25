@@ -48,6 +48,13 @@ class BookCreate(BaseModel):
     hard_constraints: list[HardConstraintRuleSchema] = Field(default_factory=list)
 
 
+class BookDeleteResponse(BaseModel):
+    book_id: UUID
+    deleted: bool = True
+    unlinked_planning_kits: int = 0
+    world_bible_removed: bool = False
+
+
 class BookSummary(BaseModel):
     id: UUID
     workspace_id: UUID

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BookMarked, Check, Library, Plus, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, BookMarked, Check, Library, Plus, Sparkles, Trash2, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { STYLE_PRESETS } from '@/mocks/mockData'
@@ -13,9 +13,15 @@ export function BookSwitcherModal() {
   const activeBookId = useStudioStore((s) => s.activeBookId)
   const closeModal = useStudioStore((s) => s.closeBookSwitcher)
   const switchBook = useStudioStore((s) => s.switchBook)
+  const deleteBook = useStudioStore((s) => s.deleteBook)
   const createNewBook = useStudioStore((s) => s.createNewBook)
 
   const [tab, setTab] = useState<'shelf' | 'create'>('shelf')
+  const [confirmDeleteBook, setConfirmDeleteBook] = useState<{
+    id: string
+    title: string
+  } | null>(null)
+  const [deletingBookId, setDeletingBookId] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [genre, setGenre] = useState('玄幻仙侠 · 权谋')
   const [defaultStylePreset, setDefaultStylePreset] =
@@ -139,21 +145,28 @@ export function BookSwitcherModal() {
                 .reduce((sum, c) => sum + c.word_count, 0)
 
               return (
-                <button
+                <div
                   key={book.id}
                   id={`book-item-${book.id}`}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => switchBook(book.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      switchBook(book.id)
+                    }
+                  }}
                   className={cn(
-                    'w-full rounded-lg border p-3.5 text-left transition-all',
+                    'w-full cursor-pointer rounded-lg border p-3.5 text-left transition-all',
                     isActive
                       ? 'border-stone-900 bg-stone-50 ring-1 ring-stone-900/20'
                       : 'border-border bg-background/60 hover:border-stone-400 hover:bg-card'
                   )}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-serif text-sm font-semibold text-stone-900">
                           《{book.worldBible.title}》
                         </span>
@@ -165,12 +178,30 @@ export function BookSwitcherModal() {
                         {book.worldBible.synopsis}
                       </p>
                     </div>
-                    {isActive && (
-                      <Badge variant="teal" className="shrink-0 text-[10px]">
-                        <Check className="h-3 w-3" />
-                        当前编辑
-                      </Badge>
-                    )}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {isActive && (
+                        <Badge variant="teal" className="shrink-0 text-[10px]">
+                          <Check className="h-3 w-3" />
+                          当前编辑
+                        </Badge>
+                      )}
+                      <button
+                        id={`btn-delete-book-${book.id}`}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setConfirmDeleteBook({
+                            id: book.id,
+                            title: book.worldBible.title,
+                          })
+                        }}
+                        title={`删除作品《${book.worldBible.title}》`}
+                        className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] font-medium text-rose-700 transition-colors hover:bg-rose-50 hover:text-rose-800"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>删除</span>
+                      </button>
+                    </div>
                   </div>
                   <div className="mt-2.5 flex flex-wrap items-center gap-3 font-mono text-[10.5px] text-muted-foreground">
                     <span>{book.volumes.length} 卷 · {chapterCount} 章</span>
@@ -178,9 +209,14 @@ export function BookSwitcherModal() {
                     <span>目标 {(book.worldBible.targetWords / 10000).toFixed(0)} 万字</span>
                     <span>硬约束 {book.worldBible.hardConstraints.length} 条</span>
                   </div>
-                </button>
+                </div>
               )
             })}
+            {books.length === 0 && (
+              <div className="rounded-lg border border-dashed px-4 py-10 text-center text-xs text-muted-foreground">
+                书架暂无作品，请点击上方「新建作品」或前往「立项」域创建新书。
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-3.5 p-5">
@@ -307,6 +343,71 @@ export function BookSwitcherModal() {
           </div>
         )}
       </div>
+
+      {/* 删除作品二次确认弹窗 */}
+      {confirmDeleteBook && (
+        <div
+          id="confirm-delete-book-modal"
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-stone-950/55 p-4 backdrop-blur-[2px]"
+          onClick={(e) => {
+            e.stopPropagation()
+            if (!deletingBookId) setConfirmDeleteBook(null)
+          }}
+        >
+          <div
+            className="w-full max-w-[420px] rounded-xl border border-rose-200 bg-card p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-100 text-rose-700">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold text-stone-900">
+                  确认删除《{confirmDeleteBook.title}》？
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-stone-700">
+                  <strong>正文、章节与快照将永久删除，立项蓝图默认保留。</strong>
+                  该操作不可撤销；若存在进行中的写作任务，系统将拒绝删除。
+                </p>
+              </div>
+            </div>
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={Boolean(deletingBookId)}
+                onClick={() => setConfirmDeleteBook(null)}
+              >
+                取消
+              </Button>
+              <Button
+                id="btn-confirm-delete-book"
+                type="button"
+                size="sm"
+                disabled={Boolean(deletingBookId)}
+                className="bg-rose-700 text-white hover:bg-rose-800"
+                onClick={async () => {
+                  const id = confirmDeleteBook.id
+                  setDeletingBookId(id)
+                  try {
+                    const ok = await deleteBook(id)
+                    if (ok) setConfirmDeleteBook(null)
+                  } finally {
+                    setDeletingBookId(null)
+                  }
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {deletingBookId ? '删除中…' : '确认永久删除'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

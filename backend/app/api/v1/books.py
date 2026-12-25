@@ -10,11 +10,13 @@ from fastapi import APIRouter
 from app.core.config import get_settings
 from app.core.deps import StoreDep, TenantDep, VersionDep
 from app.core.errors import ConflictError, NotFoundError
+from app.modules.book.service import delete_book as delete_book_service
 from app.modules.book.title_blurb import generate_title_and_blurb
 from app.modules.rag.embedding import build_embedding
 from app.modules.rag.service import index_document
 from app.schemas.api import (
     BookCreate,
+    BookDeleteResponse,
     BookSummary,
     ChapterCreate,
     ChapterSummary,
@@ -189,6 +191,20 @@ async def create_book(
         },
     )
     return _book_to_summary(dict(row), bibles)
+
+
+@router.delete("/books/{book_id}", response_model=BookDeleteResponse)
+async def delete_book_endpoint(
+    book_id: UUID,
+    store: StoreDep,
+    tenant: TenantDep,
+) -> BookDeleteResponse:
+    result = await delete_book_service(
+        store,
+        workspace_id=tenant.workspace_id,
+        book_id=str(book_id),
+    )
+    return BookDeleteResponse(**result)
 
 
 @router.patch("/books/{book_id}/world-bible", response_model=BookSummary)

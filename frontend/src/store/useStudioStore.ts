@@ -19,6 +19,7 @@ import {
   createBookApi,
   createChapterApi,
   DEFAULT_WORKSPACE_ID,
+  deleteBook as deleteBookApi,
   deleteLoreDocumentApi,
   getByokSettingsApi,
   getChapterApi,
@@ -228,6 +229,7 @@ interface StudioState {
   openTitleBlurb: () => void
   closeTitleBlurb: () => void
   switchBook: (bookId: string) => void
+  deleteBook: (bookId: string) => Promise<boolean>
   createNewBook: (params: {
     title: string
     genre: string
@@ -1038,6 +1040,115 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
       editorBridge?.loadChapterContent(targetChapter?.content ?? '')
       get().showToast(`已切换至作品《${target.worldBible.title}》`, 'info')
+    },
+
+    deleteBook: async (bookId) => {
+      const state = get()
+      const target = state.books.find((b) => b.id === bookId)
+      if (!target) return false
+      const deletingActive = state.activeBookId === bookId
+
+      const applyClearedActiveState = (remaining: BookProject[]) => {
+        if (!deletingActive) {
+          return { books: remaining }
+        }
+        if (activeStreamHandle) {
+          activeStreamHandle.cancel()
+          activeStreamHandle = null
+        }
+        if (!IS_MOCK_MODE) {
+          window.localStorage.removeItem(ACTIVE_BOOK_STORAGE_KEY)
+          window.localStorage.removeItem(ACTIVE_CHAPTER_STORAGE_KEY)
+        }
+        editorBridge?.loadChapterContent('')
+        return {
+          books: remaining,
+          activeBookId: '',
+          activeChapterId: '',
+          volumes: [],
+          worldBible: { ...LIVE_EMPTY_WORLD_BIBLE, title: '未选择作品' },
+          factSnapshot: { ...LIVE_EMPTY_SNAPSHOT, id: 'snap_empty' },
+          openLoops: [],
+          loreDocuments: [],
+          workflowId: null,
+          workflowStep: 'idle' as WorkflowStep,
+          workflowLabel: '请从书架选择或新建作品',
+          workflowProgress: 0,
+          isStreamingDraft: false,
+          workflowCheckpoint: null,
+          lastError: null,
+          outlineText: '',
+          outlineWaitMessage: '',
+          isOutlineConfirmed: false,
+          gateWarnings: [],
+          deslopDiffs: [],
+          activeIssueId: null,
+          chapterReview: null,
+          activeTrendProfile: null,
+        }
+      }
+
+      if (IS_MOCK_MODE) {
+        const remaining = state.books.filter((b) => b.id !== bookId)
+        set(applyClearedActiveState(remaining))
+        get().showToast(
+          `已删除作品《${target.worldBible.title}》（立项蓝图已默认保留）`,
+          'success'
+        )
+        return true
+      }
+
+      try {
+        const res = await deleteBookApi(bookId)
+        const latestRows = await listBooks()
+        const remaining = latestRows.map((row) => ({
+          id: row.id,
+          workspace_id: row.workspace_id,
+          created_by: row.created_by,
+          version: row.version,
+          trend_profile_id: row.trend_profile_id ?? null,
+          trend_profile_version: row.trend_profile_version ?? null,
+          worldBible: {
+            title: row.world_bible.title,
+            genre: row.world_bible.genre,
+            defaultStylePreset: row.world_bible.defaultStylePreset as StylePresetId,
+            targetWords: row.world_bible.targetWords,
+            synopsis: row.world_bible.synopsis,
+            hardConstraints: (row.world_bible.hardConstraints ?? []).map((hc) => ({
+              id: hc.id,
+              category: hc.category as HardConstraintRule['category'],
+              title: hc.title,
+              rule: hc.rule,
+              strictness: (hc.strictness === 'soft' ? 'soft' : 'hard') as HardConstraintRule['strictness'],
+            })),
+            updatedAt: row.world_bible.updatedAt,
+          },
+          volumes: state.books.find((b) => b.id === row.id)?.volumes ?? [],
+          activeChapterId: state.books.find((b) => b.id === row.id)?.activeChapterId ?? '',
+          factSnapshot: state.books.find((b) => b.id === row.id)?.factSnapshot ?? LIVE_EMPTY_SNAPSHOT,
+          openLoops: state.books.find((b) => b.id === row.id)?.openLoops ?? [],
+          loreDocuments: state.books.find((b) => b.id === row.id)?.loreDocuments ?? [],
+        }))
+        set(applyClearedActiveState(remaining))
+        get().showToast(
+          `已永久删除《${target.worldBible.title}》${res.unlinked_planning_kits > 0 ? `，已保留 ${res.unlinked_planning_kits} 份立项蓝图` : '（立项蓝图默认保留）'}`,
+          'success'
+        )
+        return true
+      } catch (err) {
+        if (err instanceof ApiConflictError) {
+          get().showToast(
+            '无法删除：该作品存在进行中的写作任务，请先等待完成或停止后再删书',
+            'warning'
+          )
+        } else {
+          get().showToast(
+            `删除作品失败：${err instanceof Error ? err.message : '未知错误'}`,
+            'warning'
+          )
+        }
+        return false
+      }
     },
 
     createNewBook: ({
