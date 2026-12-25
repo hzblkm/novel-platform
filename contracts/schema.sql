@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS books (
     genre           TEXT NOT NULL DEFAULT '',
     target_words    INTEGER NOT NULL DEFAULT 0,
     status          TEXT NOT NULL DEFAULT 'draft',
+    locked_entities JSONB NOT NULL DEFAULT '{}'::jsonb,
     version         INTEGER NOT NULL DEFAULT 1,
     created_by      UUID NOT NULL,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -170,7 +171,7 @@ CREATE TABLE IF NOT EXISTS workflows (
     book_id        UUID NOT NULL REFERENCES books(id) ON DELETE CASCADE,
     chapter_num    INTEGER NOT NULL,
     kind           TEXT NOT NULL DEFAULT 'write_next_chapter',
-    status         TEXT NOT NULL DEFAULT 'pending',  -- pending|running|waiting_confirm|completed|failed|cancelled
+    status         TEXT NOT NULL DEFAULT 'pending',  -- pending|running|waiting_confirm|completed|failed|cancelled|rolled_back
     current_step   TEXT NOT NULL DEFAULT 'init',
     step_artifacts JSONB NOT NULL DEFAULT '{}'::jsonb,
     error          TEXT,
@@ -204,4 +205,42 @@ CREATE TABLE IF NOT EXISTS user_api_keys (
 CREATE INDEX IF NOT EXISTS idx_user_api_keys_workspace ON user_api_keys(workspace_id);
 DROP TRIGGER IF EXISTS trg_user_api_keys_updated_at ON user_api_keys;
 CREATE TRIGGER trg_user_api_keys_updated_at BEFORE UPDATE ON user_api_keys
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 10. pending_confirmations — P0 conflict queue (continuity / locked_violation)
+CREATE TABLE IF NOT EXISTS pending_confirmations (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    workspace_id    UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    book_id         UUID NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    chapter_num     INTEGER NOT NULL CHECK (chapter_num > 0),
+    source          TEXT NOT NULL DEFAULT 'continuity',  -- continuity | resync | deslop | manual
+    conflict_type   TEXT NOT NULL,                       -- timeline_regression | counter_regression | state_conflict | locked_violation | ...
+    ledger_path     TEXT NOT NULL DEFAULT '',
+    ledger_truth    JSONB NOT NULL DEFAULT '{}'::jsonb,
+    paragraph_index INTEGER NOT NULL DEFAULT -1,
+    excerpt_before  TEXT NOT NULL DEFAULT '',
+    excerpt_hit     TEXT NOT NULL DEFAULT '',
+    excerpt_after   TEXT NOT NULL DEFAULT '',
+    message         TEXT NOT NULL DEFAULT '',
+    severity        TEXT NOT NULL DEFAULT 'error',       -- error | warning
+    status          TEXT NOT NULL DEFAULT 'pending',     -- pending | accepted | rejected
+    workflow_id     UUID,
+    locked_entity   TEXT,
+    resolution_note TEXT NOT NULL DEFAULT '',
+    resolved_by     UUID,
+    resolved_at     TIMESTAMPTZ,
+    version         INTEGER NOT NULL DEFAULT 1,
+    created_by      UUID NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_pending_confirmations_book_status
+    ON pending_confirmations(book_id, status);
+CREATE INDEX IF NOT EXISTS idx_pending_confirmations_book_chapter
+    ON pending_confirmations(book_id, chapter_num);
+CREATE INDEX IF NOT EXISTS idx_pending_confirmations_workflow
+    ON pending_confirmations(workflow_id)
+    WHERE workflow_id IS NOT NULL;
+DROP TRIGGER IF EXISTS trg_pending_confirmations_updated_at ON pending_confirmations;
+CREATE TRIGGER trg_pending_confirmations_updated_at BEFORE UPDATE ON pending_confirmations
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();

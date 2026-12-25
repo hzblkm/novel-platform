@@ -44,6 +44,345 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}:
+    delete:
+      tags:
+      - books
+      summary: Delete Book
+      description: >-
+        Hard-delete a book in a single transaction while preserving planning_kits blueprints
+        (sets planning_kits.book_id = NULL) and removing the book_id key from
+        workspaces.settings.world_bibles. Dependent tables (chapters, fact_snapshots,
+        open_loops, lore_chunks, workflows, book_volumes, pending_confirmations) are removed
+        via ON DELETE CASCADE. Rejects with HTTP 409 if any non-terminal workflow
+        (pending/running/waiting_confirm) exists for the book.
+      operationId: delete_book_api_v1_books__book_id__delete
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookDeleteResponse'
+        '404':
+          description: Book not found in current workspace
+        '409':
+          description: Active non-terminal workflow exists for this book
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/pending-confirmations:
+    get:
+      tags:
+      - p0-guards
+      summary: List Pending Confirmations
+      operationId: list_pending_confirmations_api_v1_books__book_id__pending_confirmations_get
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          default: pending
+          title: Status
+        description: Filter by status (pending | accepted | rejected | all)
+      - name: chapter_num
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0
+          - type: 'null'
+          title: Chapter Num
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/PendingConfirmationItem'
+                type: array
+                title: Response List Pending Confirmations
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/pending-confirmations/{pending_id}/accept:
+    post:
+      tags:
+      - p0-guards
+      summary: Accept Pending Confirmation
+      description: >-
+        Accept a pending confirmation item with optimistic locking (If-Match).
+        For continuity conflicts, generates a bounded local patch (and optionally applies it
+        when apply_patch=true). For locked_violation items, explicitly applies the proposed
+        ledger change overriding the lock for that accepted entry.
+      operationId: accept_pending_confirmation_api_v1_books__book_id__pending_confirmations__pending_id__accept_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: pending_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Pending Id
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          title: If-Match
+        description: Current pending confirmation version for optimistic locking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PendingAcceptRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PendingAcceptResponse'
+        '404':
+          description: Pending confirmation not found
+        '409':
+          description: Optimistic lock version conflict or item already resolved
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '428':
+          description: Missing If-Match header
+  /api/v1/books/{book_id}/pending-confirmations/{pending_id}/reject:
+    post:
+      tags:
+      - p0-guards
+      summary: Reject Pending Confirmation
+      description: >-
+        Reject and close a pending confirmation item with optimistic locking (If-Match).
+        Does not modify chapters or fact_snapshots.
+      operationId: reject_pending_confirmation_api_v1_books__book_id__pending_confirmations__pending_id__reject_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: pending_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Pending Id
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          title: If-Match
+        description: Current pending confirmation version for optimistic locking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PendingRejectRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PendingConfirmationItem'
+        '404':
+          description: Pending confirmation not found
+        '409':
+          description: Optimistic lock version conflict or item already resolved
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '428':
+          description: Missing If-Match header
+  /api/v1/books/{book_id}/entities/locks:
+    get:
+      tags:
+      - p0-guards
+      summary: Get Book Entity Locks
+      operationId: get_book_entity_locks_api_v1_books__book_id__entities_locks_get
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntityLocksListResponse'
+        '404':
+          description: Book not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/entities/{entity_id}:
+    patch:
+      tags:
+      - p0-guards
+      summary: Toggle Entity Lock
+      description: >-
+        Lock or unlock a core entity/world-bible hard constraint rule with book-level
+        optimistic locking (If-Match: <book.version>). Locked fields are protected from
+        automatic overwrites in reducer and snapshot resync flows.
+      operationId: toggle_entity_lock_api_v1_books__book_id__entities__entity_id__patch
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: entity_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Entity Id
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          title: If-Match
+        description: Current book version for optimistic locking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EntityLockUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntityLockResponse'
+        '404':
+          description: Book or entity not found
+        '409':
+          description: Book version optimistic lock conflict
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '428':
+          description: Missing If-Match header
+  /api/v1/books/{book_id}/workflows/{workflow_id}/rollback:
+    post:
+      tags:
+      - p0-guards
+      summary: Rollback Workflow Round
+      description: >-
+        Roll back an entire chapter writing round by workflow_id using pre_write_snapshot
+        and optimistic locking (If-Match: <chapter.version>). Restores chapter content,
+        rolls back or removes fact_snapshots written by ledger_commit (marking downstream
+        snapshots dirty), marks round pending_confirmations as rejected, marks workflow
+        status as rolled_back, and enqueues recompute_lore_chunks.
+      operationId: rollback_workflow_round_api_v1_books__book_id__workflows__workflow_id__rollback_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: workflow_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Workflow Id
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          title: If-Match
+        description: Current chapter version for optimistic locking
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowRollbackResponse'
+        '400':
+          description: Workflow has not produced a draft artifact yet
+        '404':
+          description: Workflow or chapter not found for this book
+        '409':
+          description: Chapter version conflict, workflow already rolled back, or missing pre_write_snapshot
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '428':
+          description: Missing If-Match header
   /api/v1/books/{book_id}/world-bible:
     patch:
       tags:
@@ -2615,6 +2954,11 @@ components:
           - type: integer
           - type: 'null'
           title: Trend Profile Version
+        locked_entities:
+          additionalProperties: true
+          type: object
+          title: Locked Entities
+          default: {}
       type: object
       required:
       - id
@@ -3654,6 +3998,15 @@ components:
           type: string
           title: Strictness
           default: hard
+        locked:
+          type: boolean
+          title: Locked
+          default: false
+        locked_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Locked At
       type: object
       required:
       - id
@@ -5588,3 +5941,310 @@ components:
           title: Hardconstraints
       type: object
       title: WorldBibleUpdate
+    BookDeleteResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        deleted:
+          type: boolean
+          title: Deleted
+          default: true
+        unlinked_planning_kits:
+          type: integer
+          title: Unlinked Planning Kits
+          default: 0
+        world_bible_removed:
+          type: boolean
+          title: World Bible Removed
+          default: false
+      type: object
+      required:
+      - book_id
+      title: BookDeleteResponse
+    PendingConfirmationItem:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        workspace_id:
+          type: string
+          format: uuid
+          title: Workspace Id
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        chapter_num:
+          type: integer
+          title: Chapter Num
+        source:
+          type: string
+          title: Source
+        conflict_type:
+          type: string
+          title: Conflict Type
+        ledger_path:
+          type: string
+          title: Ledger Path
+          default: ''
+        ledger_truth:
+          additionalProperties: true
+          type: object
+          title: Ledger Truth
+          default: {}
+        paragraph_index:
+          type: integer
+          title: Paragraph Index
+          default: -1
+        excerpt_before:
+          type: string
+          title: Excerpt Before
+          default: ''
+        excerpt_hit:
+          type: string
+          title: Excerpt Hit
+          default: ''
+        excerpt_after:
+          type: string
+          title: Excerpt After
+          default: ''
+        message:
+          type: string
+          title: Message
+          default: ''
+        severity:
+          type: string
+          title: Severity
+          default: error
+        status:
+          type: string
+          title: Status
+          default: pending
+        workflow_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Workflow Id
+        locked_entity:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Locked Entity
+        resolution_note:
+          type: string
+          title: Resolution Note
+          default: ''
+        resolved_by:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Resolved By
+        resolved_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Resolved At
+        version:
+          type: integer
+          title: Version
+        created_by:
+          type: string
+          format: uuid
+          title: Created By
+        created_at:
+          type: string
+          title: Created At
+          default: ''
+        updated_at:
+          type: string
+          title: Updated At
+          default: ''
+      type: object
+      required:
+      - id
+      - workspace_id
+      - book_id
+      - chapter_num
+      - source
+      - conflict_type
+      - version
+      - created_by
+      title: PendingConfirmationItem
+    PendingAcceptRequest:
+      properties:
+        mode:
+          type: string
+          title: Mode
+          default: auto
+          description: auto | patch | ledger_only
+        apply_patch:
+          type: boolean
+          title: Apply Patch
+          default: false
+        note:
+          type: string
+          title: Note
+          default: ''
+      type: object
+      title: PendingAcceptRequest
+    PendingAcceptResponse:
+      properties:
+        item:
+          $ref: '#/components/schemas/PendingConfirmationItem'
+        patch:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Patch
+        chapter_applied:
+          type: boolean
+          title: Chapter Applied
+          default: false
+        chapter_version:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Chapter Version
+        ledger_updated:
+          type: boolean
+          title: Ledger Updated
+          default: false
+        snapshot_version:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Snapshot Version
+      type: object
+      required:
+      - item
+      title: PendingAcceptResponse
+    PendingRejectRequest:
+      properties:
+        note:
+          type: string
+          title: Note
+          default: ''
+      type: object
+      title: PendingRejectRequest
+    EntityLockUpdate:
+      properties:
+        locked:
+          type: boolean
+          title: Locked
+        label:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Label
+        dimension:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Dimension
+      type: object
+      required:
+      - locked
+      title: EntityLockUpdate
+    EntityLockResponse:
+      properties:
+        book_id:
+          type: string
+          title: Book Id
+        entity_id:
+          type: string
+          title: Entity Id
+        locked:
+          type: boolean
+          title: Locked
+        locked_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Locked At
+        version:
+          type: integer
+          title: Version
+      type: object
+      required:
+      - book_id
+      - entity_id
+      - locked
+      - version
+      title: EntityLockResponse
+    EntityLocksListResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        book_version:
+          type: integer
+          title: Book Version
+        locked_entities:
+          additionalProperties: true
+          type: object
+          title: Locked Entities
+          default: {}
+      type: object
+      required:
+      - book_id
+      - book_version
+      title: EntityLocksListResponse
+    WorkflowRollbackResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        workflow_id:
+          type: string
+          format: uuid
+          title: Workflow Id
+        chapter_num:
+          type: integer
+          title: Chapter Num
+        chapter_version:
+          type: integer
+          title: Chapter Version
+        chapter_title:
+          type: string
+          title: Chapter Title
+        chapter_content:
+          type: string
+          title: Chapter Content
+        word_count:
+          type: integer
+          title: Word Count
+        status:
+          type: string
+          title: Status
+          default: rolled_back
+        ledger_rolled_back:
+          type: boolean
+          title: Ledger Rolled Back
+          default: false
+        snapshot_version:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Snapshot Version
+        rejected_pending_count:
+          type: integer
+          title: Rejected Pending Count
+          default: 0
+      type: object
+      required:
+      - book_id
+      - workflow_id
+      - chapter_num
+      - chapter_version
+      - chapter_title
+      - chapter_content
+      - word_count
+      title: WorkflowRollbackResponse
