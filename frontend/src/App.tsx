@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { CheckCircle2, Info, AlertTriangle, X } from 'lucide-react'
 import { CenterEditorPane } from '@/components/editor/CenterEditorPane'
+import { BookSecondaryToolbar } from '@/components/layout/BookSecondaryToolbar'
 import { StudioHeader } from '@/components/layout/StudioHeader'
 import { LeftSidebar } from '@/components/left-sidebar/LeftSidebar'
 import { BookSwitcherModal } from '@/components/modals/BookSwitcherModal'
@@ -9,8 +10,10 @@ import { OptimisticLockModal } from '@/components/modals/OptimisticLockModal'
 import { TitleBlurbModal } from '@/components/modals/TitleBlurbModal'
 import { WorldBibleModal } from '@/components/modals/WorldBibleModal'
 import { RightSidebar } from '@/components/right-sidebar/RightSidebar'
+import { AssetsLibraryView } from '@/features/assets/AssetsLibraryView'
 import { OutlineStudioDrawer } from '@/features/outline/OutlineStudioDrawer'
 import { PrewritingHubView } from '@/features/prewriting/PrewritingHubView'
+import { SettingsHubView } from '@/features/settings/SettingsHubView'
 import { useStudioStore } from '@/store/useStudioStore'
 import { cn } from '@/lib/utils'
 
@@ -67,11 +70,18 @@ export default function App() {
       <StudioHeader />
       {activeWorkspaceView === 'prewriting' ? (
         <PrewritingHubView />
+      ) : activeWorkspaceView === 'assets' ? (
+        <AssetsLibraryView />
+      ) : activeWorkspaceView === 'settings' ? (
+        <SettingsHubView />
       ) : (
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          <LeftSidebar />
-          <CenterEditorPane />
-          <RightSidebar />
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <BookSecondaryToolbar />
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            <LeftSidebar />
+            <CenterEditorPane />
+            <RightSidebar />
+          </div>
         </div>
       )}
       <OutlineStudioDrawer />

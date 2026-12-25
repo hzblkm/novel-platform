@@ -1,17 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowLeft,
   ArrowRight,
   BookMarked,
-  Compass,
   Database,
   FlaskConical,
   ListChecks,
   MessageSquare,
-  Plug,
   Radar,
   Sparkles,
-  X,
   Zap,
 } from 'lucide-react'
 import {
@@ -33,17 +29,21 @@ import { IdeationWorkshopTab } from './IdeationWorkshopTab'
 import { InlineBlueprintCheckout } from './InlineBlueprintCheckout'
 import { MarketRadarTab } from './MarketRadarTab'
 import { PlanModePanel } from './PlanModePanel'
-import { PluginRegistryModal } from './PluginRegistryModal'
 import { QuickFreeStartPanel } from './QuickFreeStartPanel'
 import { TemplateLibraryPanel } from './TemplateLibraryPanel'
 
 type PrimaryStartMode = 'plan' | 'guided' | 'free' | 'template'
-type TopSection = 'create' | 'workshop'
+type TopSection = 'create' | 'workshop' | 'pool'
 type WorkshopSubTab = 'radar' | 'lab'
 
 export function PrewritingHubView() {
-  const setActiveWorkspaceView = useStudioStore((s) => s.setActiveWorkspaceView)
   const showToast = useStudioStore((s) => s.showToast)
+  const pendingPrewritingCheckout = useStudioStore(
+    (s) => s.pendingPrewritingCheckout
+  )
+  const setPendingPrewritingCheckout = useStudioStore(
+    (s) => s.setPendingPrewritingCheckout
+  )
 
   const [topSection, setTopSection] = useState<TopSection>('create')
   const [startMode, setStartMode] = useState<PrimaryStartMode>('free')
@@ -68,8 +68,6 @@ export function PrewritingHubView() {
     extra?: BlueprintGenerateExtra
   } | null>(null)
 
-  const [isPluginModalOpen, setIsPluginModalOpen] = useState(false)
-  const [isPoolDrawerOpen, setIsPoolDrawerOpen] = useState(false)
   const [blueprintKits, setBlueprintKits] = useState<PrewritingKitSummary[]>([])
   const [busyDirectGen, setBusyDirectGen] = useState(false)
 
@@ -86,6 +84,18 @@ export function PrewritingHubView() {
     void refreshBlueprintKits()
   }, [topSection, workshopSubTab])
 
+  // 承接从「资产库 -> 模板库」带入的模板蓝图
+  useEffect(() => {
+    if (!pendingPrewritingCheckout) return
+    setCreateCheckout(pendingPrewritingCheckout)
+    setStartMode('template')
+    setTopSection('create')
+    setPendingPrewritingCheckout(null)
+    setTimeout(() => {
+      checkoutRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 60)
+  }, [pendingPrewritingCheckout, setPendingPrewritingCheckout])
+
   const openUnifiedCheckout = (kitId: string, blueprint: BookBlueprint) => {
     setCreateCheckout({ kitId, blueprint })
     setTimeout(() => {
@@ -97,7 +107,7 @@ export function PrewritingHubView() {
     try {
       const detail = await getPrewritingKit(kitId)
       if (!detail.blueprint) {
-        showToast('该档案尚未生成蓝图，请先在工坊中孵化蓝图', 'warning')
+        showToast('该档案尚未生成蓝图，请先在进阶工坊中孵化蓝图', 'warning')
         return
       }
       setCreateCheckout({
@@ -105,8 +115,8 @@ export function PrewritingHubView() {
         blueprint: detail.blueprint,
         extra: detail.extra ?? undefined,
       })
+      setStartMode('plan')
       setTopSection('create')
-      setIsPoolDrawerOpen(false)
       showToast(`已载入蓝图《${detail.blueprint.title}》，确认后即可一键开书`, 'info')
       setTimeout(() => {
         checkoutRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -174,85 +184,65 @@ export function PrewritingHubView() {
       id="prewriting-hub-view"
       className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
     >
-      {/* 策划台次级顶栏：清晰拆分为「新建作品（4 种模式）」与「进阶工坊」 */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b bg-card/85 px-6 py-2.5">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2">
-            <Compass className="h-4 w-4 text-teal-700" />
-            <span className="text-sm font-semibold text-stone-900">
-              独立立项策划台 · Pre-Writing Hub
-            </span>
-          </div>
-
-          <div className="flex items-center rounded-lg border bg-muted/60 p-0.5">
-            <button
-              id="tab-top-create"
-              type="button"
-              onClick={() => setTopSection('create')}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors',
-                topSection === 'create'
-                  ? 'bg-card text-stone-900 shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              <Sparkles className="h-3.5 w-3.5 text-teal-700" />
-              新建作品（4 种模式）
-            </button>
-            <button
-              id="tab-top-workshop"
-              type="button"
-              onClick={() => setTopSection('workshop')}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors',
-                topSection === 'workshop'
-                  ? 'bg-card text-stone-900 shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              <FlaskConical className="h-3.5 w-3.5 text-amber-600" />
-              进阶工坊（扫榜 · 拆书 · 熔炉 · 抽卡）
-            </button>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            id="btn-open-blueprint-pool-drawer"
-            variant="outline"
-            size="sm"
+      {/* 「立项」域二级 Tab 栏：新建作品 | 进阶工坊 | 灵感池 / 已成蓝图 */}
+      <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b bg-card/90 px-6">
+        <div className="flex items-center gap-1">
+          <button
+            id="tab-top-create"
+            type="button"
+            onClick={() => setTopSection('create')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors',
+              topSection === 'create'
+                ? 'bg-stone-900 text-stone-50 shadow-sm'
+                : 'text-stone-600 hover:bg-muted hover:text-stone-900'
+            )}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            新建作品
+          </button>
+          <button
+            id="tab-top-workshop"
+            type="button"
+            onClick={() => setTopSection('workshop')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors',
+              topSection === 'workshop'
+                ? 'bg-stone-900 text-stone-50 shadow-sm'
+                : 'text-stone-600 hover:bg-muted hover:text-stone-900'
+            )}
+          >
+            <FlaskConical className="h-3.5 w-3.5" />
+            进阶工坊
+          </button>
+          <button
+            id="tab-top-pool"
+            type="button"
             onClick={() => {
               void refreshBlueprintKits()
-              setIsPoolDrawerOpen(true)
+              setTopSection('pool')
             }}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors',
+              topSection === 'pool'
+                ? 'bg-stone-900 text-stone-50 shadow-sm'
+                : 'text-stone-600 hover:bg-muted hover:text-stone-900'
+            )}
           >
-            <Database className="h-3.5 w-3.5 text-teal-700" />
+            <Database className="h-3.5 w-3.5" />
             灵感池 / 已成蓝图 ({blueprintKits.length})
-          </Button>
-          <Button
-            id="btn-open-plugin-registry"
-            variant="outline"
-            size="sm"
-            onClick={() => setIsPluginModalOpen(true)}
-          >
-            <Plug className="h-3.5 w-3.5 text-teal-700" />
-            插件市场
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setActiveWorkspaceView('studio')}
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            返回写作台
-          </Button>
+          </button>
         </div>
+
+        <span className="hidden text-[11px] text-muted-foreground sm:inline">
+          立项域 · Pre-Writing Hub
+        </span>
       </div>
 
-      {/* 主滚动画布（双主区与子 Tab 均 hidden 保活不丢草稿） */}
+      {/* 主滚动画布（三 Tab 均 hidden 保活不丢草稿） */}
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <div className="mx-auto max-w-[1440px]">
-          {/* 主入口：新建作品（4 种成熟起步模式） */}
+          {/* Tab 1：新建作品（4 模式：计划 / 引导 / 自由 / 模板，只管开书建档） */}
           <div className={topSection === 'create' ? 'space-y-5' : 'hidden'}>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
               {[
@@ -338,9 +328,9 @@ export function PrewritingHubView() {
             )}
           </div>
 
-          {/* 进阶工坊（无损保留原有全部 5 个工具） */}
+          {/* Tab 2：进阶工坊（扫榜 · 拆书 · 熔炉 · 抽卡，步骤条下沉到这里） */}
           <div className={topSection === 'workshop' ? 'space-y-4' : 'hidden'}>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center rounded-lg border bg-muted/60 p-0.5">
                 <button
                   id="tab-prewriting-radar"
@@ -354,7 +344,7 @@ export function PrewritingHubView() {
                   )}
                 >
                   <Radar className="h-3.5 w-3.5 text-teal-700" />
-                  选题雷达
+                  扫榜 · 选题雷达
                 </button>
                 <button
                   id="tab-prewriting-workshop"
@@ -368,9 +358,37 @@ export function PrewritingHubView() {
                   )}
                 >
                   <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-                  拆书 · 熔炉 · 抽卡 · 直推
+                  拆书 · 熔炉 · 抽卡
                 </button>
               </div>
+
+              {/* 原顶栏流程步骤条下沉到进阶工坊 */}
+              <nav
+                id="prewriting-workshop-steps"
+                aria-label="工坊孵化流程"
+                className="flex flex-wrap items-center gap-1.5 rounded-lg border border-teal-200/70 bg-teal-50/60 px-2.5 py-1 text-[11px] font-medium text-teal-900"
+              >
+                <span className="inline-flex items-center gap-1 font-semibold text-teal-950">
+                  <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-teal-700 font-mono text-[10px] text-white">
+                    1
+                  </span>
+                  选模式孵化蓝图
+                </span>
+                <span className="text-teal-400">→</span>
+                <span className="inline-flex items-center gap-1 text-teal-800">
+                  <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-teal-100 font-mono text-[10px] text-teal-800 ring-1 ring-teal-300">
+                    2
+                  </span>
+                  核对风向与文风
+                </span>
+                <span className="text-teal-400">→</span>
+                <span className="inline-flex items-center gap-1 text-teal-800">
+                  <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-teal-100 font-mono text-[10px] text-teal-800 ring-1 ring-teal-300">
+                    3
+                  </span>
+                  建书开写
+                </span>
+              </nav>
             </div>
 
             <div className={workshopSubTab === 'radar' ? undefined : 'hidden'}>
@@ -393,60 +411,53 @@ export function PrewritingHubView() {
               />
             </div>
           </div>
-        </div>
-      </div>
 
-      {/* 轻量「灵感池 / 已成蓝图」侧滑抽屉 */}
-      {isPoolDrawerOpen && (
-        <div
-          id="blueprint-pool-drawer"
-          className="fixed inset-0 z-50 flex justify-end bg-stone-950/35 backdrop-blur-[1px]"
-          onClick={() => setIsPoolDrawerOpen(false)}
-        >
-          <div
-            className="flex h-full w-full max-w-md flex-col border-l bg-card shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b px-4 py-3">
-              <div className="flex items-center gap-2">
-                <Database className="h-4 w-4 text-teal-700" />
-                <span className="text-sm font-semibold text-stone-900">
-                  已成蓝图档案 ({blueprintKits.length})
-                </span>
+          {/* Tab 3：灵感池 / 已成蓝图 */}
+          <div className={topSection === 'pool' ? 'space-y-4' : 'hidden'}>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-stone-900">
+                  灵感池 / 已成蓝图档案 ({blueprintKits.length})
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  这里集中存放已孵化的立项蓝图，点击「以此开书」可载入到新建作品核对页一键建档。
+                </p>
               </div>
               <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setIsPoolDrawerOpen(false)}
-                aria-label="关闭灵感池抽屉"
+                variant="outline"
+                size="sm"
+                onClick={() => void refreshBlueprintKits()}
               >
-                <X className="h-4 w-4" />
+                刷新档案
               </Button>
             </div>
-            <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
-              {blueprintKits.length === 0 ? (
-                <div className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">
-                  暂无已成蓝图档案。
-                </div>
-              ) : (
-                blueprintKits.map((kit) => (
+
+            {blueprintKits.length === 0 ? (
+              <div className="rounded-xl border border-dashed bg-card px-6 py-12 text-center text-xs text-muted-foreground">
+                暂无已成蓝图档案。可在「进阶工坊」完成扫榜、拆书或熔炉孵化后自动沉淀至此。
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {blueprintKits.map((kit) => (
                   <div
                     key={kit.kit_id}
-                    className="rounded-xl border bg-background/70 p-3 shadow-sm"
+                    className="flex flex-col justify-between rounded-xl border bg-card p-4 shadow-sm"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="text-xs font-semibold text-stone-900">
-                        {kit.title}
-                      </span>
-                      <Badge variant="teal" className="shrink-0 text-[9.5px]">
-                        已成蓝图
-                      </Badge>
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-xs font-semibold text-stone-900">
+                          {kit.title}
+                        </span>
+                        <Badge variant="teal" className="shrink-0 text-[9.5px]">
+                          已成蓝图
+                        </Badge>
+                      </div>
+                      <div className="mt-2 flex items-center justify-between text-[10.5px] text-muted-foreground">
+                        <span>{kit.source_platform}</span>
+                        <span className="font-mono">{kit.captured_at}</span>
+                      </div>
                     </div>
-                    <div className="mt-1 flex items-center justify-between text-[10.5px] text-muted-foreground">
-                      <span>{kit.source_platform}</span>
-                      <span className="font-mono">{kit.captured_at}</span>
-                    </div>
-                    <div className="mt-2.5 flex justify-end">
+                    <div className="mt-3 flex justify-end">
                       <Button
                         variant="teal"
                         size="sm"
@@ -457,18 +468,12 @@ export function PrewritingHubView() {
                       </Button>
                     </div>
                   </div>
-                ))
-              )}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
-      )}
-
-      {/* 插件市场弹窗 */}
-      <PluginRegistryModal
-        open={isPluginModalOpen}
-        onClose={() => setIsPluginModalOpen(false)}
-      />
+      </div>
     </div>
   )
 }

@@ -133,7 +133,8 @@ interface StudioToast {
 
 interface StudioState {
   // Workspace Navigation, Pre-Writing Hub & 3-Tier Outline Studio
-  activeWorkspaceView: 'studio' | 'prewriting'
+  activeWorkspaceView: 'studio' | 'prewriting' | 'assets' | 'settings'
+  pendingPrewritingCheckout: { kitId: string; blueprint: BookBlueprint } | null
   isOutlineDrawerOpen: boolean
   activeBranchMode: BranchMode
   activeTrendProfile: TrendProfileSummary | null
@@ -252,7 +253,7 @@ interface StudioState {
   clearByokKey: () => void
 
   // Snapshot & OpenLoop Manual Calibration Actions
-  simulateHistoricalChapterEdit: (chapterId: string) => void
+  simulateHistoricalChapterEdit: (chapterId?: string) => void
   reconcileFactSnapshot: () => void
   resyncActiveChapterSnapshot: () => Promise<void>
   updateSnapshotDimension: (dimKey: string, nextValue: string) => void
@@ -279,7 +280,10 @@ interface StudioState {
   retryFailedWorkflow: () => void
 
   // Pre-Writing Hub & 3-Tier Outline Studio Actions
-  setActiveWorkspaceView: (view: 'studio' | 'prewriting') => void
+  setActiveWorkspaceView: (view: 'studio' | 'prewriting' | 'assets' | 'settings') => void
+  setPendingPrewritingCheckout: (
+    item: { kitId: string; blueprint: BookBlueprint } | null
+  ) => void
   openOutlineDrawer: () => void
   closeOutlineDrawer: () => void
   setActiveBranchMode: (mode: BranchMode) => void
@@ -544,6 +548,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
   return {
     activeWorkspaceView: 'studio',
+    pendingPrewritingCheckout: null,
     isOutlineDrawerOpen: false,
     activeBranchMode: 'A_gold_first',
     activeTrendProfile: null,
@@ -1550,8 +1555,19 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
     simulateHistoricalChapterEdit: (chapterId) => {
       const state = get()
-      const target = findChapter(state.volumes, chapterId)
-      if (!target) return
+      const allChapters = state.volumes.flatMap((v) => v.chapters)
+      const target =
+        (chapterId ? findChapter(state.volumes, chapterId) : undefined) ??
+        (state.activeChapterId
+          ? findChapter(state.volumes, state.activeChapterId)
+          : undefined) ??
+        allChapters.find((c) => c.status === 'published' && c.content.trim().length > 0) ??
+        allChapters[0]
+      if (!target) {
+        get().showToast('当前作品暂无可改写的历史章节', 'warning')
+        return
+      }
+      const targetId = target.id
       if (!IS_MOCK_MODE && state.activeBookId) {
         const revised = target.content.endsWith(' ')
           ? target.content.trimEnd()
@@ -1598,7 +1614,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         volumes: state.volumes.map((vol) => ({
           ...vol,
           chapters: vol.chapters.map((ch) =>
-            ch.id === chapterId
+            ch.id === targetId
               ? { ...ch, version: ch.version + 1 }
               : ch.number > target.number
                 ? { ...ch, is_dirty: true }
@@ -2172,6 +2188,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     setActiveWorkspaceView: (view) => set({ activeWorkspaceView: view }),
+    setPendingPrewritingCheckout: (item) =>
+      set({ pendingPrewritingCheckout: item }),
     openOutlineDrawer: () => set({ isOutlineDrawerOpen: true }),
     closeOutlineDrawer: () => set({ isOutlineDrawerOpen: false }),
     setActiveBranchMode: (mode) => set({ activeBranchMode: mode }),
@@ -2537,6 +2555,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
             stylePreset: target?.worldBible.defaultStylePreset ?? 'fierce_action',
             activeBranchMode: branchMode,
             activeWorkspaceView: 'studio',
+    pendingPrewritingCheckout: null,
             isOutlineDrawerOpen: Boolean(openOutlineAfter ?? branchMode === 'B_outline_first'),
             instruction: '',
             workflowId: null,
@@ -2663,6 +2682,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         stylePreset: newBible.defaultStylePreset,
         activeBranchMode: branchMode,
         activeWorkspaceView: 'studio',
+    pendingPrewritingCheckout: null,
         isOutlineDrawerOpen: Boolean(openOutlineAfter ?? branchMode === 'B_outline_first'),
         instruction: `严格遵循《${title}》立项蓝图与开篇节奏规范撰写第1章`,
         workflowId: null,
@@ -2762,6 +2782,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
       set({
         activeWorkspaceView: 'studio',
+    pendingPrewritingCheckout: null,
         isOutlineDrawerOpen: false,
         activeChapterId: finalChapter.id,
         liveWordCount: finalChapter.word_count,

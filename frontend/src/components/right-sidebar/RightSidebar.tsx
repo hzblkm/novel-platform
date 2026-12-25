@@ -55,11 +55,11 @@ export function RightSidebar() {
     <aside className="flex w-[348px] shrink-0 flex-col overflow-hidden border-l bg-card xl:w-[376px]">
       {/* 工作流状态机进度条 */}
       <div className="shrink-0 border-b px-3.5 py-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <span className="min-w-0 truncate text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             写作工作流 & 旁路审校
           </span>
-          <span className="font-mono text-[10px] text-muted-foreground">
+          <span className="shrink-0 whitespace-nowrap font-mono text-[10px] tabular-nums text-muted-foreground">
             {workflowProgress}%
           </span>
         </div>
