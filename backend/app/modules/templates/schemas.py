@@ -74,6 +74,7 @@ class TemplateFromKitRequest(BaseModel):
     default_profile_preset: str = "fanqie_gaowu_v1"
     default_profile_overrides: dict[str, Any] = Field(default_factory=dict)
     structure_skeleton: StructureSkeleton | None = None
+    selected_cards: list[dict[str, Any]] | None = None
     status: TemplateStatus = "published"
 
 

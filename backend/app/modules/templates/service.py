@@ -160,6 +160,18 @@ async def create_template_from_kit(
         "source_kit_id": kit_id,
         "source_title": source_title,
     }
+    if decon.get("sample_scope"):
+        evidence_meta["sample_scope"] = str(decon["sample_scope"])
+    if req.selected_cards:
+        from app.plugins.skills.deconstruct_cards import TEMPLATE_SYNC_CATEGORIES
+
+        synced = [
+            c
+            for c in req.selected_cards
+            if isinstance(c, dict) and str(c.get("category") or "") in TEMPLATE_SYNC_CATEGORIES
+        ]
+        if synced:
+            evidence_meta["deconstruct_cards"] = synced
     _validate_evidence_or_422(req.source_type, evidence_meta)
 
     if req.structure_skeleton is not None:

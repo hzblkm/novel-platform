@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from app.core.deps import StoreDep, TenantDep, VersionDep
 from app.modules.skills.parser import parse_uploaded_skill
 from app.modules.skills.service import (
+    create_skill_from_deconstruct_cards,
     create_skill_from_parsed,
     delete_skill,
     get_book_skill_slots_response,
@@ -43,6 +44,28 @@ class SkillPreviewRequest(BaseModel):
     slot: str
     scene_prompt: str = Field(default="")
     chapter_num: int | None = Field(default=None, gt=0)
+
+
+class DeconstructCardInput(BaseModel):
+    id: str = ""
+    category: str
+    title: str
+    pattern: str
+    evidence_chapters: list[int] = Field(default_factory=list)
+    confidence_scope: str = "opening_only"
+    suggested_slot: str = "outline_rhythm"
+    style_metrics: dict[str, Any] | None = None
+
+
+class SkillFromDeconstructCardsRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    slot: str | None = None
+    description: str = ""
+    cards: list[DeconstructCardInput] = Field(..., min_length=1)
+    kit_id: str | None = None
+    sample_scope: str = "opening_only"
+    sample_chapter_count: int | None = Field(default=None, gt=0)
+    known_names: list[str] = Field(default_factory=list)
 
 
 @router.get("/skills")
@@ -86,6 +109,27 @@ async def upload_writing_skill_endpoint(
         workspace_id=tenant.workspace_id,
         user_id=tenant.user_id,
         parsed=parsed,
+    )
+
+
+@router.post("/skills/from-deconstruct-cards", status_code=201)
+async def create_skill_from_deconstruct_cards_endpoint(
+    payload: SkillFromDeconstructCardsRequest,
+    store: StoreDep,
+    tenant: TenantDep,
+) -> dict[str, Any]:
+    return await create_skill_from_deconstruct_cards(
+        store,
+        workspace_id=tenant.workspace_id,
+        user_id=tenant.user_id,
+        name=payload.name,
+        cards=[c.model_dump() for c in payload.cards],
+        slot=payload.slot,
+        description=payload.description,
+        kit_id=payload.kit_id,
+        sample_scope=payload.sample_scope,
+        sample_chapter_count=payload.sample_chapter_count,
+        known_names=payload.known_names,
     )
 
 

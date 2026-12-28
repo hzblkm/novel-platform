@@ -124,7 +124,11 @@ async def create_skill_from_parsed(
     workspace_id: str,
     user_id: str,
     parsed: ParsedSkill,
+    extra_metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    merged_meta = dict(parsed.metadata)
+    if extra_metadata:
+        merged_meta.update(extra_metadata)
     row = await store.fetch_one(
         "INSERT INTO writing_skills ("
         "workspace_id, name, slot, description, source_filename, source_format, "
@@ -144,12 +148,116 @@ async def create_skill_from_parsed(
             "refs": parsed.references_text,
             "tok": parsed.token_estimate,
             "trunc": parsed.is_truncated,
-            "meta": json.dumps(parsed.metadata, ensure_ascii=False),
+            "meta": json.dumps(merged_meta, ensure_ascii=False),
             "uid": user_id,
         },
     )
     assert row is not None
     return serialize_skill(dict(row), include_content=True)
+
+
+async def create_skill_from_deconstruct_cards(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    user_id: str,
+    name: str,
+    cards: list[dict[str, Any]],
+    slot: str | None = None,
+    description: str = "",
+    kit_id: str | None = None,
+    sample_scope: str = "opening_only",
+    sample_chapter_count: int | None = None,
+    known_names: list[str] | None = None,
+) -> dict[str, Any]:
+    """Assemble selected quantitative deconstruct cards into a de-named SKILL.md and persist."""
+    from app.modules.skills.parser import parse_uploaded_skill
+    from app.plugins.skills.deconstruct_cards import (
+        assemble_skill_md_from_cards,
+        pick_default_slot_for_cards,
+    )
+
+    if not cards:
+        raise ApiError("请至少勾选 1 张拆书卡片", status_code=400, code="EMPTY_DECONSTRUCT_CARDS")
+
+    clean_slot = (slot or "").strip()
+    if clean_slot and clean_slot not in VALID_SLOTS:
+        raise ApiError(f"无效槽位：{clean_slot}", status_code=400, code="INVALID_SKILL_SLOT")
+    target_slot = clean_slot or pick_default_slot_for_cards(cards)
+
+    names_to_scrub = list(known_names or [])
+    effective_scope = sample_scope
+    effective_count = sample_chapter_count
+    if kit_id:
+        kit_row = await store.fetch_one(
+            "SELECT deconstruction_notes FROM planning_kits WHERE id = :id AND workspace_id = :ws",
+            {"id": kit_id, "ws": workspace_id},
+        )
+        if kit_row is not None:
+            notes = _parse_json_obj(kit_row.get("deconstruction_notes"))
+            bm_title = str(notes.get("benchmark_title") or "").strip()
+            if bm_title:
+                names_to_scrub.append(bm_title)
+            if not sample_chapter_count:
+                emp = notes.get("empirical_metrics")
+                if isinstance(emp, dict):
+                    bs = emp.get("batch_summary")
+                    if isinstance(bs, dict) and bs.get("chapter_count"):
+                        effective_count = int(bs["chapter_count"])
+            if notes.get("sample_scope"):
+                effective_scope = str(notes["sample_scope"])
+
+    # Extract first valid non-empty StyleMetricsTarget from selected style_fingerprint cards
+    merged_style_metrics: dict[str, Any] | None = None
+    for card in cards:
+        raw_sm = card.get("style_metrics")
+        if isinstance(raw_sm, dict) and raw_sm:
+            try:
+                validated = StyleMetricsTarget.model_validate(raw_sm)
+                if not validated.is_empty():
+                    merged_style_metrics = validated.model_dump()
+                    break
+            except Exception:
+                continue
+
+    skill_md, sanitized_cards = assemble_skill_md_from_cards(
+        name=name.strip(),
+        slot=target_slot,
+        description=description.strip(),
+        cards=cards,
+        sample_scope=effective_scope,
+        sample_chapter_count=effective_count,
+        known_names=names_to_scrub,
+        style_metrics=merged_style_metrics,
+    )
+
+    parsed = parse_uploaded_skill(
+        "deconstruct_cards_skill.md",
+        skill_md.encode("utf-8"),
+        explicit_slot=target_slot,
+        explicit_name=name.strip(),
+        explicit_description=description.strip() or None,
+    )
+    extra_meta: dict[str, Any] = {
+        "source": "deconstruct_cards",
+        "source_kit_id": kit_id,
+        "sample_scope": "long_arc"
+        if (effective_scope == "long_arc" or (effective_count or 0) > 30)
+        else "opening_only",
+        "sample_chapter_count": effective_count,
+        "card_ids": [c["id"] for c in sanitized_cards if c.get("id")],
+        "card_categories": sorted({c["category"] for c in sanitized_cards if c.get("category")}),
+    }
+    if merged_style_metrics:
+        extra_meta["style_metrics"] = merged_style_metrics
+
+    return await create_skill_from_parsed(
+        store,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        parsed=parsed,
+        extra_metadata=extra_meta,
+    )
 
 
 async def update_skill(

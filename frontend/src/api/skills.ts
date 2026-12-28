@@ -217,3 +217,35 @@ export async function previewWritingSkillApi(
     }
   )
 }
+
+export interface CreateSkillFromDeconstructCardsPayload {
+  name: string
+  slot?: WritingSkillSlot
+  description?: string
+  kit_id?: string | null
+  sample_scope?: 'opening_only' | 'long_arc'
+  sample_chapter_count?: number
+  known_names?: string[]
+  cards: Array<{
+    id: string
+    category: string
+    title: string
+    pattern: string
+    evidence_chapters: number[]
+    confidence_scope: string
+    suggested_slot: string
+    style_metrics?: StyleMetricsTarget | null
+  }>
+}
+
+export async function createSkillFromDeconstructCardsApi(
+  payload: CreateSkillFromDeconstructCardsPayload
+): Promise<WritingSkillSummary> {
+  return apiJson<WritingSkillSummary>(
+    `${getApiOrigin()}/api/v1/skills/from-deconstruct-cards`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  )
+}

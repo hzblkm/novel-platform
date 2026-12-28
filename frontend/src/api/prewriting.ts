@@ -366,6 +366,34 @@ export interface EmpiricalMetrics {
   }
 }
 
+export type DeconstructCardCategory =
+  | 'style_fingerprint'
+  | 'opening_formula'
+  | 'suspense_hooks'
+  | 'character_frames'
+  | 'payoff_beats'
+
+export type DeconstructSampleScope = 'opening_only' | 'long_arc'
+
+export interface DeconstructAssetCard {
+  id: string
+  category: DeconstructCardCategory
+  title: string
+  pattern: string
+  evidence_chapters: number[]
+  confidence_scope: DeconstructSampleScope
+  suggested_slot: 'outline_rhythm' | 'prose_dialogue' | 'deslop_polish'
+  style_metrics?: {
+    dialogue_ratio_range?: [number, number] | null
+    avg_sentence_len_range?: [number, number] | null
+    paragraph_len_range?: [number, number] | null
+    banned_cliches?: string[]
+    max_em_dash_per_1k?: number | null
+  } | null
+}
+
+export type DeconstructCardCounts = Partial<Record<DeconstructCardCategory, number>>
+
 export interface BlueprintGenerateExtra {
   world_cards?: SparkCardItem[]
   protagonist_cards?: SparkCardItem[]
@@ -378,6 +406,10 @@ export interface BlueprintGenerateExtra {
   opening_and_pacing_spec_md?: string
   style_fingerprint?: StyleFingerprintProfile
   empirical_metrics?: EmpiricalMetrics
+  asset_cards?: DeconstructAssetCard[]
+  card_counts?: DeconstructCardCounts
+  sample_scope?: DeconstructSampleScope
+  sample_scope_label?: string
   remix_summary?: string
   anti_collision_checks?: string[]
   collision_report?: CollisionReport
@@ -3308,10 +3340,77 @@ export async function generateBlueprint(
         opening_and_pacing_spec_md: specMd,
         custom_style_profile: styleFingerprint,
       }
+      const mockAssetCards: DeconstructAssetCard[] = [
+        {
+          id: 'card_style_01',
+          category: 'style_fingerprint',
+          title: '句长与节奏区间指纹',
+          pattern: `控制均句长约 ${Math.max(8, avgLen - 5)}–${avgLen + 6} 字，对话比维持 ${Math.round(Math.max(0.08, dialogueRatio - 0.08) * 100)}–${Math.round(Math.min(0.85, dialogueRatio + 0.08) * 100)}%。`,
+          evidence_chapters: [1, 2, 3],
+          confidence_scope: 'opening_only',
+          suggested_slot: 'prose_dialogue',
+          style_metrics: {
+            dialogue_ratio_range: [
+              Number(Math.max(0.05, dialogueRatio - 0.08).toFixed(2)),
+              Number(Math.min(0.85, dialogueRatio + 0.08).toFixed(2)),
+            ],
+            avg_sentence_len_range: [Math.max(8, avgLen - 5), avgLen + 6],
+            paragraph_len_range: [24, 95],
+            max_em_dash_per_1k: 3,
+            banned_cliches: [],
+          },
+        },
+        {
+          id: 'card_opening_01',
+          category: 'opening_formula',
+          title: '黄金首章压迫切入公式',
+          pattern: '首段直接切入危机现场与利益冲突，前 300 字亮出主角处境，章末抛出追读钩子。',
+          evidence_chapters: [1],
+          confidence_scope: 'opening_only',
+          suggested_slot: 'outline_rhythm',
+        },
+        {
+          id: 'card_hook_01',
+          category: 'suspense_hooks',
+          title: '反转揭秘型断章',
+          pattern: '章末停在局势骤变或底牌初现瞬间，用信息差拉高下章翻页欲。',
+          evidence_chapters: [1, 2],
+          confidence_scope: 'opening_only',
+          suggested_slot: 'outline_rhythm',
+        },
+        {
+          id: 'card_char_01',
+          category: 'character_frames',
+          title: '压迫者与被压迫者博弈（已去人名化）',
+          pattern: '上位施压方借规则发难，主角借信息差拆招，形成持续逆袭张力。',
+          evidence_chapters: [1, 2],
+          confidence_scope: 'opening_only',
+          suggested_slot: 'prose_dialogue',
+        },
+        {
+          id: 'card_payoff_01',
+          category: 'payoff_beats',
+          title: '小高潮/嗨点释放周期',
+          pattern: '每轮蓄压后及时兑现局部突破与反制反馈，并配套明确代价或冷却约束。',
+          evidence_chapters: [2, 3],
+          confidence_scope: 'opening_only',
+          suggested_slot: 'outline_rhythm',
+        },
+      ]
       const extra: BlueprintGenerateExtra = {
         opening_and_pacing_spec_md: specMd,
         style_fingerprint: styleFingerprint,
         socratic_checks: MOCK_SOCRATIC_CHECKS,
+        asset_cards: mockAssetCards,
+        card_counts: {
+          style_fingerprint: 1,
+          opening_formula: 1,
+          suspense_hooks: 1,
+          character_frames: 1,
+          payoff_beats: 1,
+        },
+        sample_scope: 'opening_only',
+        sample_scope_label: '前 3 章 · 开书层样本（高置信开篇/文风，非长线结论）',
       }
       upsertMockKit(kitId, blueprint, req.mode, extra)
       return { kit_id: kitId, blueprint, extra }
@@ -3709,6 +3808,24 @@ export async function generateBlueprint(
       (rawNotes.empirical_metrics && typeof rawNotes.empirical_metrics === 'object'
         ? (rawNotes.empirical_metrics as EmpiricalMetrics)
         : undefined),
+    asset_cards: Array.isArray(rawExtra.asset_cards)
+      ? (rawExtra.asset_cards as DeconstructAssetCard[])
+      : Array.isArray(rawNotes.asset_cards)
+        ? (rawNotes.asset_cards as DeconstructAssetCard[])
+        : undefined,
+    card_counts:
+      (rawExtra.card_counts as DeconstructCardCounts | undefined) ??
+      (rawNotes.card_counts && typeof rawNotes.card_counts === 'object'
+        ? (rawNotes.card_counts as DeconstructCardCounts)
+        : undefined),
+    sample_scope:
+      (rawExtra.sample_scope as DeconstructSampleScope | undefined) ??
+      (rawNotes.sample_scope === 'long_arc' || rawNotes.sample_scope === 'opening_only'
+        ? (rawNotes.sample_scope as DeconstructSampleScope)
+        : undefined),
+    sample_scope_label:
+      (rawExtra.sample_scope_label as string | undefined) ??
+      (rawNotes.sample_scope_label ? String(rawNotes.sample_scope_label) : undefined),
     remix_summary:
       (rawExtra.remix_summary as string | undefined) ??
       (rawRecipeList.length > 0

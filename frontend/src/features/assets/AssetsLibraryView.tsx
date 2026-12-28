@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -113,11 +113,20 @@ export function AssetsLibraryView() {
   const books = useStudioStore((s) => s.books)
   const loreDocuments = useStudioStore((s) => s.loreDocuments)
   const setActiveWorkspaceView = useStudioStore((s) => s.setActiveWorkspaceView)
+  const pendingAssetsTab = useStudioStore((s) => s.pendingAssetsTab)
+  const clearPendingAssetsTab = useStudioStore((s) => s.clearPendingAssetsTab)
   const setPendingPrewritingCheckout = useStudioStore(
     (s) => s.setPendingPrewritingCheckout
   )
   const showToast = useStudioStore((s) => s.showToast)
   const queryClient = useQueryClient()
+
+  useEffect(() => {
+    if (pendingAssetsTab) {
+      setActiveTab(pendingAssetsTab)
+      clearPendingAssetsTab()
+    }
+  }, [pendingAssetsTab, clearPendingAssetsTab])
 
   const {
     data: skills = [],

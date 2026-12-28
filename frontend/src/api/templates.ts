@@ -1,5 +1,5 @@
 import { DEFAULT_WORKSPACE_ID, IS_MOCK_MODE } from '@/services/workflowClient'
-import type { BookBlueprint } from '@/api/prewriting'
+import type { BookBlueprint, DeconstructAssetCard } from '@/api/prewriting'
 import type { PlatformTarget } from '@/api/trendProfile'
 
 export type TemplateSourceType =
@@ -58,6 +58,7 @@ export interface TemplateFromKitRequest {
   evidence_summary: string
   is_evergreen?: boolean
   default_profile_preset?: string
+  selected_cards?: DeconstructAssetCard[]
 }
 
 export interface TemplateToKitResponse {

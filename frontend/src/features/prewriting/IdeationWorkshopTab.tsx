@@ -20,6 +20,7 @@ import {
   type BlueprintGenerateMode,
   type BookBlueprint,
   type CandidateConcept,
+  type DeconstructAssetCard,
   type PrewritingKitSummary,
   type SocraticCheckItem,
 } from '@/api/prewriting'
@@ -32,6 +33,7 @@ import { FreezeProfileModal } from './FreezeProfileModal'
 import { InlineBlueprintCheckout } from './InlineBlueprintCheckout'
 import { MarketRadarDirectPanel } from './MarketRadarDirectPanel'
 import { QuickFreeStartPanel } from './QuickFreeStartPanel'
+import { DeconstructCardsPanel } from './DeconstructCardsPanel'
 import { SaveTemplateModal } from './SaveTemplateModal'
 import { SparkCardPanel } from './SparkCardPanel'
 
@@ -84,6 +86,9 @@ export function IdeationWorkshopTab({
   const [showSocraticPanel, setShowSocraticPanel] = useState(true)
   const [isSaveTemplateOpen, setIsSaveTemplateOpen] = useState(false)
   const [isFreezeProfileOpen, setIsFreezeProfileOpen] = useState(false)
+  const [selectedDeconstructCards, setSelectedDeconstructCards] = useState<
+    DeconstructAssetCard[]
+  >([])
 
   useEffect(() => {
     setMode(initialMode)
@@ -394,6 +399,20 @@ export function IdeationWorkshopTab({
                   </Button>
                 </div>
               </div>
+            )}
+
+            {/* P2-8 定量拆书卡片视图（5 维计数 + 勾选沉淀 Skill / 模板） */}
+            {extra.asset_cards && extra.asset_cards.length > 0 && (
+              <DeconstructCardsPanel
+                kitId={activeKitId}
+                benchmarkTitle={deconstructTitle}
+                cards={extra.asset_cards}
+                cardCounts={extra.card_counts}
+                sampleScope={extra.sample_scope}
+                sampleScopeLabel={extra.sample_scope_label}
+                sampleChapterCount={empiricalMetrics?.batch_summary.chapter_count}
+                onSelectedCardsChange={setSelectedDeconstructCards}
+              />
             )}
 
             {/* 批量拆书 4 项结构化实证指标卡 */}
@@ -798,6 +817,7 @@ export function IdeationWorkshopTab({
         defaultSubgenre={effectiveBlueprint?.genre || '都市高武'}
         defaultEvidence={`基于对标样本《${deconstructTitle || '爆款样章'}》拆书提炼的节奏规范与文风指纹。`}
         sourceType="deconstruct_verified"
+        selectedCards={selectedDeconstructCards}
         onClose={() => setIsSaveTemplateOpen(false)}
       />
 

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { BookMarked, X } from 'lucide-react'
+import type { DeconstructAssetCard } from '@/api/prewriting'
 import { createTemplateFromKit, type TemplateSourceType } from '@/api/templates'
 import type { PlatformTarget } from '@/api/trendProfile'
 import { Button } from '@/components/ui/button'
@@ -12,6 +13,7 @@ interface SaveTemplateModalProps {
   defaultSubgenre: string
   defaultEvidence: string
   sourceType?: TemplateSourceType
+  selectedCards?: DeconstructAssetCard[]
   onClose: () => void
   onSaved?: () => void
 }
@@ -23,6 +25,7 @@ export function SaveTemplateModal({
   defaultSubgenre,
   defaultEvidence,
   sourceType = 'deconstruct_verified',
+  selectedCards,
   onClose,
   onSaved,
 }: SaveTemplateModalProps) {
@@ -51,6 +54,8 @@ export function SaveTemplateModal({
         evidence_summary: evidenceSummary.trim(),
         default_profile_preset:
           platformTarget === 'qidian' ? 'qidian_longform_v1' : 'fanqie_gaowu_v1',
+        selected_cards:
+          selectedCards && selectedCards.length > 0 ? selectedCards : undefined,
       })
       showToast(`已将「${name.trim()}」沉淀为实证模板并上架至模板库`, 'success')
       onSaved?.()

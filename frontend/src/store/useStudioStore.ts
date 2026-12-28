@@ -135,6 +135,7 @@ interface StudioToast {
 interface StudioState {
   // Workspace Navigation, Pre-Writing Hub & 3-Tier Outline Studio
   activeWorkspaceView: 'studio' | 'prewriting' | 'assets' | 'settings'
+  pendingAssetsTab: 'references' | 'templates' | 'skills' | null
   pendingPrewritingCheckout: { kitId: string; blueprint: BookBlueprint } | null
   isOutlineDrawerOpen: boolean
   activeBranchMode: BranchMode
@@ -283,6 +284,8 @@ interface StudioState {
 
   // Pre-Writing Hub & 3-Tier Outline Studio Actions
   setActiveWorkspaceView: (view: 'studio' | 'prewriting' | 'assets' | 'settings') => void
+  openAssetsTab: (tab: 'references' | 'templates' | 'skills') => void
+  clearPendingAssetsTab: () => void
   setPendingPrewritingCheckout: (
     item: { kitId: string; blueprint: BookBlueprint } | null
   ) => void
@@ -550,6 +553,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
   return {
     activeWorkspaceView: 'studio',
+    pendingAssetsTab: null,
     pendingPrewritingCheckout: null,
     isOutlineDrawerOpen: false,
     activeBranchMode: 'A_gold_first',
@@ -2299,6 +2303,9 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     setActiveWorkspaceView: (view) => set({ activeWorkspaceView: view }),
+    openAssetsTab: (tab) =>
+      set({ activeWorkspaceView: 'assets', pendingAssetsTab: tab }),
+    clearPendingAssetsTab: () => set({ pendingAssetsTab: null }),
     setPendingPrewritingCheckout: (item) =>
       set({ pendingPrewritingCheckout: item }),
     openOutlineDrawer: () => set({ isOutlineDrawerOpen: true }),
@@ -2666,6 +2673,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
             stylePreset: target?.worldBible.defaultStylePreset ?? 'fierce_action',
             activeBranchMode: branchMode,
             activeWorkspaceView: 'studio',
+    pendingAssetsTab: null,
     pendingPrewritingCheckout: null,
             isOutlineDrawerOpen: Boolean(openOutlineAfter ?? branchMode === 'B_outline_first'),
             instruction: '',
@@ -2793,6 +2801,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         stylePreset: newBible.defaultStylePreset,
         activeBranchMode: branchMode,
         activeWorkspaceView: 'studio',
+    pendingAssetsTab: null,
     pendingPrewritingCheckout: null,
         isOutlineDrawerOpen: Boolean(openOutlineAfter ?? branchMode === 'B_outline_first'),
         instruction: `严格遵循《${title}》立项蓝图与开篇节奏规范撰写第1章`,
@@ -2893,6 +2902,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
       set({
         activeWorkspaceView: 'studio',
+    pendingAssetsTab: null,
     pendingPrewritingCheckout: null,
         isOutlineDrawerOpen: false,
         activeChapterId: finalChapter.id,

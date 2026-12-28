@@ -11,6 +11,7 @@ import jieba.posseg as pseg
 from app.core.errors import ApiError
 from app.modules.prewriting.schemas import BookBlueprint, StylePreset
 from app.plugins.pua_guard import assert_no_pua_text
+from app.plugins.skills.deconstruct_cards import extract_deconstruct_asset_cards
 from app.plugins.skills.spark_card import run_socratic_checks
 
 MAX_BATCH_CHAPTERS = 30
@@ -743,6 +744,12 @@ def run_single_deconstruct_blueprint(
     tone_anchor_samples = extract_tone_anchor_samples(sample_text)
     golden_3_chapters = extract_golden_three_beats(segments)
     empirical_metrics = extract_empirical_metrics(batch_chapters, batch_meta)
+    asset_cards, card_counts, sample_scope, sample_scope_label = extract_deconstruct_asset_cards(
+        batch_chapters=batch_chapters,
+        style_profile=style_profile,
+        empirical_metrics=empirical_metrics,
+        benchmark_title=benchmark_title,
+    )
 
     if not tags:
         tags = list(dict.fromkeys([genre.split("·")[0].strip(), *style_profile["tone_keywords"][:3], "拆书仿写"]))[:5]
@@ -893,5 +900,9 @@ def run_single_deconstruct_blueprint(
             "avg_sentence_length": style_profile["avg_sentence_length"],
         },
         "empirical_metrics": empirical_metrics,
+        "asset_cards": asset_cards,
+        "card_counts": card_counts,
+        "sample_scope": sample_scope,
+        "sample_scope_label": sample_scope_label,
     }
     return blueprint, deconstruction_notes, style_profile
