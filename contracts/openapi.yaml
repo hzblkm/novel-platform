@@ -49,13 +49,11 @@ paths:
       tags:
       - books
       summary: Delete Book
-      description: >-
-        Hard-delete a book in a single transaction while preserving planning_kits blueprints
-        (sets planning_kits.book_id = NULL) and removing the book_id key from
-        workspaces.settings.world_bibles. Dependent tables (chapters, fact_snapshots,
-        open_loops, lore_chunks, workflows, book_volumes, pending_confirmations) are removed
-        via ON DELETE CASCADE. Rejects with HTTP 409 if any non-terminal workflow
-        (pending/running/waiting_confirm) exists for the book.
+      description: Hard-delete a book in a single transaction while preserving planning_kits blueprints
+        (sets planning_kits.book_id = NULL) and removing the book_id key from workspaces.settings.world_bibles.
+        Dependent tables (chapters, fact_snapshots, open_loops, lore_chunks, workflows, book_volumes,
+        pending_confirmations) are removed via ON DELETE CASCADE. Rejects with HTTP 409 if any non-terminal
+        workflow (pending/running/waiting_confirm) exists for the book.
       operationId: delete_book_api_v1_books__book_id__delete
       parameters:
       - name: book_id
@@ -134,11 +132,10 @@ paths:
       tags:
       - p0-guards
       summary: Accept Pending Confirmation
-      description: >-
-        Accept a pending confirmation item with optimistic locking (If-Match).
-        For continuity conflicts, generates a bounded local patch (and optionally applies it
-        when apply_patch=true). For locked_violation items, explicitly applies the proposed
-        ledger change overriding the lock for that accepted entry.
+      description: Accept a pending confirmation item with optimistic locking (If-Match). For continuity
+        conflicts, generates a bounded local patch (and optionally applies it when apply_patch=true).
+        For locked_violation items, explicitly applies the proposed ledger change overriding the lock
+        for that accepted entry.
       operationId: accept_pending_confirmation_api_v1_books__book_id__pending_confirmations__pending_id__accept_post
       parameters:
       - name: book_id
@@ -192,9 +189,8 @@ paths:
       tags:
       - p0-guards
       summary: Reject Pending Confirmation
-      description: >-
-        Reject and close a pending confirmation item with optimistic locking (If-Match).
-        Does not modify chapters or fact_snapshots.
+      description: Reject and close a pending confirmation item with optimistic locking (If-Match). Does
+        not modify chapters or fact_snapshots.
       operationId: reject_pending_confirmation_api_v1_books__book_id__pending_confirmations__pending_id__reject_post
       parameters:
       - name: book_id
@@ -277,10 +273,9 @@ paths:
       tags:
       - p0-guards
       summary: Toggle Entity Lock
-      description: >-
-        Lock or unlock a core entity/world-bible hard constraint rule with book-level
-        optimistic locking (If-Match: <book.version>). Locked fields are protected from
-        automatic overwrites in reducer and snapshot resync flows.
+      description: 'Lock or unlock a core entity/world-bible hard constraint rule with book-level optimistic
+        locking (If-Match: <book.version>). Locked fields are protected from automatic overwrites in reducer
+        and snapshot resync flows.'
       operationId: toggle_entity_lock_api_v1_books__book_id__entities__entity_id__patch
       parameters:
       - name: book_id
@@ -333,12 +328,10 @@ paths:
       tags:
       - p0-guards
       summary: Rollback Workflow Round
-      description: >-
-        Roll back an entire chapter writing round by workflow_id using pre_write_snapshot
-        and optimistic locking (If-Match: <chapter.version>). Restores chapter content,
-        rolls back or removes fact_snapshots written by ledger_commit (marking downstream
-        snapshots dirty), marks round pending_confirmations as rejected, marks workflow
-        status as rolled_back, and enqueues recompute_lore_chunks.
+      description: 'Roll back an entire chapter writing round by workflow_id using pre_write_snapshot
+        and optimistic locking (If-Match: <chapter.version>). Restores chapter content, rolls back or
+        removes fact_snapshots written by ledger_commit (marking downstream snapshots dirty), marks round
+        pending_confirmations as rejected, marks workflow status as rolled_back, and enqueues recompute_lore_chunks.'
       operationId: rollback_workflow_round_api_v1_books__book_id__workflows__workflow_id__rollback_post
       parameters:
       - name: book_id
@@ -403,6 +396,24 @@ paths:
             - deslop_polish
           - type: 'null'
           title: Slot
+      - name: tag
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tag
+        description: Filter skills by exact tag match (case-insensitive).
+      - name: q
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Q
+        description: Filter skills by keyword in name, description, or tags.
       responses:
         '200':
           description: Successful Response
@@ -426,10 +437,9 @@ paths:
       tags:
       - writing-skills
       summary: Upload Writing Skill
-      description: >-
-        Upload and parse a .md / .txt / .zip writing_skill asset (ZIP extracts SKILL.md
-        and optional references/ text with size and Zip-Slip guardrails). Optional
-        quantitative style_metrics are parsed from frontmatter.
+      description: Upload and parse a .md / .txt / .zip writing_skill asset (ZIP extracts SKILL.md and
+        optional references/ text with size and Zip-Slip guardrails). Optional quantitative style_metrics
+        are parsed from frontmatter.
       operationId: upload_writing_skill_api_v1_skills_upload_post
       requestBody:
         required: true
@@ -510,10 +520,9 @@ paths:
       tags:
       - writing-skills
       summary: Update Writing Skill
-      description: >-
-        Update writing_skill name, slot, description, or quantitative style_metrics
-        with optimistic locking (If-Match: <skill.version>). Changing slot detaches
-        stale bindings from books holding the skill on its old slot.
+      description: 'Update writing_skill name, slot, description, or quantitative style_metrics with optimistic
+        locking (If-Match: <skill.version>). Changing slot detaches stale bindings from books holding
+        the skill on its old slot.'
       operationId: update_writing_skill_api_v1_skills__skill_id__patch
       parameters:
       - name: skill_id
@@ -561,7 +570,8 @@ paths:
       tags:
       - writing-skills
       summary: Delete Writing Skill
-      description: Delete a writing_skill and detach dangling slot references from books in the workspace without modifying books.locked_entities.
+      description: Delete a writing_skill and detach dangling slot references from books in the workspace
+        without modifying books.locked_entities.
       operationId: delete_writing_skill_api_v1_skills__skill_id__delete
       parameters:
       - name: skill_id
@@ -591,7 +601,8 @@ paths:
       tags:
       - writing-skills
       summary: Get Book Writing Skill Slots
-      description: Return the 3 writing_skill slot bindings for a book (outline_rhythm, prose_dialogue, deslop_polish).
+      description: Return the 3 writing_skill slot bindings for a book (outline_rhythm, prose_dialogue,
+        deslop_polish).
       operationId: get_book_skills_api_v1_books__book_id__skills_get
       parameters:
       - name: book_id
@@ -620,9 +631,8 @@ paths:
       tags:
       - writing-skills
       summary: Update Book Writing Skill Slots
-      description: >-
-        Mount or unmount writing_skills across the 3 standard slots using book-level
-        optimistic locking (If-Match: <book.version>). Never modifies books.locked_entities.
+      description: 'Mount or unmount writing_skills across the 3 standard slots using book-level optimistic
+        locking (If-Match: <book.version>). Never modifies books.locked_entities.'
       operationId: update_book_skills_api_v1_books__book_id__skills_put
       parameters:
       - name: book_id
@@ -671,10 +681,9 @@ paths:
       tags:
       - writing-skills
       summary: Preview Writing Skill On Book
-      description: >-
-        Read-only dry-run preview of a candidate writing_skill on the book or a given
-        scene prompt. Never persists prose or modifies 15-dim fact_snapshots. Reuses
-        workspace BYOK LLM configuration (or LLM_MOCK_MODE fallback).
+      description: Read-only dry-run preview of a candidate writing_skill on the book or a given scene
+        prompt. Never persists prose or modifies 15-dim fact_snapshots. Reuses workspace BYOK LLM configuration
+        (or LLM_MOCK_MODE fallback).
       operationId: preview_book_skill_api_v1_books__book_id__skills_preview_post
       parameters:
       - name: book_id
@@ -714,7 +723,8 @@ paths:
       tags:
       - volume-archive
       summary: Get Book Archive State
-      description: Return volume, entity, and open_loop archive/pin states plus active locked_keys for context denoising.
+      description: Return volume, entity, and open_loop archive/pin states plus active locked_keys for
+        context denoising.
       operationId: get_book_archive_api_v1_books__book_id__archive_get
       parameters:
       - name: book_id
@@ -744,9 +754,8 @@ paths:
       tags:
       - volume-archive
       summary: Update Volume Archive Flag
-      description: >-
-        Soft-archive or unarchive a book volume with optimistic locking
-        (If-Match: <volume.version>). Never deletes chapters or overrides locked core cards.
+      description: 'Soft-archive or unarchive a book volume with optimistic locking (If-Match: <volume.version>).
+        Never deletes chapters or overrides locked core cards.'
       operationId: update_volume_archive_api_v1_books__book_id__volumes__volume_id__patch
       parameters:
       - name: book_id
@@ -800,10 +809,9 @@ paths:
       tags:
       - volume-archive
       summary: Update Entity Archive Or Pin
-      description: >-
-        Soft-archive or explicitly pin an entity for writer context injection using
-        book-level optimistic locking (If-Match: <book.version>). Attempting to archive
-        a locked core card returns 409 Conflict.
+      description: 'Soft-archive or explicitly pin an entity for writer context injection using book-level
+        optimistic locking (If-Match: <book.version>). Attempting to archive a locked core card returns
+        409 Conflict.'
       operationId: update_entity_archive_api_v1_books__book_id__archive_entities__entity_id__patch
       parameters:
       - name: book_id
@@ -856,9 +864,8 @@ paths:
       tags:
       - volume-archive
       summary: Update Open Loop Archive Or Pin
-      description: >-
-        Soft-archive or explicitly pin an open_loop using optimistic locking
-        (If-Match: <open_loop.version>). Archiving never deletes loop history.
+      description: 'Soft-archive or explicitly pin an open_loop using optimistic locking (If-Match: <open_loop.version>).
+        Archiving never deletes loop history.'
       operationId: update_loop_archive_api_v1_books__book_id__archive_loops__loop_id__patch
       parameters:
       - name: book_id
@@ -1128,8 +1135,7 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/OpenLoopSummary'
-                title: Response List Open Loops Api V1 Books  Book Id  Open Loops
-                  Get
+                title: Response List Open Loops Api V1 Books  Book Id  Open Loops Get
         '422':
           description: Validation Error
           content:
@@ -1226,8 +1232,7 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
-                title: Response Delete Lore Document Api V1 Books  Book Id  Lore  Doc
-                  Id  Delete
+                title: Response Delete Lore Document Api V1 Books  Book Id  Lore  Doc Id  Delete
         '422':
           description: Validation Error
           content:
@@ -1282,6 +1287,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkflowStartPayload'
   /api/v1/books/{book_id}/chapters/{num}/style-rewrite:
     post:
       tags:
@@ -1311,8 +1322,8 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
-                title: Response Style Rewrite Chapter Endpoint Api V1 Books  Book
-                  Id  Chapters  Num  Style Rewrite Post
+                title: Response Style Rewrite Chapter Endpoint Api V1 Books  Book Id  Chapters  Num  Style
+                  Rewrite Post
         '422':
           description: Validation Error
           content:
@@ -1324,8 +1335,7 @@ paths:
       tags:
       - chapters
       summary: Get Chapter Review
-      description: Return latest persisted gate & deslop review artifacts for the
-        given chapter.
+      description: Return latest persisted gate & deslop review artifacts for the given chapter.
       operationId: get_chapter_review_api_v1_books__book_id__chapters__num__review_get
       parameters:
       - name: book_id
@@ -1360,8 +1370,8 @@ paths:
       tags:
       - chapters
       summary: Rerun Chapter Review
-      description: Deterministically rerun Layer-1 gates, deslop scan, profile
-        style metrics and pure-rule style_drift check (never writes pending_confirmations).
+      description: Deterministically rerun Layer-1 gates, deslop scan, profile style metrics and pure-rule
+        style_drift check (never writes pending_confirmations).
       operationId: rerun_chapter_review_api_v1_books__book_id__chapters__num__review_run_post
       parameters:
       - name: book_id
@@ -1391,6 +1401,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChapterReviewRunPayload'
   /api/v1/books/{book_id}/snapshots/{num}:
     patch:
       tags:
@@ -2030,8 +2046,7 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/RemixCandidate'
-                title: Response Get Remix Candidates Api V1 Prewriting Remix Candidates
-                  Get
+                title: Response Get Remix Candidates Api V1 Prewriting Remix Candidates Get
         '422':
           description: Validation Error
           content:
@@ -2197,8 +2212,8 @@ paths:
       tags:
       - prewriting
       summary: Post Register Plugin
-      description: Register an external or custom plugin manifest (accepts wrapped
-        or top-level manifest JSON).
+      description: Register an external or custom plugin manifest (accepts wrapped or top-level manifest
+        JSON).
       operationId: post_register_plugin_api_v1_prewriting_plugins_post
       requestBody:
         required: true
@@ -2795,8 +2810,7 @@ paths:
                 items:
                   $ref: '#/components/schemas/TrendProfilePreset'
                 type: array
-                title: Response Get Trend Profile Presets Api V1 Trend Profiles Presets
-                  Get
+                title: Response Get Trend Profile Presets Api V1 Trend Profiles Presets Get
   /api/v1/trend-profiles:
     get:
       tags:
@@ -2942,8 +2956,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/TrendProfileRevisionSummary'
-                title: Response Get Trend Profile Revisions Api V1 Trend Profiles  Profile
-                  Id  Revisions Get
+                title: Response Get Trend Profile Revisions Api V1 Trend Profiles  Profile Id  Revisions
+                  Get
         '422':
           description: Validation Error
           content:
@@ -3078,6 +3092,365 @@ paths:
                   type: string
                 type: object
                 title: Response Health Health Get
+  /api/v1/books/{book_id}/chapters/batch-audit:
+    post:
+      tags:
+      - chapters
+      summary: Batch Audit Chapters Endpoint
+      description: Read-only pre-publish batch deslop audit & optional AI rewrite preview.
+      operationId: batch_audit_chapters_endpoint_api_v1_books__book_id__chapters_batch_audit_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchAuditRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchAuditResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/chapters/{num}/review/patch:
+    post:
+      tags:
+      - chapters
+      summary: Generate Chapter Review Patch
+      description: Generate a bounded local patch JSON for a continuity or knowledge_leak hit.
+      operationId: generate_chapter_review_patch_api_v1_books__book_id__chapters__num__review_patch_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: num
+        in: path
+        required: true
+        schema:
+          type: integer
+          exclusiveMinimum: 0
+          title: Num
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              title: Payload
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Generate Chapter Review Patch Api V1 Books  Book Id  Chapters  Num  Review
+                  Patch Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/chapters/{num}/snapshot/resync:
+    post:
+      tags:
+      - chapters
+      summary: Resync Chapter Snapshot
+      description: Re-extract chapter 15-dim snapshot from current prose and rebuild chapter RAG vectors.
+      operationId: resync_chapter_snapshot_api_v1_books__book_id__chapters__num__snapshot_resync_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: num
+        in: path
+        required: true
+        schema:
+          type: integer
+          exclusiveMinimum: 0
+          title: Num
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Resync Chapter Snapshot Api V1 Books  Book Id  Chapters  Num  Snapshot
+                  Resync Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/outline/chapters/batch-delete:
+    post:
+      tags:
+      - outline
+      summary: Batch Delete Outline Chapters
+      operationId: batch_delete_outline_chapters_api_v1_books__book_id__outline_chapters_batch_delete_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteOutlineChaptersRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteOutlineChaptersResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/outline/chapters/extend:
+    post:
+      tags:
+      - outline
+      summary: Extend Outline Chapters
+      operationId: extend_outline_chapters_api_v1_books__book_id__outline_chapters_extend_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExtendOutlineRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExtendOutlineResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/outline/chapters/{num}:
+    delete:
+      tags:
+      - outline
+      summary: Delete Outline Chapter
+      operationId: delete_outline_chapter_api_v1_books__book_id__outline_chapters__num__delete
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      - name: num
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          title: Num
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteOutlineChaptersResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/outline/checkpoint:
+    post:
+      tags:
+      - outline
+      summary: Run Outline Checkpoint
+      operationId: run_outline_checkpoint_api_v1_books__book_id__outline_checkpoint_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckpointRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckpointResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/books/{book_id}/title-blurb:
+    post:
+      tags:
+      - books
+      summary: Generate Book Title Blurb
+      operationId: generate_book_title_blurb_api_v1_books__book_id__title_blurb_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Book Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TitleBlurbGenerateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TitleBlurbGenerateResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/deconstruct/import-pack:
+    post:
+      tags:
+      - writing-skills
+      summary: Import External Deconstruct Pack Endpoint
+      operationId: import_external_deconstruct_pack_endpoint_api_v1_deconstruct_import_pack_post
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_import_external_deconstruct_pack_endpoint_api_v1_deconstruct_import_pack_post'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackImportResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/skills/create:
+    post:
+      tags:
+      - writing-skills
+      summary: Create Writing Skill Inline Endpoint
+      operationId: create_writing_skill_inline_endpoint_api_v1_skills_create_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SkillCreateInlineRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WritingSkillDetail'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/skills/from-deconstruct-cards:
+    post:
+      tags:
+      - writing-skills
+      summary: Create Skill From Deconstruct Cards Endpoint
+      operationId: create_skill_from_deconstruct_cards_endpoint_api_v1_skills_from_deconstruct_cards_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SkillFromDeconstructCardsRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WritingSkillDetail'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
     BatchBeatsRequest:
@@ -3358,8 +3731,7 @@ components:
       - source_mode
       - kit_id
       title: BookBlueprint
-      description: Unified Pre-Writing handover contract returned by all four blueprint
-        modes.
+      description: Unified Pre-Writing handover contract returned by all four blueprint modes.
     BookCreate:
       properties:
         title:
@@ -4025,8 +4397,7 @@ components:
       required:
       - kit_id
       title: DeletePlanningKitResponse
-      description: Result of deleting a planning kit from the workspace inspiration
-        pool.
+      description: Result of deleting a planning kit from the workspace inspiration pool.
     EvalCheckRequest:
       properties:
         case_id:
@@ -4150,8 +4521,7 @@ components:
       required:
       - summary
       title: EvidenceMeta
-      description: Mandatory empirical provenance for every template (anti-hallucination
-        rule).
+      description: Mandatory empirical provenance for every template (anti-hallucination rule).
     FactionBond:
       properties:
         source:
@@ -4590,8 +4960,7 @@ components:
       - subgenre
       - evidence_meta
       title: ImportTemplateCandidateRequest
-      description: Reserved payload for novel-radar to push draft empirical template
-        candidates.
+      description: Reserved payload for novel-radar to push draft empirical template candidates.
     InstantiateBookRequest:
       properties:
         branch_mode:
@@ -5406,8 +5775,7 @@ components:
           title: Screenshot Note
       type: object
       title: PrewritingIngestRequest
-      description: Multi-source market board ingest payload (standard JSON / text-CSV
-        / vision screenshot).
+      description: Multi-source market board ingest payload (standard JSON / text-CSV / vision screenshot).
     PrewritingIngestResponse:
       properties:
         kit_id:
@@ -5482,8 +5850,7 @@ components:
           title: Avoid Tropes
       type: object
       title: RegenerateIdeasRequest
-      description: Request to regenerate only the 3 candidate sparks for an existing
-        planning kit.
+      description: Request to regenerate only the 3 candidate sparks for an existing planning kit.
     RegenerateIdeasResponse:
       properties:
         kit_id:
@@ -5572,8 +5939,8 @@ components:
       - source_type
       - title
       title: RemixCandidate
-      description: Unified benchmark candidate aggregated across deconstruct kits,
-        board rank items, and blueprints.
+      description: Unified benchmark candidate aggregated across deconstruct kits, board rank items, and
+        blueprints.
     RetryRequest:
       properties:
         from_step:
@@ -5846,6 +6213,15 @@ components:
           - archived
           title: Status
           default: published
+        selected_cards:
+          anyOf:
+          - type: array
+            items:
+              $ref: '#/components/schemas/DeconstructAssetCard'
+          - type: 'null'
+          title: Selected Cards
+          description: P2-8a optional selected deconstruction cards; opening_formula / payoff_beats /
+            character_frames are persisted in evidence_meta.deconstruct_cards.
       type: object
       required:
       - name
@@ -7119,6 +7495,13 @@ components:
         updated_at:
           type: string
           title: Updated At
+        tags:
+          type: array
+          items:
+            type: string
+          title: Tags
+          default: []
+          description: Lightweight metadata tags (max 10, stored in metadata.tags).
       type: object
       required:
       - id
@@ -7171,6 +7554,13 @@ components:
           - $ref: '#/components/schemas/StyleMetricsTarget'
           - type: 'null'
           title: Style Metrics
+        tags:
+          anyOf:
+          - type: array
+            items:
+              type: string
+          - type: 'null'
+          title: Tags
       type: object
       title: SkillUpdateRequest
     SkillDeleteResponse:
@@ -7607,3 +7997,818 @@ components:
       - code
       - version
       title: LoopArchiveResponse
+    ExtendOutlineResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        volume_num:
+          type: integer
+          title: Volume Num
+        anchored_snapshot_chapter:
+          type: integer
+          title: Anchored Snapshot Chapter
+        remaining_before:
+          type: integer
+          title: Remaining Before
+        chapter_start:
+          type: integer
+          title: Chapter Start
+        chapter_end:
+          type: integer
+          title: Chapter End
+        generated_count:
+          type: integer
+          title: Generated Count
+        chapters:
+          items:
+            $ref: '#/components/schemas/OutlineChapterSummary'
+          type: array
+          title: Chapters
+        summary:
+          type: string
+          title: Summary
+      type: object
+      required:
+      - book_id
+      - volume_num
+      - anchored_snapshot_chapter
+      - remaining_before
+      - chapter_start
+      - chapter_end
+      - generated_count
+      - summary
+      title: ExtendOutlineResponse
+    SkillFromDeconstructCardsRequest:
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Name
+        slot:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Slot
+        description:
+          type: string
+          title: Description
+          default: ''
+        cards:
+          items:
+            $ref: '#/components/schemas/DeconstructCardInput'
+          type: array
+          minItems: 1
+          title: Cards
+        kit_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Kit Id
+        sample_scope:
+          type: string
+          title: Sample Scope
+          default: opening_only
+        sample_chapter_count:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Sample Chapter Count
+        known_names:
+          items:
+            type: string
+          type: array
+          title: Known Names
+        tags:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Tags
+      type: object
+      required:
+      - name
+      - cards
+      title: SkillFromDeconstructCardsRequest
+    DeconstructCardInput:
+      properties:
+        id:
+          type: string
+          title: Id
+          default: ''
+        category:
+          type: string
+          title: Category
+        title:
+          type: string
+          title: Title
+        pattern:
+          type: string
+          title: Pattern
+        evidence_chapters:
+          items:
+            type: integer
+          type: array
+          title: Evidence Chapters
+        confidence_scope:
+          type: string
+          title: Confidence Scope
+          default: opening_only
+        suggested_slot:
+          type: string
+          title: Suggested Slot
+          default: outline_rhythm
+        style_metrics:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Style Metrics
+      type: object
+      required:
+      - category
+      - title
+      - pattern
+      title: DeconstructCardInput
+    ExtendOutlineRequest:
+      properties:
+        batch_size:
+          type: integer
+          maximum: 20.0
+          minimum: 5.0
+          title: Batch Size
+          default: 10
+        volume_num:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: Volume Num
+      type: object
+      title: ExtendOutlineRequest
+    TitleBlurbGenerateResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        source_mode:
+          type: string
+          title: Source Mode
+        context_used:
+          additionalProperties: true
+          type: object
+          title: Context Used
+        titles:
+          items:
+            $ref: '#/components/schemas/TitleBlurbItem'
+          type: array
+          title: Titles
+        blurbs:
+          items:
+            $ref: '#/components/schemas/BlurbVariant'
+          type: array
+          title: Blurbs
+      type: object
+      required:
+      - book_id
+      - source_mode
+      title: TitleBlurbGenerateResponse
+    TitleBlurbItem:
+      properties:
+        title:
+          type: string
+          title: Title
+        style:
+          type: string
+          title: Style
+        hook:
+          type: string
+          title: Hook
+          default: ''
+      type: object
+      required:
+      - title
+      - style
+      title: TitleBlurbItem
+    BlurbVariant:
+      properties:
+        key:
+          type: string
+          title: Key
+        label:
+          type: string
+          title: Label
+        content:
+          type: string
+          title: Content
+      type: object
+      required:
+      - key
+      - label
+      - content
+      title: BlurbVariant
+    CheckpointRequest:
+      properties:
+        window_size:
+          type: integer
+          maximum: 30.0
+          minimum: 3.0
+          title: Window Size
+          default: 10
+        volume_num:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: Volume Num
+      type: object
+      title: CheckpointRequest
+    Body_import_external_deconstruct_pack_endpoint_api_v1_deconstruct_import_pack_post:
+      properties:
+        file:
+          type: string
+          format: binary
+          contentMediaType: application/octet-stream
+          title: File
+      type: object
+      required:
+      - file
+      title: Body_import_external_deconstruct_pack_endpoint_api_v1_deconstruct_import_pack_post
+    CheckpointResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        volume_num:
+          type: integer
+          title: Volume Num
+        latest_chapter_num:
+          type: integer
+          title: Latest Chapter Num
+        window_size:
+          type: integer
+          title: Window Size
+        health_score:
+          type: integer
+          title: Health Score
+        overdue_loops:
+          items:
+            $ref: '#/components/schemas/OverdueLoopItem'
+          type: array
+          title: Overdue Loops
+        scene_distribution:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Scene Distribution
+        pacing_warnings:
+          items:
+            type: string
+          type: array
+          title: Pacing Warnings
+        stage_summary:
+          type: string
+          title: Stage Summary
+        persisted_to_volume:
+          type: boolean
+          title: Persisted To Volume
+          default: false
+      type: object
+      required:
+      - book_id
+      - volume_num
+      - latest_chapter_num
+      - window_size
+      - health_score
+      - stage_summary
+      title: CheckpointResponse
+    OverdueLoopItem:
+      properties:
+        code:
+          type: string
+          title: Code
+        title:
+          type: string
+          title: Title
+        opened_chapter:
+          type: integer
+          title: Opened Chapter
+        age_chapters:
+          type: integer
+          title: Age Chapters
+      type: object
+      required:
+      - code
+      - title
+      - opened_chapter
+      - age_chapters
+      title: OverdueLoopItem
+    BatchAuditRequest:
+      properties:
+        volume_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Volume Id
+        chapter_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Chapter Ids
+        mode:
+          type: string
+          enum:
+          - scan_only
+          - deslop_rewrite
+          title: Mode
+          default: scan_only
+        deslop_skill_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Deslop Skill Id
+        skill_overrides:
+          anyOf:
+          - additionalProperties:
+              anyOf:
+              - type: string
+              - type: 'null'
+            type: object
+          - type: 'null'
+          title: Skill Overrides
+        normalize_format:
+          type: boolean
+          title: Normalize Format
+          default: true
+      type: object
+      title: BatchAuditRequest
+    TitleBlurbGenerateRequest:
+      properties:
+        premise:
+          type: string
+          title: Premise
+          default: ''
+        use_book_context:
+          type: boolean
+          title: Use Book Context
+          default: true
+        genre:
+          type: string
+          title: Genre
+          default: ''
+        target_audience:
+          type: string
+          title: Target Audience
+          default: ''
+      type: object
+      title: TitleBlurbGenerateRequest
+    SkillCreateInlineRequest:
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Name
+        slot:
+          type: string
+          title: Slot
+        content:
+          type: string
+          minLength: 1
+          title: Content
+        description:
+          type: string
+          title: Description
+          default: ''
+        tags:
+          items:
+            type: string
+          type: array
+          title: Tags
+        style_metrics:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Style Metrics
+      type: object
+      required:
+      - name
+      - slot
+      - content
+      title: SkillCreateInlineRequest
+    DeleteOutlineChaptersRequest:
+      properties:
+        chapter_nums:
+          anyOf:
+          - items:
+              type: integer
+            type: array
+          - type: 'null'
+          title: Chapter Nums
+        range_start:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: Range Start
+        range_end:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: Range End
+      type: object
+      title: DeleteOutlineChaptersRequest
+    DeleteOutlineChaptersResponse:
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          title: Book Id
+        deleted_chapters:
+          items:
+            type: integer
+          type: array
+          title: Deleted Chapters
+        skipped_published:
+          items:
+            type: integer
+          type: array
+          title: Skipped Published
+        deleted_count:
+          type: integer
+          title: Deleted Count
+          default: 0
+      type: object
+      required:
+      - book_id
+      title: DeleteOutlineChaptersResponse
+    WorkflowStartPayload:
+      type: object
+      title: WorkflowStartPayload
+      properties:
+        skill_overrides:
+          anyOf:
+          - type: object
+            additionalProperties:
+              anyOf:
+              - type: string
+              - type: 'null'
+          - type: 'null'
+          title: Skill Overrides
+          description: P2-12 chapter-only temporary writing_skill slot overrides (outline_rhythm / prose_dialogue
+            / deslop_polish). null disables the slot for this run only without mutating books.writing_skill_slots.
+    ChapterReviewRunPayload:
+      type: object
+      title: ChapterReviewRunPayload
+      properties:
+        skill_overrides:
+          anyOf:
+          - type: object
+            additionalProperties:
+              anyOf:
+              - type: string
+              - type: 'null'
+          - type: 'null'
+          title: Skill Overrides
+          description: P2-12 chapter-only temporary writing_skill slot overrides used for style_drift
+            evaluation.
+    DeconstructCardCounts:
+      type: object
+      title: DeconstructCardCounts
+      properties:
+        style_fingerprint:
+          type: integer
+          default: 0
+        opening_formula:
+          type: integer
+          default: 0
+        suspense_hooks:
+          type: integer
+          default: 0
+        character_frames:
+          type: integer
+          default: 0
+        payoff_beats:
+          type: integer
+          default: 0
+    DeconstructAssetCard:
+      type: object
+      title: DeconstructAssetCard
+      required:
+      - id
+      - category
+      - title
+      - pattern
+      - evidence_chapters
+      - confidence_scope
+      - suggested_slot
+      properties:
+        id:
+          type: string
+        category:
+          type: string
+          enum:
+          - style_fingerprint
+          - opening_formula
+          - suspense_hooks
+          - character_frames
+          - payoff_beats
+        title:
+          type: string
+        pattern:
+          type: string
+        evidence_chapters:
+          type: array
+          items:
+            type: integer
+        confidence_scope:
+          type: string
+          enum:
+          - opening_only
+          - long_arc
+        suggested_slot:
+          type: string
+          enum:
+          - outline_rhythm
+          - prose_dialogue
+          - deslop_polish
+        style_metrics:
+          anyOf:
+          - $ref: '#/components/schemas/StyleMetricsTarget'
+          - type: 'null'
+    PackImportStats:
+      type: object
+      title: PackImportStats
+      properties:
+        chapter_card_files:
+          type: integer
+        story_arc_index_count:
+          type: integer
+        story_arc_md_files:
+          type: integer
+        volume_outline_files:
+          type: integer
+        has_novel_outline:
+          type: boolean
+        has_state_json:
+          type: boolean
+        skipped_binary_count:
+          type: integer
+        uncompressed_bytes:
+          type: integer
+    PackImportResponse:
+      type: object
+      title: PackImportResponse
+      required:
+      - source
+      - filename
+      - benchmark_title
+      - sample_chapters
+      - sample_scope
+      - sample_scope_label
+      - card_counts
+      - asset_cards
+      - pack_stats
+      - warnings
+      properties:
+        source:
+          type: string
+          default: external_pack_zip
+        filename:
+          type: string
+        benchmark_title:
+          type: string
+        sample_chapters:
+          type: integer
+        sample_scope:
+          type: string
+          enum:
+          - opening_only
+          - long_arc
+        sample_scope_label:
+          type: string
+        card_counts:
+          $ref: '#/components/schemas/DeconstructCardCounts'
+        asset_cards:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeconstructAssetCard'
+        pack_stats:
+          $ref: '#/components/schemas/PackImportStats'
+        warnings:
+          type: array
+          items:
+            type: string
+    BatchAuditHit:
+      type: object
+      title: BatchAuditHit
+      required:
+      - rule
+      - severity
+      - message
+      - snippet
+      - match_text
+      - paragraph_index
+      properties:
+        rule:
+          type: string
+        severity:
+          type: string
+        message:
+          type: string
+        snippet:
+          type: string
+        match_text:
+          type: string
+        paragraph_index:
+          type: integer
+    BatchAuditParagraphDiff:
+      type: object
+      title: BatchAuditParagraphDiff
+      required:
+      - paragraph_index
+      - original
+      - revised
+      - changed
+      - hits
+      - has_issues
+      properties:
+        paragraph_index:
+          type: integer
+        original:
+          type: string
+        revised:
+          type: string
+        changed:
+          type: boolean
+        hits:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchAuditHit'
+        has_issues:
+          type: boolean
+    BatchAuditChapterResult:
+      type: object
+      title: BatchAuditChapterResult
+      required:
+      - chapter_id
+      - chapter_num
+      - title
+      - normalized_title
+      - version
+      - status
+      - original_word_count
+      - revised_word_count
+      - deslop_hit_count
+      - review_required_count
+      - style_drift_status
+      - changed_paragraph_count
+      - risk_level
+      - hits
+      - paragraphs
+      - original_content
+      - revised_content
+      properties:
+        chapter_id:
+          type: string
+          format: uuid
+        chapter_num:
+          type: integer
+        title:
+          type: string
+        normalized_title:
+          type: string
+        version:
+          type: integer
+        status:
+          type: string
+        original_word_count:
+          type: integer
+        revised_word_count:
+          type: integer
+        deslop_hit_count:
+          type: integer
+        review_required_count:
+          type: integer
+        style_drift_status:
+          type: string
+          enum:
+          - ok
+          - drift
+          - unconfigured
+        style_drift_warnings:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        style_drift_report:
+          anyOf:
+          - $ref: '#/components/schemas/StyleDriftReport'
+          - type: 'null'
+        changed_paragraph_count:
+          type: integer
+        risk_level:
+          type: string
+          enum:
+          - high
+          - medium
+          - low
+        hits:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchAuditHit'
+        paragraphs:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchAuditParagraphDiff'
+        original_content:
+          type: string
+        revised_content:
+          type: string
+    BatchAuditSummary:
+      type: object
+      title: BatchAuditSummary
+      required:
+      - chapter_count
+      - total_original_words
+      - total_revised_words
+      - total_deslop_hits
+      - total_drift_warnings
+      - total_changed_paragraphs
+      - high_risk_chapters
+      properties:
+        chapter_count:
+          type: integer
+        total_original_words:
+          type: integer
+        total_revised_words:
+          type: integer
+        total_deslop_hits:
+          type: integer
+        total_drift_warnings:
+          type: integer
+        total_changed_paragraphs:
+          type: integer
+        high_risk_chapters:
+          type: array
+          items:
+            type: integer
+    BatchAuditResponse:
+      type: object
+      title: BatchAuditResponse
+      required:
+      - book_id
+      - book_title
+      - mode
+      - normalize_format
+      - truncated
+      - max_batch_chapters
+      - persisted
+      - summary
+      - chapters
+      properties:
+        book_id:
+          type: string
+          format: uuid
+        book_title:
+          type: string
+        mode:
+          type: string
+          enum:
+          - scan_only
+          - deslop_rewrite
+        normalize_format:
+          type: boolean
+        truncated:
+          type: boolean
+        max_batch_chapters:
+          type: integer
+        deslop_skill:
+          anyOf:
+          - type: object
+            additionalProperties: true
+          - type: 'null'
+        style_target_source:
+          type: string
+        style_target_label:
+          type: string
+        persisted:
+          type: boolean
+          default: false
+        summary:
+          $ref: '#/components/schemas/BatchAuditSummary'
+        chapters:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchAuditChapterResult'
