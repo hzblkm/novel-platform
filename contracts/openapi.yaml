@@ -1669,6 +1669,50 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ByokSettingsResponse'
+  /api/v1/settings/model-routing:
+    get:
+      tags:
+      - settings
+      summary: Get Model Routing Settings
+      description: Return workspace multi-model profiles (masked, never exposes plaintext api_key)
+        and task_routing mapping (outline_plan / draft_bulk / polish_climax).
+      operationId: get_model_routing_settings_api_v1_settings_model_routing_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelRoutingResponse'
+    put:
+      tags:
+      - settings
+      summary: Save Model Routing Settings
+      description: Create/update/delete workspace model profiles (up to 12) and task_routing
+        bindings. Standalone profile api_key values are encrypted via AES-256-GCM in user_api_keys
+        and never returned in plaintext; blank or masked api_key preserves the previously stored secret.
+      operationId: save_model_routing_settings_api_v1_settings_model_routing_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelRoutingUpdateRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelRoutingResponse'
+        '400':
+          description: Profile limit exceeded or task_routing references an unknown profile_id
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/evals/check:
     post:
       tags:
@@ -7395,6 +7439,12 @@ components:
           - $ref: '#/components/schemas/StyleDriftReport'
           - type: 'null'
           title: Style Drift Report
+        resolved_llm:
+          anyOf:
+          - $ref: '#/components/schemas/ResolvedLlmMeta'
+          - type: 'null'
+          title: Resolved Llm
+          description: Desensitized LLM routing metadata actually used for this review run.
         style_dirty_flag:
           type: boolean
           title: Style Dirty Flag
@@ -8345,6 +8395,12 @@ components:
             type: object
           - type: 'null'
           title: Skill Overrides
+        model_profile_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model Profile Id
+          description: Optional P3 one-shot model profile override for deslop_rewrite.
         normalize_format:
           type: boolean
           title: Normalize Format
@@ -8468,6 +8524,12 @@ components:
           title: Skill Overrides
           description: P2-12 chapter-only temporary writing_skill slot overrides (outline_rhythm / prose_dialogue
             / deslop_polish). null disables the slot for this run only without mutating books.writing_skill_slots.
+        model_profile_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model Profile Id
+          description: Optional P3 chapter-only temporary model profile override.
     ChapterReviewRunPayload:
       type: object
       title: ChapterReviewRunPayload
@@ -8483,6 +8545,12 @@ components:
           title: Skill Overrides
           description: P2-12 chapter-only temporary writing_skill slot overrides used for style_drift
             evaluation.
+        model_profile_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model Profile Id
+          description: Optional P3 one-shot model profile override for this review run.
     DeconstructCardCounts:
       type: object
       title: DeconstructCardCounts
@@ -8803,6 +8871,12 @@ components:
           type: string
         style_target_label:
           type: string
+        resolved_llm:
+          anyOf:
+          - $ref: '#/components/schemas/ResolvedLlmMeta'
+          - type: 'null'
+          title: Resolved Llm
+          description: Desensitized LLM routing metadata resolved for this batch audit run.
         persisted:
           type: boolean
           default: false
@@ -8812,3 +8886,150 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BatchAuditChapterResult'
+    ModelProfileInput:
+      type: object
+      title: ModelProfileInput
+      required:
+      - name
+      - model
+      properties:
+        id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Id
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          title: Name
+        model:
+          type: string
+          minLength: 1
+          maxLength: 160
+          title: Model
+        base_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Base Url
+        api_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Api Key
+        inherit_default:
+          type: boolean
+          default: true
+          title: Inherit Default
+    ModelProfilePublic:
+      type: object
+      title: ModelProfilePublic
+      required:
+      - id
+      - name
+      - model
+      - inherit_default
+      - has_api_key
+      properties:
+        id:
+          type: string
+          title: Id
+        name:
+          type: string
+          title: Name
+        model:
+          type: string
+          title: Model
+        base_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Base Url
+        inherit_default:
+          type: boolean
+          title: Inherit Default
+        has_api_key:
+          type: boolean
+          title: Has Api Key
+        masked_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Masked Key
+    ModelRoutingUpdateRequest:
+      type: object
+      title: ModelRoutingUpdateRequest
+      properties:
+        model_profiles:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelProfileInput'
+          title: Model Profiles
+        task_routing:
+          type: object
+          additionalProperties:
+            anyOf:
+            - type: string
+            - type: 'null'
+          title: Task Routing
+          description: Mapping of outline_plan / draft_bulk / polish_climax -> profile id or null.
+    ModelRoutingResponse:
+      type: object
+      title: ModelRoutingResponse
+      required:
+      - model_profiles
+      - task_routing
+      - max_profiles
+      properties:
+        model_profiles:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelProfilePublic'
+          title: Model Profiles
+        task_routing:
+          type: object
+          additionalProperties:
+            anyOf:
+            - type: string
+            - type: 'null'
+          title: Task Routing
+        max_profiles:
+          type: integer
+          default: 12
+          title: Max Profiles
+    ResolvedLlmMeta:
+      type: object
+      title: ResolvedLlmMeta
+      description: Desensitized LLM routing metadata (api_key is always stripped).
+      properties:
+        model:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+        profile_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Profile Id
+        profile_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Profile Name
+        task_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Task Type
+        source:
+          anyOf:
+          - type: string
+            enum:
+            - override
+            - task_routing
+            - byok
+            - env
+          - type: 'null'
+          title: Source

@@ -3,7 +3,7 @@
 长篇网文 AI 协同创作台（面向长篇连载的状态账本、流式正文、旁路审校与三级大纲工作台）。  
 关联 companion MCP 服务：`novel-radar`（负责榜单快照采集、高频梗提取与风格档案草拟；本仓库通过 [`contracts/trend_style_profile.schema.json`](./contracts/trend_style_profile.schema.json) 契约消费风格档案）。
 
-> **当前基线**：`main` @ `7150395`（最新标签：`v1.1.2`，前序：`v0.1.0-ma` / `v1.0.0-mvp` / `v1.0.1` / `v1.0.2` / `v1.1.0-w6` / `v1.1.1`）
+> **当前基线**：`main` @ `7f4ab48`（最新标签：`v1.2.0`，前序：`v0.1.0-ma` / `v1.0.0-mvp` / `v1.0.1` / `v1.0.2` / `v1.1.0-w6` / `v1.1.1` / `v1.1.2`）
 
 ---
 
@@ -30,7 +30,7 @@ novel-platform/
 
 ---
 
-## 2. 核心功能里程碑（W1–W6 & v1.1.2）
+## 2. 核心功能里程碑（W1–W6 & v1.1.2–v1.2.0）
 
 | 里程碑 | 核心能力 |
 | --- | --- |
@@ -40,9 +40,20 @@ novel-platform/
 | **W5 (Start Modes & Templates)** | **4 种开书模式**（`plan` / `guided` / `free` / `template`，其中快速自由开书零 LLM 耗时）与**实证模板库**（`book_templates` 契约与 `v17` 表结构） |
 | **W6 (v1.1.0-w6)** | **逐字流式**体验优化（`stream_bus.py`）、**去 AI 味虚线高亮**（`SidecarHighlightExtension.ts` + 旁路审校面板）、**15 维账本快照一键重同步**（含 LLM 超时防护与 RAG 切片异步入队重建，避免阻塞 HTTP）、**硬防穿帮与信息差边界**校验、**滚动续批 L3 细纲**、**章尾钩子 3 选 1**、**Checkpoint 体检**与 `v18`（`scene_type` / checkpoints）迁移 |
 | **v1.1.1 (`750a6ac..483e7b6`)** | 零 LLM 连续性硬校验与局部 Patch、快照重同步护栏、Checkpoint 摘要与续批标题优化、草稿 L3 删除/批量清理、人物树与首行标题小修 |
-| **v1.1.2 (`0a5c43e..7150395`)** | 详见下方最新合入说明 |
+| **v1.1.2 (`0a5c43e..7150395`)** | 批量拆书与实证指标提取、轻量商业书名与简介生成器、`start-dev.bat` 迁移收口至 Alembic、`empirical_metrics` → `TrendStyleProfile` 一键联动 |
+| **v1.2.0 (`7150395..7f4ab48`)** | P0 待确认队列 / 核心卡锁定 / 整轮回滚 / 二层顶栏 IA、P1 三槽位 Writing Skills / 卷与实体归档降噪 / 文风偏移规则检测、P2 5 类拆书卡片 / 100 章+ ZIP 拆书导入 / 发书前批量去 AI 味双栏 Diff 与 TXT 导出 / Skill 页内直编与标签 / 单章临时 Skill 覆盖、P3 多模型档位与三档任务路由（含单章临时切模型）与 4 步创作地图抽屉 |
 
-### `v1.1.2` 已合入改动摘要
+### `v1.2.0` 已合入改动摘要（`v1.1.2 → v1.2.0`）
+
+- **P0 护栏、回滚与信息架构**：新增 `pending_confirmations` 待确认冲突队列（接受有界 Patch / 拒绝关闭）、`books.locked_entities` 核心卡锁定（归约/重同步/归档三处防静默覆写）、按 `workflow_id` 整轮正文与账本快照回滚（`If-Match` 409 乐观锁）；新增 `DELETE /api/v1/books/{book_id}`（硬删书籍并保留 `planning_kits` 蓝图）；前端升级为两层顶栏 IA（一级固定 `作品 | 立项 | 资产库 | 设置`）。
+- **P1 技法资产、长篇降噪与量化文风**：新增工作区级 `writing_skills` 资产库（`.md/.txt/.zip` 上传与安全解析）与书籍 3 槽位挂载（`outline_rhythm` / `prose_dialogue` / `deslop_polish`），严格执行优先级锁（世界观与 15 维快照 > `locked` 核心卡 > Skill > 默认 Prompt）并透传 BYOK 配置；新增 `book_volumes` / 实体 / 伏笔归档降噪（RAG 与写手默认过滤，`locked` 豁免，支持「调回本卷」与左栏快捷锁定）；新增 `StyleMetricsTarget` 量化文风区间与纯规则章后 `style_drift` 旁路偏移检测。
+- **P2 拆书闭环、批量消痕与单章临时覆盖**：
+  - **P2-8a / P2-8b 拆书卡片化与外部 ZIP 导入**：`single_deconstruct` 输出 5 类定量离散卡（文风指纹 / 开篇公式 / 悬念钩子 / 角色框架 / 嗨点节拍）与 `sample_scope`；新增纯标准库外部 100 章+ 拆书 `.zip` 导入器（防 Zip Slip、流式体积上限、`state.json` 漏卷容错、节拍 `dict` 可读中文格式化修复），支持勾选卡片一键沉淀为带建议标签的 Writing Skill。
+  - **P2-9 发书前批量去 AI 味预审**：新增 `POST /api/v1/books/{book_id}/chapters/batch-audit`（`scan_only` / `deslop_rewrite`），默认只读不落库，前端提供宽屏双栏对照、「只看改动」「同步滚动」、排版清洗与一键导出规范 `.txt`。
+  - **P2-12 单章临时 Skill 覆盖与页内直编**：中栏支持「仅本章生效」临时切换/禁用 3 槽位 Skill（切章或生成后自动复位）；Skill 库支持页内直编新建与 `tags` 标签筛选。
+- **P3 多模型路由与 4 步创作地图**：零迁移在 `workspaces.settings` 新增 `model_profiles`（最多 12 个，独立密钥 AES-256-GCM 加密且脱敏回显）与三档 `task_routing`（`outline_plan` / `draft_bulk` / `polish_climax`），新增 `GET/PUT /api/v1/settings/model-routing` 与严格优先级解析（单次临时覆盖 > 任务路由 > 默认 BYOK > 环境变量）；支持创作台「本章临时切模型」与批量去 AI 味临时切换精修档位；全局顶栏右侧新增低调 `?`「4 步创作地图」侧边抽屉与可关闭轻量空态引导。
+
+### `v1.1.2` 历史改动摘要
 
 - **`0a5c43e` 批量拆书与实证指标提取**：升级 `single_deconstruct.py` 支持批量导入前 20–30 章明文正文（`MAX_BATCH_CHAPTERS = 30`），零 LLM 提取并输出 4 项结构化指标至 `deconstruction_notes["empirical_metrics"]`：黄金三章落点、高潮周期（小/大高潮间隔章数）、金手指代价曲线、对话占比与句长指纹。
 - **`c39bbd3` 轻量商业书名与简介生成器**：新增商业书名 + 简介生成能力及对应测试。
@@ -66,7 +77,7 @@ novel-platform/
 
 ### 数据库迁移现状（已统一收口至 Alembic）
 
-仓库当前保留 `backend/migrations/v*.sql` 作为归档参考，**运行时迁移已统一收口为幂等 Alembic 版本链**（`0001`–`0004`，完整覆盖 `v15`–`v18`）：
+仓库当前保留 `backend/migrations/v*.sql` 作为归档参考，**运行时迁移已统一收口为幂等 Alembic 版本链**（`0001`–`0007`，完整覆盖 `v15`–`v21`，P2/P3 零新增迁移）：
 
 | 版本 | 归档 SQL (`backend/migrations/`) | Alembic (`backend/migrations/versions/`) |
 | --- | --- | --- |
@@ -74,6 +85,9 @@ novel-platform/
 | `v16` | `v16_trend_style_profile.sql` | `0002_v16_trend_style_profile.py` |
 | `v17` | `v17_book_templates.sql` | `0003_v17_book_templates.py` |
 | `v18` | `v18_w6_scene_type_and_checkpoints.sql` | `0004_v18_w6_scene_type_and_checkpoints.py` |
+| `v19` | `v19_p0_pending_locked_rollback.sql` | `0005_p0_pending_locked_rollback.py` |
+| `v20` | `v20_p1_writing_skills.sql` | `0006_p1_writing_skills.py` |
+| `v21` | `v21_p1_volume_archive.sql` | `0007_p1_volume_archive.py` |
 
 - **`start-dev.bat` 启动时已自动等待 PostgreSQL 就绪并执行幂等 `uv run alembic upgrade head`**（随后打印 `uv run alembic current`），失败即中止启动以防 schema 漂移。
 - 手动检查或升级命令：
@@ -87,7 +101,7 @@ uv run alembic current
 ### 方式 A：Windows 一键启动（开发态 LIVE）
 
 ```powershell
-# 启动 PostgreSQL / Redis / MinIO，自动执行 alembic upgrade head (0001–0004)，并在 3 个独立窗口启动 ARQ Worker、FastAPI (:8000)、Vite (:5173)
+# 启动 PostgreSQL / Redis / MinIO，自动执行 alembic upgrade head (0001–0007)，并在 3 个独立窗口启动 ARQ Worker、FastAPI (:8000)、Vite (:5173)
 .\start-dev.bat
 ```
 

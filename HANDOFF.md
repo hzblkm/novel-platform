@@ -2,7 +2,7 @@
 
 > **项目**：墨衡 Novel Platform（长篇网文 AI 写作平台）  
 > **仓库路径**：`D:\workspace\novel-platform`（GitHub：`hzblkm/novel-platform`，当前可见性：**PUBLIC**）  
-> **当前基线**：`main` @ `7150395`（最新里程碑标签：**`v1.1.2`**；前序标签：`v0.1.0-ma`、`v1.0.0-mvp`、`v1.0.1`、`v1.0.2`、`v1.1.0-w6`、`v1.1.1`）  
+> **当前基线**：`main` @ `7f4ab48`（最新里程碑标签：**`v1.2.0`**；前序标签：`v0.1.0-ma`、`v1.0.0-mvp`、`v1.0.1`、`v1.0.2`、`v1.1.0-w6`、`v1.1.1`、`v1.1.2`）  
 > **面向对象**：接手本项目的后续开发者或 AI Agent（如 Orca）
 
 ---
@@ -19,7 +19,7 @@
 
 ---
 
-## 2. 当前项目状态与已验收里程碑（W1–W6 & v1.1.2）
+## 2. 当前项目状态与已验收里程碑（W1–W6 & v1.1.2–v1.2.0）
 
 ### 后端 (`backend/`)
 - **技术栈**：Python 3.12 + FastAPI + SQLAlchemy 2.0 (async) + Alembic + ARQ (Redis) + LiteLLM + 官方 Python `mcp` SDK
@@ -45,9 +45,14 @@
     - `c39bbd3`：新增轻量商业书名与简介生成器；
     - `40e4c5f`：[`start-dev.bat`](./start-dev.bat) 统一收口为等待 PostgreSQL 就绪后执行幂等 `uv run alembic upgrade head` + `uv run alembic current`（覆盖 `0001`–`0004` / `v15`–`v18`），失败即中止启动以防 schema 漂移；
     - `7150395`：打通 `empirical_metrics` 与 `TrendStyleProfile` 前后端联动：[`service.py`](./backend/app/modules/trend_profile/service.py) `build_profile_draft_from_kit()` 自动映射实证指标至文风画像草稿（向后兼容）；前端 [`IdeationWorkshopTab.tsx`](./frontend/src/features/prewriting/IdeationWorkshopTab.tsx) 新增 4 项结构化实证指标卡与「应用到文风画像」按钮（复用 `FreezeProfileModal`）。
+  - **P0–P3 闭环与发版（`7150395..7f4ab48` / `v1.2.0`）**：
+    - **P0 护栏与两层顶栏 IA**：新增 `pending_confirmations` 待确认冲突队列（`accept` 有界 Patch / `reject` 仅关单）、`books.locked_entities` 核心卡锁定（归约 / resync / 归档防静默覆写）、`POST /api/v1/books/{book_id}/workflows/{workflow_id}/rollback` 整轮回滚（同步回滚 `fact_snapshots` 护栏 + `If-Match` 409）及 `DELETE /api/v1/books/{book_id}`（保留 `planning_kits` 蓝图）；同步 `0005_p0_pending_locked_rollback`。
+    - **P1 技法资产、归档降噪与量化文风**：新增工作区级 `writing_skills` 与 3 槽位挂载（`outline_rhythm` / `prose_dialogue` / `deslop_polish`）、优先级锁与 BYOK 透传（`0006_p1_writing_skills`）；新增卷/实体/伏笔归档降噪与 `locked` 豁免（`0007_p1_volume_archive`）；新增 `StyleMetricsTarget` 量化文风区间与纯规则章后 `style_drift` 旁路偏移检测。
+    - **P2 拆书卡片化、批量消痕与单章临时覆盖**（零新增迁移）：`single_deconstruct` 输出 5 类定量离散卡与 `sample_scope`；[`pack_importer.py`](./backend/app/plugins/skills/pack_importer.py) 支持纯标准库导入 100 章+ 外部 `.zip` 拆书包（防 Zip Slip、流式限额、`state.json` 漏卷容错、节拍 `dict` 可读中文格式化 `7f4ab48`）并一键沉淀带 `tags` 的 Skill；新增 `POST /api/v1/books/{book_id}/chapters/batch-audit` 只读预审/消痕改写预览与双栏 Diff/TXT 导出；支持 Skill 页内直编、标签筛选与单章临时 `skill_overrides` 覆盖。
+    - **P3 多模型路由与创作地图**（零新增迁移）：在 `workspaces.settings` 新增 `model_profiles`（最多 12 个，独立 Key AES-256-GCM 加密存 `user_api_keys` 且脱敏回显）与三档 `task_routing`（`outline_plan` / `draft_bulk` / `polish_climax`），新增 `GET/PUT /api/v1/settings/model-routing` 及 `workflow/start`、`review/run`、`batch-audit` 的 `model_profile_id` 临时覆盖与脱敏 `resolved_llm` 元数据。
 - **测试状态**：
-  - `v1.1.2` 全量 `LLM_MOCK_MODE=true` `pytest app/tests -q` 实测 **123 passed in 62.91s**（覆盖批量拆书、书名简介、TrendStyleProfile、连续性校验等；隔离库 `novel_test`，绝不清空开发库 `novel_db`）；
-  - `alembic current`：`0004_v18_w6_scene_checkpoints (head)`，无漂移。
+  - `v1.2.0` 全量 `LLM_MOCK_MODE=true` `uv run pytest -q` 实测 **170 passed**（隔离库 `novel_test`，绝不清空开发库 `novel_db`）；
+  - `alembic current`：`0007_p1_volume_archive (head)`，覆盖 `0001`–`0007`（`v15`–`v21`），无漂移。
 
 ### 前端 (`frontend/`)
 - **技术栈**：React 18 + TypeScript + Vite SPA + TailwindCSS + shadcn/ui + TipTap (ProseMirror) + Zustand + TanStack Query
@@ -57,6 +62,7 @@
   - [`studioMappers.ts`](./frontend/src/services/studioMappers.ts) 已美化 03/04/05/07/11/13/15 维度旧版 JSON / 花括号 / 裸占位展示；
   - [`OutlineStudioDrawer.tsx`](./frontend/src/features/outline/OutlineStudioDrawer.tsx) 支持待撰写 L3 悬停单删与顶部「批量清理待撰写」确认面板（已于 `17b16b2` 修复 Hooks 顺序白屏）；
   - [`prewriting.ts`](./frontend/src/api/prewriting.ts) 已兼容字符串与历史单字数组的 `secret_or_flaw` 渲染；
+  - 已完成两层顶栏 IA 重构（一级固定 `作品 | 立项 | 资产库 | 设置`）、右栏 `待确认 (N)` 与「撤销本轮」、书架删书二次确认、左栏快捷实体锁定与归档开关、中栏「＋ 挂载 Skill」3 槽位挂载与「仅本章生效」临时覆盖、Skill 库页内直编与标签筛选、`DeconstructCardsPanel` 与外部 ZIP 导入入口、`BatchDeslopAuditModal` 双栏对照/「只看改动」/「同步滚动」/导出 TXT、`ModelRoutingPanel` 与「本章临时切模型」、以及右上角 `?` 4 步创作地图抽屉（`GuideMapDrawer.tsx`）与可关闭空态引导；
   - `npm --prefix frontend run build`（`tsc -b && vite build`）**0 错误通过**。
 
 ### 容器与评测 (`docker-compose.yml` / `evals/`)
@@ -86,7 +92,7 @@
 
 ### 本地三件套一键启动（开发态）
 ```powershell
-# 双击或命令行运行，自动起中间件、执行幂等 alembic upgrade head (0001–0004)，并在 3 个独立窗口常驻启动 ARQ / FastAPI / Vite (LIVE)
+# 双击或命令行运行，自动起中间件、执行幂等 alembic upgrade head (0001–0007)，并在 3 个独立窗口常驻启动 ARQ / FastAPI / Vite (LIVE)
 .\start-dev.bat
 ```
 
@@ -95,7 +101,7 @@
 # 1. 启动中间件
 docker compose up -d postgres redis minio
 
-# 2. 执行迁移（确保 v15-v18 全部到位）
+# 2. 执行迁移（确保 v15-v21 / 0001-0007 全部到位）
 cd D:\workspace\novel-platform\backend
 uv run alembic upgrade head
 
