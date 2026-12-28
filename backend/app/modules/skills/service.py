@@ -779,21 +779,17 @@ async def preview_skill_on_book(
         )
     else:
         from app.modules.llm_gateway.gateway import gateway
+        from app.modules.llm_gateway.routing import resolve_workspace_llm_config
 
-        # Match title_blurb / settings BYOK resolution so workspace model, base_url & key are reused.
-        ws_row = await store.fetch_one(
-            "SELECT settings FROM workspaces WHERE id = :ws",
-            {"ws": workspace_id},
+        route = await resolve_workspace_llm_config(
+            store,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            task_type="draft_bulk",
         )
-        ws_settings = _parse_json_obj(ws_row.get("settings")) if ws_row else {}
-        byok_cfg = ws_settings.get("byok") if isinstance(ws_settings.get("byok"), dict) else {}
-        api_key = (
-            await gateway.byok_key(store, workspace_id, user_id, "default")
-            if user_id
-            else None
-        )
-        model = str(byok_cfg.get("model") or "").strip() or None
-        api_base = str(byok_cfg.get("base_url") or "").strip() or None
+        api_key = route["api_key"]
+        model = route["model"]
+        api_base = route["api_base"]
 
         messages = [
             {

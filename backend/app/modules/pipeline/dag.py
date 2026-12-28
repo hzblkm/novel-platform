@@ -300,11 +300,32 @@ class LiteLLMChapterLLM:
             },
         ]
 
+    async def _resolve_route(self, ctx: PipelineContext, task_type: str) -> dict[str, Any]:
+        from app.modules.llm_gateway.routing import (
+            public_llm_meta,
+            resolve_workspace_llm_config,
+        )
+
+        override_pid = ctx.artifacts.get("model_profile_id")
+        resolved = await resolve_workspace_llm_config(
+            ctx.store,
+            workspace_id=ctx.workspace_id,
+            user_id=ctx.user_id,
+            task_type=task_type,
+            override_profile_id=str(override_pid).strip() if override_pid else None,
+        )
+        ctx.artifacts[f"resolved_{task_type}_llm"] = public_llm_meta(resolved)
+        return resolved
+
     async def outline(self, ctx: PipelineContext) -> str:
         from app.modules.llm_gateway.gateway import gateway
 
+        route = await self._resolve_route(ctx, "outline_plan")
         return await gateway.complete(
             self._outline_messages(ctx),
+            model=route["model"],
+            api_key=route["api_key"],
+            api_base=route["api_base"],
             timeout=150.0,
             workspace_id=ctx.workspace_id,
             trace_name="dag.outline_gen",
@@ -313,8 +334,12 @@ class LiteLLMChapterLLM:
     async def stream_outline(self, ctx: PipelineContext) -> AsyncIterator[str]:
         from app.modules.llm_gateway.gateway import gateway
 
+        route = await self._resolve_route(ctx, "outline_plan")
         async for piece in gateway.stream_complete(
             self._outline_messages(ctx),
+            model=route["model"],
+            api_key=route["api_key"],
+            api_base=route["api_base"],
             timeout=180.0,
             workspace_id=ctx.workspace_id,
             trace_name="dag.outline_gen",
@@ -324,8 +349,12 @@ class LiteLLMChapterLLM:
     async def draft(self, ctx: PipelineContext) -> str:
         from app.modules.llm_gateway.gateway import gateway
 
+        route = await self._resolve_route(ctx, "draft_bulk")
         return await gateway.complete(
             self._draft_messages(ctx),
+            model=route["model"],
+            api_key=route["api_key"],
+            api_base=route["api_base"],
             timeout=180.0,
             workspace_id=ctx.workspace_id,
             trace_name="dag.chapter_draft",
@@ -334,8 +363,12 @@ class LiteLLMChapterLLM:
     async def stream_draft(self, ctx: PipelineContext) -> AsyncIterator[str]:
         from app.modules.llm_gateway.gateway import gateway
 
+        route = await self._resolve_route(ctx, "draft_bulk")
         async for piece in gateway.stream_complete(
             self._draft_messages(ctx),
+            model=route["model"],
+            api_key=route["api_key"],
+            api_base=route["api_base"],
             timeout=240.0,
             workspace_id=ctx.workspace_id,
             trace_name="dag.chapter_draft",

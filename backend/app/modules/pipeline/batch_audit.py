@@ -176,27 +176,24 @@ async def _llm_deslop_rewrite_paragraphs(
     deslop_skill: dict[str, Any] | None,
     hits: list[DeslopHit],
     normalize_format: bool,
+    resolved_llm: dict[str, Any] | None = None,
 ) -> list[str]:
     settings = get_settings()
     if settings.llm_mock_mode:
         return _mock_deslop_rewrite_paragraphs(paragraphs, normalize_format=normalize_format)
 
     from app.modules.llm_gateway.gateway import gateway
+    from app.modules.llm_gateway.routing import resolve_workspace_llm_config
 
-    # Align strictly with P1-5 workspace BYOK forwarding
-    ws_row = await store.fetch_one(
-        "SELECT settings FROM workspaces WHERE id = :ws",
-        {"ws": workspace_id},
+    route = resolved_llm or await resolve_workspace_llm_config(
+        store,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        task_type="polish_climax",
     )
-    ws_settings = _parse_json_obj(ws_row.get("settings")) if ws_row else {}
-    byok_cfg = ws_settings.get("byok") if isinstance(ws_settings.get("byok"), dict) else {}
-    api_key = (
-        await gateway.byok_key(store, workspace_id, user_id, "default")
-        if user_id
-        else None
-    )
-    model = str(byok_cfg.get("model") or "").strip() or None
-    api_base = str(byok_cfg.get("base_url") or "").strip() or None
+    api_key = route["api_key"]
+    model = route["model"]
+    api_base = route["api_base"]
 
     skill_block = ""
     if deslop_skill is not None:
@@ -321,6 +318,7 @@ async def run_batch_deslop_audit(
     mode: str = "scan_only",
     deslop_skill_id: str | None = None,
     skill_overrides: dict[str, str | None] | None = None,
+    model_profile_id: str | None = None,
     normalize_format: bool = True,
 ) -> dict[str, Any]:
     """Run read-only pre-publish batch deslop audit & optional AI rewrite preview."""
@@ -412,6 +410,19 @@ async def run_batch_deslop_audit(
         mounted_skills=mounted_skills,
     )
 
+    from app.modules.llm_gateway.routing import (
+        public_llm_meta,
+        resolve_workspace_llm_config,
+    )
+
+    resolved_llm = await resolve_workspace_llm_config(
+        store,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        task_type="polish_climax",
+        override_profile_id=model_profile_id,
+    )
+
     book_title = str(book.get("title") or "")
     chapter_results: list[dict[str, Any]] = []
     total_orig_words = 0
@@ -451,6 +462,7 @@ async def run_batch_deslop_audit(
                     deslop_skill=deslop_skill,
                     hits=hits,
                     normalize_format=normalize_format,
+                    resolved_llm=resolved_llm,
                 )
             else:
                 rev_paragraphs = []
@@ -535,6 +547,7 @@ async def run_batch_deslop_audit(
         "deslop_skill": skill_info,
         "style_target_source": eff_source,
         "style_target_label": eff_target.format_summary_label() if eff_target else "",
+        "resolved_llm": public_llm_meta(resolved_llm),
         "persisted": False,
         "summary": {
             "chapter_count": len(chapter_results),

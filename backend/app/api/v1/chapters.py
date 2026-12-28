@@ -16,10 +16,12 @@ router = APIRouter(prefix="/api/v1", tags=["chapters"])
 
 class WorkflowStartPayload(BaseModel):
     skill_overrides: dict[str, str | None] | None = None
+    model_profile_id: str | None = None
 
 
 class ChapterReviewRunPayload(BaseModel):
     skill_overrides: dict[str, str | None] | None = None
+    model_profile_id: str | None = None
 
 
 @router.post(
@@ -48,6 +50,7 @@ async def start_chapter_workflow(
         hint=hint,
         auto_confirm=auto_confirm,
         skill_overrides=payload.skill_overrides if payload else None,
+        model_profile_id=payload.model_profile_id if payload else None,
     )
     return {"workflow_id": workflow["id"], "status": workflow["status"]}
 
@@ -350,6 +353,19 @@ async def rerun_chapter_review(
     if style_drift_report and style_drift_report.get("warnings"):
         local_warnings.extend(style_drift_report["warnings"])
 
+    from app.modules.llm_gateway.routing import (
+        public_llm_meta,
+        resolve_workspace_llm_config,
+    )
+
+    resolved_review_llm = await resolve_workspace_llm_config(
+        store,
+        workspace_id=tenant.workspace_id,
+        user_id=tenant.user_id,
+        task_type="polish_climax",
+        override_profile_id=payload.model_profile_id if payload else None,
+    )
+
     elapsed_ms = int(round((time.perf_counter() - t0) * 1000))
     now_iso = datetime.now(timezone.utc).isoformat()
     artifacts: dict[str, Any] = {
@@ -410,7 +426,7 @@ async def rerun_chapter_review(
         artifacts=artifacts,
         workflow_id=wf_id,
         updated_at=now_iso,
-    )
+    ) | {"resolved_llm": public_llm_meta(resolved_review_llm)}
 
 
 @router.patch("/books/{book_id}/snapshots/{num}")
@@ -525,6 +541,7 @@ class BatchAuditRequest(BaseModel):
     mode: Literal["scan_only", "deslop_rewrite"] = "scan_only"
     deslop_skill_id: UUID | None = None
     skill_overrides: dict[str, str | None] | None = None
+    model_profile_id: str | None = None
     normalize_format: bool = True
 
 
@@ -548,5 +565,6 @@ async def batch_audit_chapters_endpoint(
         mode=payload.mode,
         deslop_skill_id=str(payload.deslop_skill_id) if payload.deslop_skill_id else None,
         skill_overrides=payload.skill_overrides,
+        model_profile_id=payload.model_profile_id,
         normalize_format=payload.normalize_format,
     )

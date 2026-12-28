@@ -107,6 +107,7 @@ async def create_workflow(
     hint: str = "",
     auto_confirm: bool = False,
     skill_overrides: dict[str, str | None] | None = None,
+    model_profile_id: str | None = None,
 ) -> dict[str, Any]:
     import json
 
@@ -121,6 +122,17 @@ async def create_workflow(
         )
         if normalized_overrides:
             initial_artifacts["skill_overrides"] = normalized_overrides
+    if model_profile_id and str(model_profile_id).strip():
+        from app.modules.llm_gateway.routing import resolve_workspace_llm_config
+
+        resolved = await resolve_workspace_llm_config(
+            store,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            task_type="draft_bulk",
+            override_profile_id=str(model_profile_id).strip(),
+        )
+        initial_artifacts["model_profile_id"] = resolved["profile_id"]
     if kind != "create_book_outline" and chapter_num > 0:
         initial_artifacts["pre_write_snapshot"] = await capture_pre_write_snapshot(
             store,
