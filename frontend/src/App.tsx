@@ -4,6 +4,7 @@ import { CenterEditorPane } from '@/components/editor/CenterEditorPane'
 import { BookSecondaryToolbar } from '@/components/layout/BookSecondaryToolbar'
 import { StudioHeader } from '@/components/layout/StudioHeader'
 import { LeftSidebar } from '@/components/left-sidebar/LeftSidebar'
+import { BatchDeslopAuditModal } from '@/components/modals/BatchDeslopAuditModal'
 import { BookSwitcherModal } from '@/components/modals/BookSwitcherModal'
 import { ByokSettingsModal } from '@/components/modals/ByokSettingsModal'
 import { OptimisticLockModal } from '@/components/modals/OptimisticLockModal'
@@ -88,6 +89,7 @@ export default function App() {
       <BookSwitcherModal />
       <WorldBibleModal />
       <TitleBlurbModal />
+      <BatchDeslopAuditModal />
       <ByokSettingsModal />
       <OptimisticLockModal />
       <StudioToastBanner />

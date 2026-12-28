@@ -162,6 +162,7 @@ interface StudioState {
   isBookSwitcherOpen: boolean
   isWorldBibleOpen: boolean
   isTitleBlurbOpen: boolean
+  isBatchAuditOpen: boolean
 
   // Active Book Workspace State
   volumes: VolumeNode[]
@@ -229,6 +230,14 @@ interface StudioState {
   closeWorldBible: () => void
   openTitleBlurb: () => void
   closeTitleBlurb: () => void
+  openBatchAudit: () => void
+  closeBatchAudit: () => void
+  applyBatchAuditChapter: (
+    chapterId: string,
+    revisedContent: string,
+    newVersion: number,
+    newWordCount: number
+  ) => void
   switchBook: (bookId: string) => void
   deleteBook: (bookId: string) => Promise<boolean>
   createNewBook: (params: {
@@ -573,6 +582,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     isBookSwitcherOpen: false,
     isWorldBibleOpen: false,
     isTitleBlurbOpen: false,
+    isBatchAuditOpen: false,
 
     volumes: IS_MOCK_MODE ? initialPrimaryBook.volumes : [],
     activeChapterId: IS_MOCK_MODE ? initialPrimaryBook.activeChapterId : '',
@@ -968,6 +978,34 @@ export const useStudioStore = create<StudioState>((set, get) => {
     closeWorldBible: () => set({ isWorldBibleOpen: false }),
     openTitleBlurb: () => set({ isTitleBlurbOpen: true }),
     closeTitleBlurb: () => set({ isTitleBlurbOpen: false }),
+    openBatchAudit: () => set({ isBatchAuditOpen: true }),
+    closeBatchAudit: () => set({ isBatchAuditOpen: false }),
+    applyBatchAuditChapter: (chapterId, revisedContent, newVersion, newWordCount) => {
+      const state = get()
+      const nextVolumes = state.volumes.map((vol) => ({
+        ...vol,
+        chapters: vol.chapters.map((ch) =>
+          ch.id === chapterId
+            ? {
+                ...ch,
+                content: revisedContent,
+                version: newVersion,
+                word_count: newWordCount,
+              }
+            : ch
+        ),
+      }))
+      set({
+        volumes: nextVolumes,
+        ...(state.activeChapterId === chapterId ? { liveWordCount: newWordCount } : {}),
+        books: state.books.map((b) =>
+          b.id === state.activeBookId ? { ...b, volumes: nextVolumes } : b
+        ),
+      })
+      if (state.activeChapterId === chapterId) {
+        editorBridge?.loadChapterContent(revisedContent)
+      }
+    },
 
     switchBook: (bookId) => {
       const state = get()
@@ -1352,6 +1390,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
               stylePreset: mappedBible.defaultStylePreset,
               isWorldBibleOpen: false,
     isTitleBlurbOpen: false,
+    isBatchAuditOpen: false,
               books: s.books.map((b) =>
                 b.id === updated.id
                   ? { ...b, version: updated.version, worldBible: mappedBible }
@@ -1393,6 +1432,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
           factSnapshot: nextSnapshot,
           isWorldBibleOpen: false,
     isTitleBlurbOpen: false,
+    isBatchAuditOpen: false,
           books: state.books.map((b) =>
             b.id === state.activeBookId
               ? { ...b, worldBible: updatedBible, factSnapshot: nextSnapshot }

@@ -1,7 +1,8 @@
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Path
+from pydantic import BaseModel, Field
 
 from app.core.deps import QueueDep, StoreDep, TenantDep, VersionDep
 from app.core.errors import NotFoundError
@@ -503,4 +504,35 @@ async def resync_chapter_snapshot(
         book_id=str(book_id),
         chapter_num=num,
         queue=queue,
+    )
+
+
+class BatchAuditRequest(BaseModel):
+    volume_id: UUID | None = None
+    chapter_ids: list[UUID] = Field(default_factory=list)
+    mode: Literal["scan_only", "deslop_rewrite"] = "scan_only"
+    deslop_skill_id: UUID | None = None
+    normalize_format: bool = True
+
+
+@router.post("/books/{book_id}/chapters/batch-audit")
+async def batch_audit_chapters_endpoint(
+    book_id: UUID,
+    payload: BatchAuditRequest,
+    store: StoreDep,
+    tenant: TenantDep,
+) -> dict[str, Any]:
+    """Read-only pre-publish batch deslop audit & optional AI rewrite preview."""
+    from app.modules.pipeline.batch_audit import run_batch_deslop_audit
+
+    return await run_batch_deslop_audit(
+        store,
+        workspace_id=tenant.workspace_id,
+        user_id=tenant.user_id,
+        book_id=str(book_id),
+        volume_id=str(payload.volume_id) if payload.volume_id else None,
+        chapter_ids=[str(cid) for cid in payload.chapter_ids],
+        mode=payload.mode,
+        deslop_skill_id=str(payload.deslop_skill_id) if payload.deslop_skill_id else None,
+        normalize_format=payload.normalize_format,
     )

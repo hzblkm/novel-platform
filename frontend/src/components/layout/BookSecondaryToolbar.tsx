@@ -8,6 +8,7 @@ import {
   FileText,
   History,
   ListTree,
+  ShieldCheck,
   Sparkles,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -28,6 +29,7 @@ export function BookSecondaryToolbar() {
   const openBookSwitcher = useStudioStore((s) => s.openBookSwitcher)
   const openWorldBible = useStudioStore((s) => s.openWorldBible)
   const openTitleBlurb = useStudioStore((s) => s.openTitleBlurb)
+  const openBatchAudit = useStudioStore((s) => s.openBatchAudit)
   const exportFullBook = useStudioStore((s) => s.exportFullBook)
   const simulateHistoricalChapterEdit = useStudioStore(
     (s) => s.simulateHistoricalChapterEdit
@@ -266,6 +268,22 @@ export function BookSecondaryToolbar() {
             </div>
           )}
         </div>
+
+        <Button
+          id="btn-open-batch-audit"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setExportMenuOpen(false)
+            setHistoryMenuOpen(false)
+            openBatchAudit()
+          }}
+          title="发布前批次去 AI 味、文风偏离预审、双栏对照与一键导出清洗后 TXT"
+          className="h-7 px-2 text-[11.5px] text-stone-700"
+        >
+          <ShieldCheck className="h-3.5 w-3.5 text-teal-700" />
+          <span className="hidden md:inline">发布前预审</span>
+        </Button>
 
         <div ref={exportRef} className="relative">
           <Button
