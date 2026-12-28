@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { AlertTriangle, BookMarked, Check, Library, Plus, Sparkles, Trash2, X } from 'lucide-react'
+import { EmptyHintBar } from '@/components/layout/EmptyHintBar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { STYLE_PRESETS } from '@/mocks/mockData'
@@ -213,8 +214,42 @@ export function BookSwitcherModal() {
               )
             })}
             {books.length === 0 && (
-              <div className="rounded-lg border border-dashed px-4 py-10 text-center text-xs text-muted-foreground">
-                书架暂无作品，请点击上方「新建作品」或前往「立项」域创建新书。
+              <div className="space-y-2.5">
+                <EmptyHintBar
+                  hintKey="books-list-empty"
+                  message="还没有作品？可先去模板库套用实证骨架，或直接去立项新建作品。"
+                  actions={
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-6 bg-white px-2 text-[10.5px]"
+                        onClick={() => {
+                          useStudioStore.getState().openAssetsTab('templates')
+                          useStudioStore.getState().closeBookSwitcher()
+                        }}
+                      >
+                        去模板库选骨架
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-6 bg-white px-2 text-[10.5px]"
+                        onClick={() => {
+                          useStudioStore.getState().setActiveWorkspaceView('prewriting')
+                          useStudioStore.getState().closeBookSwitcher()
+                        }}
+                      >
+                        去立项新建
+                      </Button>
+                    </>
+                  }
+                />
+                <div className="rounded-lg border border-dashed px-4 py-10 text-center text-xs text-muted-foreground">
+                  书架暂无作品，请点击上方「新建作品」或前往「立项」域创建新书。
+                </div>
               </div>
             )}
           </div>

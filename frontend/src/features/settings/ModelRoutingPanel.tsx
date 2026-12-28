@@ -8,6 +8,7 @@ import {
   type LlmTaskType,
   type ModelProfileSaveInput,
 } from '@/api/modelRouting'
+import { EmptyHintBar } from '@/components/layout/EmptyHintBar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useStudioStore } from '@/store/useStudioStore'
@@ -157,8 +158,14 @@ export function ModelRoutingPanel() {
       {/* 档位列表 */}
       <div className="mt-4 space-y-2.5">
         {profiles.length === 0 ? (
-          <div className="rounded-lg border border-dashed px-4 py-6 text-center text-xs text-muted-foreground">
-            尚未添加自定义模型档位，当前所有任务默认跟随上方 BYOK 配置。点击「新增档位」开始配置。
+          <div className="space-y-2.5">
+            <EmptyHintBar
+              hintKey="model-profiles-empty"
+              message="可按大纲/初稿/精修配 3 个模型档位，同一聚合站勾选继承默认 URL/Key 即可。"
+            />
+            <div className="rounded-lg border border-dashed px-4 py-6 text-center text-xs text-muted-foreground">
+              尚未添加自定义模型档位，当前所有任务默认跟随上方 BYOK 配置。点击「新增档位」开始配置。
+            </div>
           </div>
         ) : (
           profiles.map((p, idx) => (

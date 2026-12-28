@@ -30,6 +30,7 @@ import {
   type WritingSkillSummary,
 } from '@/api/skills'
 import { DeconstructCardsPanel } from '@/features/prewriting/DeconstructCardsPanel'
+import { EmptyHintBar } from '@/components/layout/EmptyHintBar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { TemplateLibraryPanel } from '@/features/prewriting/TemplateLibraryPanel'
@@ -701,14 +702,31 @@ export function AssetsLibraryView() {
                   当前为 MOCK 模式，请切至 LIVE 模式连接后端以管理真实 writing_skill 资产库。
                 </div>
               ) : skills.length === 0 ? (
-                <div className="rounded-xl border border-dashed bg-card px-6 py-12 text-center">
-                  <Sparkles className="mx-auto h-6 w-6 text-stone-400" />
-                  <p className="mt-2 text-xs font-medium text-stone-700">
-                    暂无 writing_skill 资产
-                  </p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    点击右上角「上传 Skill 包」导入 .md / .txt / .zip 文件，完成后即可在写作台中栏「＋ 挂载 Skill」按槽位绑定。
-                  </p>
+                <div className="space-y-3">
+                  <EmptyHintBar
+                    hintKey="skills-library-empty"
+                    message="还没有 Writing Skill？可从参考库导入拆书包勾选 5 类卡片一键沉淀，或直接新建空白 Skill。"
+                    actions={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-6 bg-white px-2 text-[10.5px]"
+                        onClick={() => setActiveTab('references')}
+                      >
+                        去参考库导入
+                      </Button>
+                    }
+                  />
+                  <div className="rounded-xl border border-dashed bg-card px-6 py-12 text-center">
+                    <Sparkles className="mx-auto h-6 w-6 text-stone-400" />
+                    <p className="mt-2 text-xs font-medium text-stone-700">
+                      暂无 writing_skill 资产
+                    </p>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      点击右上角「上传 Skill 包」导入 .md / .txt / .zip 文件，完成后即可在写作台中栏「＋ 挂载 Skill」按槽位绑定。
+                    </p>
+                  </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
