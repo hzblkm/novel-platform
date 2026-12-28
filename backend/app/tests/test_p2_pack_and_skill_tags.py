@@ -237,3 +237,68 @@ async def test_from_deconstruct_cards_auto_generates_tags_for_long_arc():
     )
     assert "长线样本" in skill["tags"]
     assert len(skill["tags"]) >= 2
+
+
+def test_pack_importer_formats_dict_based_rhythm_beats_cleanly():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "state.json",
+            json.dumps({"book_title": "节拍测试书"}, ensure_ascii=False),
+        )
+        for i in range(1, 5):
+            rhythm = (
+                [
+                    {
+                        "core_content": "危机压境",
+                        "emotion_tone": "紧张压抑",
+                        "beat_detail": "反派携重兵封锁城门，逼迫主角交出密令与证据。",
+                    },
+                    {
+                        "core_content": "绝地反杀",
+                        "emotion_tone": "爽感爆发",
+                        "beat_detail": "主角亮出隐藏底牌当众反转局势，章尾留新悬念。",
+                    },
+                ]
+                if i <= 3
+                else {
+                    "core_content": "余波布局",
+                    "emotion_tone": "悬疑暗流",
+                    "beat_detail": "回收旧线索并抛出更大幕后黑手。",
+                }
+            )
+            zf.writestr(
+                f"chapter_cards/ch_{i:03d}.json",
+                json.dumps(
+                    {
+                        "chapter": i,
+                        "title": f"第{i}章 测试节拍",
+                        "chapter_outline_600": "章节梗概包含反转悬念与高潮兑现。",
+                        "chapter_rhythm": rhythm,
+                        "story_line": "主线推进",
+                        "highlights": [{"core_content": "反转钩子", "emotion_tone": "惊艳"}],
+                    },
+                    ensure_ascii=False,
+                ),
+            )
+
+    result = parse_external_deconstruct_pack("dict_beats.zip", buf.getvalue())
+    cards = result["asset_cards"]
+    assert cards
+
+    for card in cards:
+        for field in ("title", "pattern"):
+            text = card[field]
+            assert "{'core_content'" not in text
+            assert "{'emotion_tone'" not in text
+            assert "{'" not in text
+
+    style_cards = [c for c in cards if c["category"] == "style_fingerprint"]
+    assert any("危机压境" in c["pattern"] and "绝地反杀" in c["pattern"] for c in style_cards)
+
+    opening_cards = [c for c in cards if c["category"] == "opening_formula"]
+    assert len(opening_cards) == 3
+    for c in opening_cards:
+        assert "危机压境（紧张压抑）" in c["pattern"]
+        assert "绝地反杀（爽感爆发）" in c["pattern"]
+        assert " → " in c["pattern"]

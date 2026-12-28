@@ -56,6 +56,63 @@ def _safe_parse_json(text: str) -> Any:
         return None
 
 
+_BEAT_LABEL_KEYS = ("core_content", "name", "label", "title", "summary", "beat")
+_BEAT_TONE_KEYS = ("emotion_tone", "tone", "emotion")
+_BEAT_DETAIL_KEYS = ("beat_detail", "detail", "description")
+
+
+def _first_nonempty_str(data: dict[str, Any], keys: tuple[str, ...]) -> str:
+    for key in keys:
+        val = data.get(key)
+        if isinstance(val, str):
+            stripped = val.strip()
+            if stripped:
+                return stripped
+    return ""
+
+
+def _extract_beat_label(item: Any) -> str:
+    """Extract a short human-readable rhythm/beat label without emitting dict repr."""
+    if item is None:
+        return ""
+    if isinstance(item, str):
+        return item.strip()
+    if isinstance(item, dict):
+        label = _first_nonempty_str(item, _BEAT_LABEL_KEYS)
+        if label:
+            return label
+        for val in item.values():
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+        return ""
+    if isinstance(item, list):
+        parts = [_extract_beat_label(el) for el in item]
+        return " → ".join(p for p in parts if p)
+    return str(item).strip()
+
+
+def _format_beat_item(item: Any, *, max_detail_len: int = 40) -> str:
+    """Format a beat/rhythm field (str, dict, or list) into readable Chinese text."""
+    if item is None:
+        return ""
+    if isinstance(item, str):
+        return item.strip()
+    if isinstance(item, dict):
+        core = _extract_beat_label(item)
+        tone = _first_nonempty_str(item, _BEAT_TONE_KEYS)
+        detail = _first_nonempty_str(item, _BEAT_DETAIL_KEYS)
+        if len(detail) > max_detail_len:
+            detail = detail[:max_detail_len].rstrip("，。；、 ") + "…"
+        head = f"{core}（{tone}）" if (core and tone) else (core or tone)
+        if head and detail and detail != core:
+            return f"{head}：{detail}"
+        return head or detail
+    if isinstance(item, list):
+        parts = [_format_beat_item(el, max_detail_len=max_detail_len) for el in item]
+        return " → ".join(p for p in parts if p)
+    return str(item).strip()
+
+
 def _extract_chapter_num(path_str: str, data: dict[str, Any], fallback: int) -> int:
     raw_num = data.get("chapter") or data.get("chapter_num") or data.get("num")
     if isinstance(raw_num, int) and raw_num > 0:
@@ -206,13 +263,19 @@ def parse_external_deconstruct_pack(
         ch_num = _extract_chapter_num(str(raw.get("_rel_path") or ""), raw, idx)
         title = str(raw.get("title") or f"第{ch_num}章").strip()
         outline = str(raw.get("chapter_outline_600") or "").strip()
-        rhythm = str(raw.get("chapter_rhythm") or "").strip()
-        story_line = str(raw.get("story_line") or "").strip()
+        raw_rhythm = raw.get("chapter_rhythm")
+        rhythm_labels = (
+            [lbl for item in raw_rhythm if (lbl := _extract_beat_label(item))]
+            if isinstance(raw_rhythm, list)
+            else ([lbl] if (lbl := _extract_beat_label(raw_rhythm)) else [])
+        )
+        rhythm = _format_beat_item(raw_rhythm)
+        story_line = _format_beat_item(raw.get("story_line"))
         highlights_raw = raw.get("highlights")
         highlights = (
-            [str(h).strip() for h in highlights_raw if str(h).strip()][:8]
+            [text for h in highlights_raw if (text := _format_beat_item(h))][:8]
             if isinstance(highlights_raw, list)
-            else ([str(highlights_raw).strip()] if highlights_raw else [])
+            else ([text] if (text := _format_beat_item(highlights_raw)) else [])
         )
         normalized_chapters.append(
             {
@@ -220,6 +283,7 @@ def parse_external_deconstruct_pack(
                 "title": title,
                 "outline": outline,
                 "rhythm": rhythm,
+                "rhythm_labels": rhythm_labels,
                 "story_line": story_line,
                 "highlights": highlights,
             }
@@ -287,8 +351,8 @@ def parse_external_deconstruct_pack(
 
     for ch in normalized_chapters:
         cnum = ch["chapter_num"]
-        if ch["rhythm"]:
-            rhythm_counter[ch["rhythm"][:24]] += 1
+        for lbl in ch["rhythm_labels"]:
+            rhythm_counter[lbl[:24]] += 1
         blob = " ".join([ch["title"], ch["outline"], ch["rhythm"], ch["story_line"], *ch["highlights"]])
         if any(k in blob for k in ("钩子", "悬念", "断章", "反转", "真相", "密令", "危机")):
             hook_chapters.append(cnum)
