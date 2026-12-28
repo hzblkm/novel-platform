@@ -369,32 +369,86 @@ async def delete_skill(
     return {"skill_id": skill_id, "deleted": True, "detached_books": detached}
 
 
+async def validate_and_resolve_skill_overrides(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    skill_overrides: dict[str, Any] | None,
+) -> tuple[dict[str, str | None], dict[str, dict[str, Any] | None]]:
+    """Validate chapter-only temporary skill_overrides against workspace tenancy & slot rules.
+
+    Returns (normalized_id_map, resolved_row_map) without mutating books.writing_skill_slots.
+    """
+    if not skill_overrides:
+        return {}, {}
+
+    normalized_ids: dict[str, str | None] = {}
+    resolved_rows: dict[str, dict[str, Any] | None] = {}
+    for raw_slot, raw_skill_id in skill_overrides.items():
+        slot_name = str(raw_slot or "").strip()
+        if slot_name not in VALID_SLOTS:
+            raise ApiError(
+                f"无效槽位：{raw_slot}（仅允许 {', '.join(VALID_SLOTS)}）",
+                status_code=400,
+                code="INVALID_SKILL_SLOT",
+            )
+        if raw_skill_id is None or str(raw_skill_id).strip() == "":
+            normalized_ids[slot_name] = None
+            resolved_rows[slot_name] = None
+            continue
+        sid = str(raw_skill_id).strip()
+        skill_row = await get_skill(store, workspace_id=workspace_id, skill_id=sid)
+        if str(skill_row["slot"]) != slot_name:
+            raise ApiError(
+                f"Skill「{skill_row['name']}」归属槽位为 {skill_row['slot']}，不能临时覆盖到 {slot_name}",
+                status_code=400,
+                code="SKILL_SLOT_MISMATCH",
+            )
+        normalized_ids[slot_name] = sid
+        resolved_rows[slot_name] = skill_row
+    return normalized_ids, resolved_rows
+
+
 async def load_book_writing_skills(
-    store: StateStore, *, workspace_id: str, book_id: str
+    store: StateStore,
+    *,
+    workspace_id: str,
+    book_id: str,
+    skill_overrides: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Return active slot -> full writing_skill dict for pipeline injection."""
+    """Return active slot -> full writing_skill dict for pipeline injection.
+
+    Optional `skill_overrides` applies in-memory chapter-only overrides without
+    ever mutating `books.writing_skill_slots`.
+    """
     row = await store.fetch_one(
         "SELECT to_jsonb(books)->'writing_skill_slots' AS slots "
         "FROM books WHERE id = :id AND workspace_id = :ws",
         {"id": book_id, "ws": workspace_id},
     )
-    if row is None:
-        return {}
-    raw_slots = _parse_json_obj(row.get("slots"))
-    if not raw_slots:
-        return {}
-
     result: dict[str, dict[str, Any]] = {}
-    for slot_name in VALID_SLOTS:
-        sid = raw_slots.get(slot_name)
-        if not sid:
-            continue
-        skill_row = await store.fetch_one(
-            "SELECT * FROM writing_skills WHERE id = :id AND workspace_id = :ws",
-            {"id": str(sid), "ws": workspace_id},
+    if row is not None:
+        raw_slots = _parse_json_obj(row.get("slots"))
+        for slot_name in VALID_SLOTS:
+            sid = raw_slots.get(slot_name)
+            if not sid:
+                continue
+            skill_row = await store.fetch_one(
+                "SELECT * FROM writing_skills WHERE id = :id AND workspace_id = :ws",
+                {"id": str(sid), "ws": workspace_id},
+            )
+            if skill_row is not None:
+                result[slot_name] = dict(skill_row)
+
+    if skill_overrides:
+        _, override_rows = await validate_and_resolve_skill_overrides(
+            store, workspace_id=workspace_id, skill_overrides=skill_overrides
         )
-        if skill_row is not None:
-            result[slot_name] = dict(skill_row)
+        for slot_name, override_row in override_rows.items():
+            if override_row is None:
+                result.pop(slot_name, None)
+            else:
+                result[slot_name] = dict(override_row)
     return result
 
 
@@ -405,9 +459,10 @@ async def resolve_effective_style_metrics(
     book_id: str,
     mounted_skills: dict[str, dict[str, Any]] | None = None,
     active_profile: Any | None = None,
+    skill_overrides: dict[str, Any] | None = None,
 ) -> tuple[StyleMetricsTarget | None, str]:
     """Resolve active StyleMetricsTarget with strict priority:
-    1) mounted `prose_dialogue` writing_skill.metadata.style_metrics
+    1) effective `prose_dialogue` writing_skill.metadata.style_metrics (chapter override > book default)
     2) bound TrendStyleProfile empirical chapter_rhythm fallback
     3) None (zero regression when unconfigured)
     """
@@ -415,7 +470,10 @@ async def resolve_effective_style_metrics(
         mounted_skills
         if mounted_skills is not None
         else await load_book_writing_skills(
-            store, workspace_id=workspace_id, book_id=book_id
+            store,
+            workspace_id=workspace_id,
+            book_id=book_id,
+            skill_overrides=skill_overrides,
         )
     )
     prose_skill = skills_map.get("prose_dialogue")

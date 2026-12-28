@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { rollbackWorkflowApi } from '@/api/pending'
 import type { BookBlueprint, BranchMode } from '@/api/prewriting'
+import type { WritingSkillSlot } from '@/api/skills'
 import {
   bindBookTrendProfile as bindBookTrendProfileApi,
   getTrendProfile,
@@ -167,6 +168,7 @@ interface StudioState {
   // Active Book Workspace State
   volumes: VolumeNode[]
   activeChapterId: string
+  chapterSkillOverrides: Record<string, Partial<Record<WritingSkillSlot, string | null>>>
   factSnapshot: FactSnapshot
   openLoops: OpenLoop[]
   stylePreset: StylePresetId
@@ -232,6 +234,13 @@ interface StudioState {
   closeTitleBlurb: () => void
   openBatchAudit: () => void
   closeBatchAudit: () => void
+  setChapterSkillOverride: (
+    chapterId: string,
+    slot: WritingSkillSlot,
+    skillId: string | null,
+    clearIfMatchesDefault?: boolean
+  ) => void
+  clearChapterSkillOverrides: (chapterId?: string) => void
   applyBatchAuditChapter: (
     chapterId: string,
     revisedContent: string,
@@ -453,29 +462,41 @@ export const useStudioStore = create<StudioState>((set, get) => {
         break
       }
       case 'completed': {
-        set((s) => ({
-          workflowStep: 'completed',
-          workflowLabel: '本章生成并落库完成',
-          workflowProgress: 100,
-          isStreamingDraft: false,
-          lastError: null,
-          workflowCheckpoint: null,
-          pendingRefreshTick: s.pendingRefreshTick + 1,
-          volumes: s.volumes.map((vol) => ({
-            ...vol,
-            chapters: vol.chapters.map((ch) =>
-              ch.id === s.activeChapterId
-                ? {
-                    ...ch,
-                    title: msg.data.chapter_title?.trim() || ch.title,
-                    word_count: msg.data.total_chars,
-                    version: msg.data.version,
-                  }
-                : ch
-            ),
-          })),
-        }))
+        const hadTempOverrides = Boolean(
+          get().chapterSkillOverrides[get().activeChapterId] &&
+            Object.keys(get().chapterSkillOverrides[get().activeChapterId] ?? {}).length > 0
+        )
+        set((s) => {
+          const nextOverrides = { ...s.chapterSkillOverrides }
+          delete nextOverrides[s.activeChapterId]
+          return {
+            workflowStep: 'completed',
+            workflowLabel: '本章生成并落库完成',
+            workflowProgress: 100,
+            isStreamingDraft: false,
+            lastError: null,
+            workflowCheckpoint: null,
+            pendingRefreshTick: s.pendingRefreshTick + 1,
+            chapterSkillOverrides: nextOverrides,
+            volumes: s.volumes.map((vol) => ({
+              ...vol,
+              chapters: vol.chapters.map((ch) =>
+                ch.id === s.activeChapterId
+                  ? {
+                      ...ch,
+                      title: msg.data.chapter_title?.trim() || ch.title,
+                      word_count: msg.data.total_chars,
+                      version: msg.data.version,
+                    }
+                  : ch
+              ),
+            })),
+          }
+        })
         activeStreamHandle = null
+        if (hadTempOverrides) {
+          get().showToast('已按本章临时 Skill 生成，槽位已恢复全书默认', 'success')
+        }
         if (!IS_MOCK_MODE) {
           const st = get()
           const curCh = findChapter(st.volumes, st.activeChapterId)
@@ -586,6 +607,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
     volumes: IS_MOCK_MODE ? initialPrimaryBook.volumes : [],
     activeChapterId: IS_MOCK_MODE ? initialPrimaryBook.activeChapterId : '',
+    chapterSkillOverrides: {},
     factSnapshot: IS_MOCK_MODE ? initialPrimaryBook.factSnapshot : LIVE_EMPTY_SNAPSHOT,
     openLoops: IS_MOCK_MODE ? initialPrimaryBook.openLoops : [],
     stylePreset: IS_MOCK_MODE ? initialPrimaryBook.worldBible.defaultStylePreset : 'fierce_action',
@@ -816,10 +838,13 @@ export const useStudioStore = create<StudioState>((set, get) => {
       if (!IS_MOCK_MODE) {
         window.localStorage.setItem(ACTIVE_CHAPTER_STORAGE_KEY, String(chapter.number))
       }
+      const nextOverrides = { ...state.chapterSkillOverrides }
+      delete nextOverrides[state.activeChapterId]
       set({
         activeChapterId: chapterId,
         activeIssueId: null,
         liveWordCount: chapter.word_count,
+        chapterSkillOverrides: nextOverrides,
       })
       editorBridge?.loadChapterContent(chapter.content)
       if (!IS_MOCK_MODE && state.activeBookId) {
@@ -980,6 +1005,35 @@ export const useStudioStore = create<StudioState>((set, get) => {
     closeTitleBlurb: () => set({ isTitleBlurbOpen: false }),
     openBatchAudit: () => set({ isBatchAuditOpen: true }),
     closeBatchAudit: () => set({ isBatchAuditOpen: false }),
+    setChapterSkillOverride: (chapterId, slot, skillId, clearIfMatchesDefault = false) => {
+      if (!chapterId) return
+      set((state) => {
+        const prevMap = { ...(state.chapterSkillOverrides[chapterId] ?? {}) }
+        if (clearIfMatchesDefault) {
+          delete prevMap[slot]
+        } else {
+          prevMap[slot] = skillId
+        }
+        const nextAll = { ...state.chapterSkillOverrides }
+        if (Object.keys(prevMap).length === 0) {
+          delete nextAll[chapterId]
+        } else {
+          nextAll[chapterId] = prevMap
+        }
+        return { chapterSkillOverrides: nextAll }
+      })
+    },
+    clearChapterSkillOverrides: (chapterId) => {
+      if (!chapterId) {
+        set({ chapterSkillOverrides: {} })
+        return
+      }
+      set((state) => {
+        const nextAll = { ...state.chapterSkillOverrides }
+        delete nextAll[chapterId]
+        return { chapterSkillOverrides: nextAll }
+      })
+    },
     applyBatchAuditChapter: (chapterId, revisedContent, newVersion, newWordCount) => {
       const state = get()
       const nextVolumes = state.volumes.map((vol) => ({
@@ -1027,6 +1081,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         set({
           books: syncedBooks,
           activeBookId: target.id,
+          chapterSkillOverrides: {},
           worldBible: target.worldBible,
           stylePreset: target.worldBible.defaultStylePreset,
           isBookSwitcherOpen: false,
@@ -2182,6 +2237,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         activeIssueId: null,
       })
 
+      const chapterOverrides = state.chapterSkillOverrides[targetChapter.id]
       activeStreamHandle = startChapterGenerationStream({
         bookId: state.activeBookId,
         chapterId: targetChapter.id,
@@ -2189,6 +2245,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
         stylePreset: state.stylePreset,
         targetWordCount: state.targetWordCount,
         instruction: state.instruction,
+        skillOverrides:
+          chapterOverrides && Object.keys(chapterOverrides).length > 0
+            ? chapterOverrides
+            : undefined,
         onEvent: handleWorkflowEvent,
       })
     },
@@ -2220,6 +2280,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
           activeIssueId: null,
           liveWordCount: 0,
         })
+        const chapterOverrides = state.chapterSkillOverrides[activeChapter.id]
         activeStreamHandle = startChapterGenerationStream({
           bookId: state.activeBookId,
           chapterId: activeChapter.id,
@@ -2227,6 +2288,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
           stylePreset: state.stylePreset,
           targetWordCount: state.targetWordCount,
           instruction: state.instruction.trim() || editedOutline.slice(0, 260),
+          skillOverrides:
+            chapterOverrides && Object.keys(chapterOverrides).length > 0
+              ? chapterOverrides
+              : undefined,
           onEvent: handleWorkflowEvent,
         })
         return

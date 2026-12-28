@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -7,6 +7,7 @@ import {
   Flame,
   Play,
   Plus,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
   X,
@@ -43,6 +44,9 @@ export function StylePresetSwitcher() {
   const activeChapterId = useStudioStore((s) => s.activeChapterId)
   const activeBookId = useStudioStore((s) => s.activeBookId)
   const volumes = useStudioStore((s) => s.volumes)
+  const chapterSkillOverrides = useStudioStore((s) => s.chapterSkillOverrides)
+  const setChapterSkillOverride = useStudioStore((s) => s.setChapterSkillOverride)
+  const clearChapterSkillOverrides = useStudioStore((s) => s.clearChapterSkillOverrides)
   const refreshActiveBook = useStudioStore((s) => s.refreshActiveBook)
   const setActiveWorkspaceView = useStudioStore((s) => s.setActiveWorkspaceView)
   const showToast = useStudioStore((s) => s.showToast)
@@ -53,9 +57,15 @@ export function StylePresetSwitcher() {
     .find((c) => c.id === activeChapterId)
 
   const [isSkillSlotOpen, setIsSkillSlotOpen] = useState(false)
+  const [chapterOnlyMode, setChapterOnlyMode] = useState(false)
   const [busySlot, setBusySlot] = useState<WritingSkillSlot | null>(null)
   const [previewBusySlot, setPreviewBusySlot] = useState<WritingSkillSlot | null>(null)
   const [previewResult, setPreviewResult] = useState<SkillPreviewResponse | null>(null)
+
+  useEffect(() => {
+    // 切换章节时同步重置「仅本章生效」勾选，避免误以为仍在临时覆盖态
+    setChapterOnlyMode(false)
+  }, [activeChapterId])
 
   const { data: bookSkills } = useQuery({
     queryKey: ['book-writing-skills', activeBookId],
@@ -69,14 +79,46 @@ export function StylePresetSwitcher() {
     enabled: !IS_MOCK_MODE && isSkillSlotOpen,
   })
 
-  const mountedCount = bookSkills
-    ? WRITING_SKILL_SLOTS.filter((s) => Boolean(bookSkills.slots[s.id])).length
-    : 0
+  const currentChapterOverrides = activeChapterId
+    ? (chapterSkillOverrides[activeChapterId] ?? {})
+    : {}
+  const overrideSlotKeys = Object.keys(currentChapterOverrides) as WritingSkillSlot[]
+  const hasChapterOverrides = overrideSlotKeys.length > 0
+
+  const effectiveMountedCount = WRITING_SKILL_SLOTS.filter((s) => {
+    const hasOverride = Object.prototype.hasOwnProperty.call(
+      currentChapterOverrides,
+      s.id
+    )
+    if (hasOverride) {
+      return Boolean(currentChapterOverrides[s.id])
+    }
+    return Boolean(bookSkills?.slots?.[s.id])
+  }).length
 
   const handleBindSlot = async (
     slot: WritingSkillSlot,
     skillId: string | null
   ) => {
+    if (chapterOnlyMode) {
+      if (!activeChapterId) {
+        showToast('请先选中一个章节再设置单章临时覆盖', 'warning')
+        return
+      }
+      const bookDefaultId = bookSkills?.slots?.[slot]?.id ?? null
+      const matchesDefault = (skillId ?? null) === bookDefaultId
+      setChapterSkillOverride(activeChapterId, slot, skillId, matchesDefault)
+      showToast(
+        matchesDefault
+          ? '已恢复该槽位的全书默认配置'
+          : skillId
+            ? '已设置本章临时 Skill（不修改全书默认）'
+            : '已在本章临时禁用该槽位（不修改全书默认）',
+        'info'
+      )
+      return
+    }
+
     if (!activeBookId || !bookSkills) return
     setBusySlot(slot)
     try {
@@ -88,7 +130,7 @@ export function StylePresetSwitcher() {
       })
       await refreshActiveBook(activeBookId, activeChapter?.number)
       showToast(
-        skillId ? '已挂载 writing_skill 到当前槽位' : '已卸载该槽位 Skill',
+        skillId ? '已挂载 writing_skill 到全书默认槽位' : '已卸载该全书默认槽位 Skill',
         'success'
       )
     } catch (err) {
@@ -171,14 +213,23 @@ export function StylePresetSwitcher() {
           onClick={() => setIsSkillSlotOpen((v) => !v)}
           className={cn(
             'ml-1 inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
-            isSkillSlotOpen || mountedCount > 0
-              ? 'border-teal-600 bg-teal-50 text-teal-900'
-              : 'border-dashed border-border bg-background/60 text-stone-600 hover:border-stone-500 hover:text-stone-900'
+            hasChapterOverrides
+              ? 'border-amber-500 bg-amber-50 text-amber-950'
+              : isSkillSlotOpen || effectiveMountedCount > 0
+                ? 'border-teal-600 bg-teal-50 text-teal-900'
+                : 'border-dashed border-border bg-background/60 text-stone-600 hover:border-stone-500 hover:text-stone-900'
           )}
           title="挂载 3 槽位 writing_skill（优先级低于世界观与 15 维快照）"
         >
           <Plus className="h-3.5 w-3.5" />
-          <span>挂载 Skill{mountedCount > 0 ? ` (${mountedCount}/3)` : ''}</span>
+          <span>
+            挂载 Skill
+            {hasChapterOverrides
+              ? ` (${effectiveMountedCount}/3 · 本章临时)`
+              : effectiveMountedCount > 0
+                ? ` (${effectiveMountedCount}/3)`
+                : ''}
+          </span>
         </button>
       </div>
 
@@ -221,6 +272,39 @@ export function StylePresetSwitcher() {
             </span>
           </div>
 
+          {!IS_MOCK_MODE && (
+            <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-amber-200/90 bg-amber-50/60 px-2.5 py-1.5">
+              <label
+                htmlFor="chk-skill-chapter-only"
+                className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-amber-950"
+              >
+                <input
+                  id="chk-skill-chapter-only"
+                  type="checkbox"
+                  checked={chapterOnlyMode}
+                  onChange={(e) => setChapterOnlyMode(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-amber-400 text-amber-600"
+                />
+                <span>仅本章生效（不修改全书默认）</span>
+              </label>
+              {hasChapterOverrides && activeChapterId && (
+                <button
+                  id="btn-reset-chapter-skill-overrides"
+                  type="button"
+                  onClick={() => {
+                    clearChapterSkillOverrides(activeChapterId)
+                    setChapterOnlyMode(false)
+                    showToast('已恢复全书默认 Skill 槽位配置', 'success')
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-400 bg-white px-2 py-0.5 text-[10.5px] font-medium text-amber-900 hover:bg-amber-100"
+                >
+                  <RotateCcw className="h-2.5 w-2.5" />
+                  恢复全书默认
+                </button>
+              )}
+            </div>
+          )}
+
           {IS_MOCK_MODE ? (
             <div className="mt-2.5 rounded-md border border-dashed px-3 py-4 text-center text-[11px] text-muted-foreground">
               MOCK 模式下仅展示占位，请切至 LIVE 模式挂载与试写真实 Skill。
@@ -228,30 +312,51 @@ export function StylePresetSwitcher() {
           ) : (
             <div className="mt-2.5 space-y-2.5">
               {WRITING_SKILL_SLOTS.map((slotMeta) => {
-                const mounted = bookSkills?.slots?.[slotMeta.id] ?? null
+                const bookDefault = bookSkills?.slots?.[slotMeta.id] ?? null
+                const hasSlotOverride = Object.prototype.hasOwnProperty.call(
+                  currentChapterOverrides,
+                  slotMeta.id
+                )
+                const effectiveId = hasSlotOverride
+                  ? (currentChapterOverrides[slotMeta.id] ?? null)
+                  : (bookDefault?.id ?? null)
                 const candidates = allSkills.filter((s) => s.slot === slotMeta.id)
+                const effectiveSkill = effectiveId
+                  ? (candidates.find((c) => c.id === effectiveId) ??
+                    (bookDefault?.id === effectiveId ? bookDefault : null))
+                  : null
                 const isBusy = busySlot === slotMeta.id
                 const isPreviewing = previewBusySlot === slotMeta.id
                 return (
                   <div
                     key={slotMeta.id}
-                    className="rounded-lg border bg-background/70 p-2.5"
+                    className={cn(
+                      'rounded-lg border p-2.5',
+                      hasSlotOverride
+                        ? 'border-amber-400 bg-amber-50/40'
+                        : 'bg-background/70'
+                    )}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div>
+                      <div className="flex items-center gap-1.5">
                         <span className="text-[11.5px] font-semibold text-stone-900">
                           {slotMeta.label}
                         </span>
-                        <span className="ml-1.5 font-mono text-[9.5px] text-muted-foreground">
+                        <span className="font-mono text-[9.5px] text-muted-foreground">
                           {slotMeta.id}
                         </span>
+                        {hasSlotOverride && (
+                          <Badge variant="amber" className="text-[9px]">
+                            本章临时
+                          </Badge>
+                        )}
                       </div>
-                      {mounted && (
+                      {effectiveSkill && (
                         <div className="flex items-center gap-1">
                           <span className="font-mono text-[10px] text-muted-foreground">
-                            ≈{mounted.token_estimate}t
+                            ≈{effectiveSkill.token_estimate}t
                           </span>
-                          {mounted.is_truncated && (
+                          {effectiveSkill.is_truncated && (
                             <Badge variant="amber" className="text-[9px]">
                               <AlertTriangle className="h-2.5 w-2.5" />
                               截断
@@ -263,11 +368,18 @@ export function StylePresetSwitcher() {
                     <p className="mt-0.5 text-[10.5px] text-muted-foreground">
                       {slotMeta.hint}
                     </p>
+                    {hasSlotOverride && (
+                      <div className="mt-1.5 rounded bg-amber-100/70 px-2 py-1 text-[10px] text-amber-950">
+                        全书默认：{bookDefault ? bookDefault.name : '未挂载'} → 本章临时：
+                        <strong>{effectiveSkill ? effectiveSkill.name : '本章禁用'}</strong>
+                      </div>
+                    )}
                     <div className="mt-2 flex items-center gap-1.5">
                       <select
+                        id={`select-skill-slot-${slotMeta.id}`}
                         aria-label={`选择 ${slotMeta.label} Skill`}
                         disabled={isBusy || !bookSkills}
-                        value={mounted?.id ?? ''}
+                        value={effectiveId ?? ''}
                         onChange={(e) =>
                           void handleBindSlot(
                             slotMeta.id,
@@ -276,21 +388,25 @@ export function StylePresetSwitcher() {
                         }
                         className="h-7 min-w-0 flex-1 rounded border border-input bg-card px-2 text-[11px] text-stone-900"
                       >
-                        <option value="">（未挂载 · 使用默认管线）</option>
+                        <option value="">
+                          {chapterOnlyMode
+                            ? '（本章临时禁用该槽位）'
+                            : '（未挂载 · 使用默认管线）'}
+                        </option>
                         {candidates.map((c) => (
                           <option key={c.id} value={c.id}>
                             {c.name}（≈{c.token_estimate} tok）
                           </option>
                         ))}
                       </select>
-                      {mounted && (
+                      {effectiveSkill && (
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
                           className="h-7 shrink-0 px-2 text-[10.5px]"
                           disabled={isPreviewing}
-                          onClick={() => void handlePreview(slotMeta.id, mounted.id)}
+                          onClick={() => void handlePreview(slotMeta.id, effectiveSkill.id)}
                         >
                           <Play className="h-3 w-3" />
                           {isPreviewing ? '试写中…' : '试写预览'}

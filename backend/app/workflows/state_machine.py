@@ -106,10 +106,21 @@ async def create_workflow(
     kind: str = "write_next_chapter",
     hint: str = "",
     auto_confirm: bool = False,
+    skill_overrides: dict[str, str | None] | None = None,
 ) -> dict[str, Any]:
     import json
 
     initial_artifacts: dict[str, Any] = {"hint": hint, "auto_confirm": auto_confirm}
+    if skill_overrides:
+        from app.modules.skills.service import validate_and_resolve_skill_overrides
+
+        normalized_overrides, _ = await validate_and_resolve_skill_overrides(
+            store,
+            workspace_id=workspace_id,
+            skill_overrides=skill_overrides,
+        )
+        if normalized_overrides:
+            initial_artifacts["skill_overrides"] = normalized_overrides
     if kind != "create_book_outline" and chapter_num > 0:
         initial_artifacts["pre_write_snapshot"] = await capture_pre_write_snapshot(
             store,

@@ -819,6 +819,7 @@ export function startChapterGenerationStream(params: {
   stylePreset: StylePresetId
   targetWordCount?: number
   instruction: string
+  skillOverrides?: Record<string, string | null>
   onEvent: (msg: SSEEventMessage) => void
 }): WorkflowStreamHandle {
   if (IS_MOCK_MODE) {
@@ -853,8 +854,14 @@ export function startChapterGenerationStream(params: {
     params.bookId
   )}/chapters/${params.chapterNumber}/workflow/start?${startQuery.toString()}`
 
+  const hasOverrides =
+    params.skillOverrides && Object.keys(params.skillOverrides).length > 0
+
   apiJson<WorkflowStartResponse>(startUrl, {
     method: 'POST',
+    ...(hasOverrides
+      ? { body: JSON.stringify({ skill_overrides: params.skillOverrides }) }
+      : {}),
     signal: conn.abortController.signal,
   })
     .then(({ workflow_id }) => {

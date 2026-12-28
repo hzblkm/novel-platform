@@ -1,7 +1,7 @@
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Path
+from fastapi import APIRouter, Body, Path
 from pydantic import BaseModel, Field
 
 from app.core.deps import QueueDep, StoreDep, TenantDep, VersionDep
@@ -12,6 +12,14 @@ from app.schemas.api import ChapterUpdate, SnapshotUpdate, WorkflowStartResponse
 from app.workflows.state_machine import create_workflow
 
 router = APIRouter(prefix="/api/v1", tags=["chapters"])
+
+
+class WorkflowStartPayload(BaseModel):
+    skill_overrides: dict[str, str | None] | None = None
+
+
+class ChapterReviewRunPayload(BaseModel):
+    skill_overrides: dict[str, str | None] | None = None
 
 
 @router.post(
@@ -27,6 +35,7 @@ async def start_chapter_workflow(
     tenant: TenantDep,
     hint: str = "",
     auto_confirm: bool = False,
+    payload: WorkflowStartPayload | None = Body(default=None),
 ) -> Any:
     workflow = await create_workflow(
         store,
@@ -38,6 +47,7 @@ async def start_chapter_workflow(
         kind="write_next_chapter",
         hint=hint,
         auto_confirm=auto_confirm,
+        skill_overrides=payload.skill_overrides if payload else None,
     )
     return {"workflow_id": workflow["id"], "status": workflow["status"]}
 
@@ -179,6 +189,7 @@ async def rerun_chapter_review(
     num: Annotated[int, Path(gt=0)],
     store: StoreDep,
     tenant: TenantDep,
+    payload: ChapterReviewRunPayload | None = Body(default=None),
 ) -> dict[str, Any]:
     """Deterministically rerun Layer-1 gates, deslop scan and profile style metrics."""
     from datetime import datetime, timezone
@@ -331,6 +342,7 @@ async def rerun_chapter_review(
         workspace_id=tenant.workspace_id,
         book_id=str(book_id),
         active_profile=active_profile,
+        skill_overrides=payload.skill_overrides if payload else None,
     )
     style_drift_report = evaluate_style_drift(
         body, eff_target, source_label=eff_source
@@ -512,6 +524,7 @@ class BatchAuditRequest(BaseModel):
     chapter_ids: list[UUID] = Field(default_factory=list)
     mode: Literal["scan_only", "deslop_rewrite"] = "scan_only"
     deslop_skill_id: UUID | None = None
+    skill_overrides: dict[str, str | None] | None = None
     normalize_format: bool = True
 
 
@@ -534,5 +547,6 @@ async def batch_audit_chapters_endpoint(
         chapter_ids=[str(cid) for cid in payload.chapter_ids],
         mode=payload.mode,
         deslop_skill_id=str(payload.deslop_skill_id) if payload.deslop_skill_id else None,
+        skill_overrides=payload.skill_overrides,
         normalize_format=payload.normalize_format,
     )

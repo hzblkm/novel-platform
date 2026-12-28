@@ -78,8 +78,8 @@ export function VolumeChapterTree() {
     }
   }
 
-  const toggleVolume = (volId: string) => {
-    setCollapsedVols((prev) => ({ ...prev, [volId]: !prev[volId] }))
+  const toggleVolume = (volId: string, currentCollapsed: boolean) => {
+    setCollapsedVols((prev) => ({ ...prev, [volId]: !currentCollapsed }))
   }
 
   const formatChapterLabel = (num: number, title: string) => {
@@ -161,7 +161,7 @@ export function VolumeChapterTree() {
               <div className="group flex items-center justify-between gap-1 rounded-md px-1.5 py-1 hover:bg-muted/80">
                 <button
                   type="button"
-                  onClick={() => toggleVolume(vol.id)}
+                  onClick={() => toggleVolume(vol.id, isCollapsed)}
                   className={cn(
                     'flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs font-medium',
                     isArchived ? 'text-stone-400' : 'text-stone-700'

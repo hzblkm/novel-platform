@@ -452,8 +452,15 @@ async def rag_retrieve_node(ctx: PipelineContext) -> None:
         ctx.artifacts.pop("profile_draft_slice", None)
         ctx.artifacts.pop("trend_profile_meta", None)
 
+    raw_skill_overrides = ctx.artifacts.get("skill_overrides")
+    skill_overrides = (
+        raw_skill_overrides if isinstance(raw_skill_overrides, dict) and raw_skill_overrides else None
+    )
     mounted_skills = await load_book_writing_skills(
-        ctx.store, workspace_id=ctx.workspace_id, book_id=ctx.book_id
+        ctx.store,
+        workspace_id=ctx.workspace_id,
+        book_id=ctx.book_id,
+        skill_overrides=skill_overrides,
     )
     if mounted_skills:
         rendered_slices: dict[str, str] = {}

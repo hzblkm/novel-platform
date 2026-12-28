@@ -320,6 +320,7 @@ async def run_batch_deslop_audit(
     chapter_ids: list[str] | None = None,
     mode: str = "scan_only",
     deslop_skill_id: str | None = None,
+    skill_overrides: dict[str, str | None] | None = None,
     normalize_format: bool = True,
 ) -> dict[str, Any]:
     """Run read-only pre-publish batch deslop audit & optional AI rewrite preview."""
@@ -389,9 +390,12 @@ async def run_batch_deslop_audit(
     if not selected_rows:
         raise ApiError("未找到可预审的章节", status_code=400, code="BATCH_AUDIT_NO_CHAPTERS")
 
-    # Resolve deslop_polish writing_skill (explicit override > book mounted slot)
+    # Resolve deslop_polish writing_skill (explicit deslop_skill_id > skill_overrides > book mounted slot)
     mounted_skills = await load_book_writing_skills(
-        store, workspace_id=workspace_id, book_id=book_id
+        store,
+        workspace_id=workspace_id,
+        book_id=book_id,
+        skill_overrides=skill_overrides,
     )
     deslop_skill: dict[str, Any] | None = None
     if deslop_skill_id:
