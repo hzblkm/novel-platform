@@ -43,9 +43,59 @@ def _parse_json_obj(raw: Any) -> dict[str, Any]:
     return {}
 
 
+MAX_SKILL_TAGS = 10
+_CARD_TAG_LABELS: dict[str, str] = {
+    "style_fingerprint": "文风指纹",
+    "opening_formula": "开篇公式",
+    "suspense_hooks": "悬念钩子",
+    "character_frames": "角色框架",
+    "payoff_beats": "爽点节拍",
+}
+
+
+def normalize_skill_tags(raw_tags: Any) -> list[str]:
+    """Clean, deduplicate and cap writing_skill metadata tags (max 10)."""
+    if raw_tags is None:
+        return []
+    if isinstance(raw_tags, str):
+        items = [t.strip() for t in raw_tags.replace("，", ",").replace("、", ",").split(",")]
+    elif isinstance(raw_tags, (list, tuple, set)):
+        items = [str(t or "").strip() for t in raw_tags]
+    else:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        clean = item.strip()[:24]
+        if not clean:
+            continue
+        key = clean.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(clean)
+        if len(out) >= MAX_SKILL_TAGS:
+            break
+    return out
+
+
+def suggest_tags_from_cards(cards: list[dict[str, Any]], sample_scope: str) -> list[str]:
+    """Generate 2-3 concise default tags from selected deconstruct cards & scope."""
+    tags: list[str] = ["长线样本" if sample_scope == "long_arc" else "开书层"]
+    for c in cards:
+        cat = str(c.get("category") or "")
+        label = _CARD_TAG_LABELS.get(cat)
+        if label and label not in tags:
+            tags.append(label)
+        if len(tags) >= 3:
+            break
+    return normalize_skill_tags(tags)
+
+
 def serialize_skill(row: dict[str, Any], *, include_content: bool = True) -> dict[str, Any]:
     content = str(row.get("content") or "")
     meta = _parse_json_obj(row.get("metadata"))
+    tags = normalize_skill_tags(meta.get("tags"))
     raw_metrics = meta.get("style_metrics")
     style_metrics_dict: dict[str, Any] | None = None
     style_metrics_label = ""
@@ -70,6 +120,7 @@ def serialize_skill(row: dict[str, Any], *, include_content: bool = True) -> dic
         "is_truncated": bool(row.get("is_truncated") or False),
         "excerpt": content[:240],
         "metadata": meta,
+        "tags": tags,
         "style_metrics": style_metrics_dict,
         "style_metrics_label": style_metrics_label,
         "version": int(row.get("version") or 1),
@@ -88,6 +139,8 @@ async def list_skills(
     *,
     workspace_id: str,
     slot: str | None = None,
+    tag: str | None = None,
+    q: str | None = None,
 ) -> list[dict[str, Any]]:
     if slot:
         if slot not in VALID_SLOTS:
@@ -103,7 +156,24 @@ async def list_skills(
             "ORDER BY updated_at DESC, created_at DESC",
             {"ws": workspace_id},
         )
-    return [serialize_skill(r, include_content=False) for r in rows]
+    items = [serialize_skill(r, include_content=False) for r in rows]
+    clean_tag = (tag or "").strip().lower()
+    clean_q = (q or "").strip().lower()
+    if clean_tag:
+        items = [
+            it
+            for it in items
+            if any(str(t).lower() == clean_tag for t in (it.get("tags") or []))
+        ]
+    if clean_q:
+        items = [
+            it
+            for it in items
+            if clean_q in str(it.get("name") or "").lower()
+            or clean_q in str(it.get("description") or "").lower()
+            or any(clean_q in str(t).lower() for t in (it.get("tags") or []))
+        ]
+    return items
 
 
 async def get_skill(
@@ -156,6 +226,56 @@ async def create_skill_from_parsed(
     return serialize_skill(dict(row), include_content=True)
 
 
+async def create_skill_inline(
+    store: StateStore,
+    *,
+    workspace_id: str,
+    user_id: str,
+    name: str,
+    slot: str,
+    content: str,
+    description: str = "",
+    tags: list[str] | None = None,
+    style_metrics: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Create a writing_skill directly from inline JSON editor input (no file upload)."""
+    from app.modules.skills.parser import parse_uploaded_skill
+
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise ApiError("Skill 名称不能为空", status_code=400, code="INVALID_SKILL_NAME")
+    clean_slot = (slot or "").strip()
+    if clean_slot not in VALID_SLOTS:
+        raise ApiError(f"无效槽位：{slot}", status_code=400, code="INVALID_SKILL_SLOT")
+    clean_content = (content or "").strip()
+    if not clean_content:
+        raise ApiError("Skill 正文内容不能为空", status_code=400, code="SKILL_EMPTY_CONTENT")
+
+    parsed = parse_uploaded_skill(
+        "inline_skill.md",
+        clean_content.encode("utf-8"),
+        explicit_slot=clean_slot,
+        explicit_name=clean_name[:120],
+        explicit_description=(description or "").strip()[:300] or None,
+    )
+    extra_meta: dict[str, Any] = {
+        "source": "inline_editor",
+        "tags": normalize_skill_tags(tags),
+    }
+    if style_metrics:
+        validated = StyleMetricsTarget.model_validate(style_metrics)
+        if not validated.is_empty():
+            extra_meta["style_metrics"] = validated.model_dump()
+
+    return await create_skill_from_parsed(
+        store,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        parsed=parsed,
+        extra_metadata=extra_meta,
+    )
+
+
 async def create_skill_from_deconstruct_cards(
     store: StateStore,
     *,
@@ -169,6 +289,7 @@ async def create_skill_from_deconstruct_cards(
     sample_scope: str = "opening_only",
     sample_chapter_count: int | None = None,
     known_names: list[str] | None = None,
+    tags: list[str] | None = None,
 ) -> dict[str, Any]:
     """Assemble selected quantitative deconstruct cards into a de-named SKILL.md and persist."""
     from app.modules.skills.parser import parse_uploaded_skill
@@ -238,15 +359,23 @@ async def create_skill_from_deconstruct_cards(
         explicit_name=name.strip(),
         explicit_description=description.strip() or None,
     )
+    final_scope = (
+        "long_arc"
+        if (effective_scope == "long_arc" or (effective_count or 0) > 30)
+        else "opening_only"
+    )
+    clean_tags = normalize_skill_tags(tags)
+    if not clean_tags:
+        clean_tags = suggest_tags_from_cards(sanitized_cards, final_scope)
+
     extra_meta: dict[str, Any] = {
         "source": "deconstruct_cards",
         "source_kit_id": kit_id,
-        "sample_scope": "long_arc"
-        if (effective_scope == "long_arc" or (effective_count or 0) > 30)
-        else "opening_only",
+        "sample_scope": final_scope,
         "sample_chapter_count": effective_count,
         "card_ids": [c["id"] for c in sanitized_cards if c.get("id")],
         "card_categories": sorted({c["category"] for c in sanitized_cards if c.get("category")}),
+        "tags": clean_tags,
     }
     if merged_style_metrics:
         extra_meta["style_metrics"] = merged_style_metrics
@@ -271,6 +400,8 @@ async def update_skill(
     description: str | None = None,
     style_metrics: dict[str, Any] | None = None,
     style_metrics_provided: bool = False,
+    tags: list[str] | None = None,
+    tags_provided: bool = False,
 ) -> dict[str, Any]:
     existing = await get_skill(store, workspace_id=workspace_id, skill_id=skill_id)
     updates: dict[str, Any] = {}
@@ -286,16 +417,19 @@ async def update_skill(
         updates["slot"] = clean_slot
     if description is not None:
         updates["description"] = description.strip()[:300]
-    if style_metrics_provided:
+    if style_metrics_provided or tags_provided:
         meta = _parse_json_obj(existing.get("metadata"))
-        if style_metrics is None:
-            meta.pop("style_metrics", None)
-        else:
-            validated = StyleMetricsTarget.model_validate(style_metrics)
-            if validated.is_empty():
+        if style_metrics_provided:
+            if style_metrics is None:
                 meta.pop("style_metrics", None)
             else:
-                meta["style_metrics"] = validated.model_dump()
+                validated = StyleMetricsTarget.model_validate(style_metrics)
+                if validated.is_empty():
+                    meta.pop("style_metrics", None)
+                else:
+                    meta["style_metrics"] = validated.model_dump()
+        if tags_provided:
+            meta["tags"] = normalize_skill_tags(tags)
         updates["metadata"] = json.dumps(meta, ensure_ascii=False)
     if not updates:
         return serialize_skill(existing, include_content=True)

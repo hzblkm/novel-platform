@@ -51,6 +51,7 @@ export interface WritingSkillSummary {
   is_truncated: boolean
   excerpt: string
   metadata: Record<string, unknown>
+  tags?: string[]
   style_metrics?: StyleMetricsTarget | null
   style_metrics_label?: string
   version: number
@@ -118,10 +119,34 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export async function listWritingSkillsApi(
-  slot?: WritingSkillSlot
+  slotOrParams?:
+    | WritingSkillSlot
+    | { slot?: WritingSkillSlot; tag?: string; q?: string }
 ): Promise<WritingSkillSummary[]> {
-  const qs = slot ? `?slot=${encodeURIComponent(slot)}` : ''
+  const sp = new URLSearchParams()
+  if (typeof slotOrParams === 'string') {
+    sp.set('slot', slotOrParams)
+  } else if (slotOrParams) {
+    if (slotOrParams.slot) sp.set('slot', slotOrParams.slot)
+    if (slotOrParams.tag?.trim()) sp.set('tag', slotOrParams.tag.trim())
+    if (slotOrParams.q?.trim()) sp.set('q', slotOrParams.q.trim())
+  }
+  const qs = sp.toString() ? `?${sp.toString()}` : ''
   return apiJson<WritingSkillSummary[]>(`${getApiOrigin()}/api/v1/skills${qs}`)
+}
+
+export async function createWritingSkillInlineApi(payload: {
+  name: string
+  slot: WritingSkillSlot
+  content: string
+  description?: string
+  tags?: string[]
+  style_metrics?: StyleMetricsTarget | null
+}): Promise<WritingSkillSummary> {
+  return apiJson<WritingSkillSummary>(`${getApiOrigin()}/api/v1/skills/create`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
 }
 
 export async function uploadWritingSkillApi(params: {
@@ -155,6 +180,7 @@ export async function updateWritingSkillApi(
     name?: string
     slot?: WritingSkillSlot
     description?: string
+    tags?: string[]
     style_metrics?: StyleMetricsTarget | null
   }
 ): Promise<WritingSkillSummary> {
@@ -226,6 +252,7 @@ export interface CreateSkillFromDeconstructCardsPayload {
   sample_scope?: 'opening_only' | 'long_arc'
   sample_chapter_count?: number
   known_names?: string[]
+  tags?: string[]
   cards: Array<{
     id: string
     category: string
@@ -248,4 +275,57 @@ export async function createSkillFromDeconstructCardsApi(
       body: JSON.stringify(payload),
     }
   )
+}
+
+export interface DeconstructPackImportResponse {
+  source: string
+  filename: string
+  benchmark_title: string
+  sample_chapters: number
+  sample_scope: 'opening_only' | 'long_arc'
+  sample_scope_label: string
+  card_counts: Partial<Record<
+    'style_fingerprint' | 'opening_formula' | 'suspense_hooks' | 'character_frames' | 'payoff_beats',
+    number
+  >>
+  asset_cards: Array<{
+    id: string
+    category: 'style_fingerprint' | 'opening_formula' | 'suspense_hooks' | 'character_frames' | 'payoff_beats'
+    title: string
+    pattern: string
+    evidence_chapters: number[]
+    confidence_scope: 'opening_only' | 'long_arc'
+    suggested_slot: 'outline_rhythm' | 'prose_dialogue' | 'deslop_polish'
+    style_metrics?: StyleMetricsTarget | null
+  }>
+  pack_stats: {
+    chapter_card_files: number
+    story_arc_index_count: number
+    story_arc_md_files: number
+    volume_outline_files: number
+    has_novel_outline: boolean
+    has_state_json: boolean
+    skipped_binary_count: number
+    uncompressed_bytes: number
+  }
+  warnings: string[]
+}
+
+export async function importDeconstructPackApi(
+  file: File
+): Promise<DeconstructPackImportResponse> {
+  const form = new FormData()
+  form.append('file', file)
+  const res = await fetch(`${getApiOrigin()}/api/v1/deconstruct/import-pack`, {
+    method: 'POST',
+    headers: {
+      'X-Workspace-ID': DEFAULT_WORKSPACE_ID,
+    },
+    body: form,
+  })
+  if (!res.ok) {
+    const msg = await parseErrorMessage(res)
+    throw new Error(msg)
+  }
+  return (await res.json()) as DeconstructPackImportResponse
 }

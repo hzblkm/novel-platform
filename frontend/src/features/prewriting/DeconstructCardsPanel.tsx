@@ -226,6 +226,7 @@ export function DeconstructCardsPanel({
         sample_scope: sampleScope,
         sample_chapter_count: sampleChapterCount,
         known_names: benchmarkTitle ? [benchmarkTitle] : [],
+        tags: sampleScope === 'long_arc' ? ['长线样本', '外部拆书'] : ['开书层'],
         cards: selectedCards.map((c) => ({
           id: c.id,
           category: c.category,

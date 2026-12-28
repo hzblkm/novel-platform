@@ -5,23 +5,31 @@ import {
   BookMarked,
   FileText,
   FolderOpen,
+  Plus,
   RefreshCw,
+  Search,
   Sparkles,
+  Tag,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react'
 import type { BookBlueprint } from '@/api/prewriting'
 import {
+  createWritingSkillInlineApi,
   deleteWritingSkillApi,
+  importDeconstructPackApi,
   listWritingSkillsApi,
   PRIORITY_LOCK_LABEL,
   updateWritingSkillApi,
   uploadWritingSkillApi,
   WRITING_SKILL_SLOTS,
+  type DeconstructPackImportResponse,
   type StyleMetricsTarget,
   type WritingSkillSlot,
   type WritingSkillSummary,
 } from '@/api/skills'
+import { DeconstructCardsPanel } from '@/features/prewriting/DeconstructCardsPanel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { TemplateLibraryPanel } from '@/features/prewriting/TemplateLibraryPanel'
@@ -34,10 +42,32 @@ type AssetTab = 'references' | 'templates' | 'skills'
 export function AssetsLibraryView() {
   const [activeTab, setActiveTab] = useState<AssetTab>('templates')
   const [slotFilter, setSlotFilter] = useState<WritingSkillSlot | 'all'>('all')
+  const [tagFilter, setTagFilter] = useState<string>('')
+  const [searchQuery, setSearchQuery] = useState<string>('')
   const [uploadSlot, setUploadSlot] = useState<WritingSkillSlot | ''>('')
   const [uploading, setUploading] = useState(false)
   const [busySkillId, setBusySkillId] = useState<string | null>(null)
   const [editingMetricsId, setEditingMetricsId] = useState<string | null>(null)
+  const [editingTagsId, setEditingTagsId] = useState<string | null>(null)
+  const [tagsDraft, setTagsDraft] = useState<string>('')
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+  const [creatingInline, setCreatingInline] = useState(false)
+  const [inlineDraft, setInlineDraft] = useState<{
+    name: string
+    slot: WritingSkillSlot
+    tags: string
+    description: string
+    content: string
+  }>({
+    name: '',
+    slot: 'prose_dialogue',
+    tags: '',
+    description: '',
+    content: '',
+  })
+  const [importingPack, setImportingPack] = useState(false)
+  const [importedPack, setImportedPack] = useState<DeconstructPackImportResponse | null>(null)
+  const packInputRef = useRef<HTMLInputElement | null>(null)
   const [metricsDraft, setMetricsDraft] = useState<{
     dMin: string
     dMax: string
@@ -133,11 +163,114 @@ export function AssetsLibraryView() {
     isFetching: isLoadingSkills,
     refetch: refetchSkills,
   } = useQuery<WritingSkillSummary[]>({
-    queryKey: ['writing-skills', slotFilter],
+    queryKey: ['writing-skills', slotFilter, tagFilter, searchQuery.trim()],
     queryFn: () =>
-      listWritingSkillsApi(slotFilter === 'all' ? undefined : slotFilter),
+      listWritingSkillsApi({
+        slot: slotFilter === 'all' ? undefined : slotFilter,
+        tag: tagFilter || undefined,
+        q: searchQuery.trim() || undefined,
+      }),
     enabled: !IS_MOCK_MODE && activeTab === 'skills',
   })
+
+  const { data: allSkillsForTags = [] } = useQuery<WritingSkillSummary[]>({
+    queryKey: ['writing-skills', 'all-tags'],
+    queryFn: () => listWritingSkillsApi(),
+    enabled: !IS_MOCK_MODE && activeTab === 'skills',
+  })
+
+  const availableTags = Array.from(
+    new Set(
+      allSkillsForTags.flatMap((sk) => (Array.isArray(sk.tags) ? sk.tags : []))
+    )
+  ).slice(0, 24)
+
+  const handleCreateInlineSkill = async () => {
+    if (!inlineDraft.name.trim() || !inlineDraft.content.trim()) {
+      showToast('请填写 Skill 名称与 Markdown 正文', 'warning')
+      return
+    }
+    if (IS_MOCK_MODE) {
+      showToast('MOCK 模式下不支持新建持久化 Skill，请切至 LIVE 模式', 'info')
+      return
+    }
+    setCreatingInline(true)
+    try {
+      const parsedTags = inlineDraft.tags
+        .split(/[,，、]+/)
+        .map((t) => t.trim())
+        .filter(Boolean)
+      const created = await createWritingSkillInlineApi({
+        name: inlineDraft.name.trim(),
+        slot: inlineDraft.slot,
+        description: inlineDraft.description.trim(),
+        content: inlineDraft.content,
+        tags: parsedTags,
+      })
+      await queryClient.invalidateQueries({ queryKey: ['writing-skills'] })
+      setIsCreateModalOpen(false)
+      setInlineDraft({
+        name: '',
+        slot: 'prose_dialogue',
+        tags: '',
+        description: '',
+        content: '',
+      })
+      showToast(`已新建 Skill「${created.name}」（槽位：${created.slot_label}）`, 'success')
+    } catch (err) {
+      showToast(
+        `新建 Skill 失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setCreatingInline(false)
+    }
+  }
+
+  const handleSaveTags = async (skill: WritingSkillSummary) => {
+    setBusySkillId(skill.id)
+    try {
+      const parsedTags = tagsDraft
+        .split(/[,，、]+/)
+        .map((t) => t.trim())
+        .filter(Boolean)
+      await updateWritingSkillApi(skill.id, skill.version, { tags: parsedTags })
+      await queryClient.invalidateQueries({ queryKey: ['writing-skills'] })
+      setEditingTagsId(null)
+      showToast(`已更新「${skill.name}」标签`, 'success')
+    } catch (err) {
+      showToast(
+        `更新标签失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setBusySkillId(null)
+    }
+  }
+
+  const handleImportPackFile = async (file: File) => {
+    if (IS_MOCK_MODE) {
+      showToast('MOCK 模式下不支持解析外部拆书包，请切至 LIVE 模式', 'info')
+      return
+    }
+    setImportingPack(true)
+    try {
+      const res = await importDeconstructPackApi(file)
+      setImportedPack(res)
+      showToast(
+        `已解析外部拆书包「${res.benchmark_title}」：${res.sample_chapters} 章 · ${res.asset_cards.length} 张离散卡`,
+        'success'
+      )
+    } catch (err) {
+      showToast(
+        `导入拆书包失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setImportingPack(false)
+      if (packInputRef.current) packInputRef.current.value = ''
+    }
+  }
 
   const handleApplyTemplateFromAssets = (
     kitId: string,
@@ -301,14 +434,58 @@ export function AssetsLibraryView() {
                     汇集当前工作区下作品上传的 Markdown / TXT 设定参考文档；完整跨书共享检索与批量上传将在后续迭代开放。
                   </p>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setActiveWorkspaceView('studio')}
-                >
-                  前往作品资料库上传
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={packInputRef}
+                    id="input-import-deconstruct-pack-assets"
+                    type="file"
+                    accept=".zip"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0]
+                      if (f) void handleImportPackFile(f)
+                    }}
+                  />
+                  <Button
+                    id="btn-import-deconstruct-pack-assets"
+                    variant="teal"
+                    size="sm"
+                    disabled={importingPack}
+                    onClick={() => packInputRef.current?.click()}
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    {importingPack ? '解析拆书包中…' : '导入外部拆书包 (.zip)'}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setActiveWorkspaceView('studio')}
+                  >
+                    前往作品资料库上传
+                  </Button>
+                </div>
               </div>
+
+              {importedPack && (
+                <div className="space-y-2">
+                  {importedPack.warnings.length > 0 && (
+                    <div className="rounded-md border border-amber-300 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-950">
+                      {importedPack.warnings.map((w, i) => (
+                        <div key={i}>• {w}</div>
+                      ))}
+                    </div>
+                  )}
+                  <DeconstructCardsPanel
+                    kitId={null}
+                    benchmarkTitle={importedPack.benchmark_title}
+                    cards={importedPack.asset_cards}
+                    cardCounts={importedPack.card_counts}
+                    sampleScope={importedPack.sample_scope}
+                    sampleScopeLabel={importedPack.sample_scope_label}
+                    sampleChapterCount={importedPack.sample_chapters}
+                  />
+                </div>
+              )}
 
               {docsToShow.length === 0 ? (
                 <div className="rounded-xl border border-dashed bg-card px-6 py-12 text-center">
@@ -410,6 +587,15 @@ export function AssetsLibraryView() {
                     }}
                   />
                   <Button
+                    id="btn-open-create-inline-skill"
+                    variant="teal"
+                    size="sm"
+                    onClick={() => setIsCreateModalOpen(true)}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    新建空白 Skill
+                  </Button>
+                  <Button
                     id="btn-upload-writing-skill"
                     size="sm"
                     disabled={uploading}
@@ -430,35 +616,84 @@ export function AssetsLibraryView() {
                 </div>
               </div>
 
-              {/* 槽位筛选 */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setSlotFilter('all')}
-                  className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-                    slotFilter === 'all'
-                      ? 'bg-stone-900 text-stone-50'
-                      : 'bg-muted/70 text-stone-600 hover:bg-muted'
-                  )}
-                >
-                  全部槽位
-                </button>
-                {WRITING_SKILL_SLOTS.map((slot) => (
-                  <button
-                    key={slot.id}
-                    type="button"
-                    onClick={() => setSlotFilter(slot.id)}
-                    className={cn(
-                      'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-                      slotFilter === slot.id
-                        ? 'bg-teal-700 text-white'
-                        : 'bg-muted/70 text-stone-600 hover:bg-muted'
-                    )}
-                  >
-                    {slot.label}
-                  </button>
-                ))}
+              {/* 槽位筛选 + 关键词搜索 + 标签胶囊筛选 */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSlotFilter('all')}
+                      className={cn(
+                        'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                        slotFilter === 'all'
+                          ? 'bg-stone-900 text-stone-50'
+                          : 'bg-muted/70 text-stone-600 hover:bg-muted'
+                      )}
+                    >
+                      全部槽位
+                    </button>
+                    {WRITING_SKILL_SLOTS.map((slot) => (
+                      <button
+                        key={slot.id}
+                        type="button"
+                        onClick={() => setSlotFilter(slot.id)}
+                        className={cn(
+                          'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                          slotFilter === slot.id
+                            ? 'bg-teal-700 text-white'
+                            : 'bg-muted/70 text-stone-600 hover:bg-muted'
+                        )}
+                      >
+                        {slot.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="relative w-56">
+                    <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <input
+                      id="input-search-skills"
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="搜索 Skill 名称 / 标签…"
+                      className="h-8 w-full rounded-md border border-input bg-card pl-7 pr-2 text-xs text-stone-900"
+                    />
+                  </div>
+                </div>
+
+                {availableTags.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Tag className="h-3 w-3 text-muted-foreground" />
+                    <button
+                      type="button"
+                      onClick={() => setTagFilter('')}
+                      className={cn(
+                        'rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors',
+                        !tagFilter
+                          ? 'border-stone-800 bg-stone-900 text-stone-50'
+                          : 'border-border bg-card text-stone-600 hover:bg-muted'
+                      )}
+                    >
+                      全部标签
+                    </button>
+                    {availableTags.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setTagFilter(tagFilter === t ? '' : t)}
+                        className={cn(
+                          'rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors',
+                          tagFilter === t
+                            ? 'border-teal-600 bg-teal-50 text-teal-900'
+                            : 'border-border bg-card text-stone-600 hover:bg-muted'
+                        )}
+                      >
+                        #{t}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {IS_MOCK_MODE ? (
@@ -526,6 +761,55 @@ export function AssetsLibraryView() {
                           <p className="mt-2 line-clamp-3 text-[11px] leading-relaxed text-stone-600">
                             {skill.description || skill.excerpt}
                           </p>
+
+                          {/* 轻量元数据标签展示与编辑 */}
+                          <div className="mt-2 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-1">
+                              {(skill.tags ?? []).map((t) => (
+                                <span
+                                  key={t}
+                                  className="rounded-full border border-stone-200 bg-muted/60 px-1.5 py-0.5 text-[9.5px] font-medium text-stone-700"
+                                >
+                                  #{t}
+                                </span>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (editingTagsId === skill.id) {
+                                    setEditingTagsId(null)
+                                  } else {
+                                    setEditingTagsId(skill.id)
+                                    setTagsDraft((skill.tags ?? []).join(', '))
+                                  }
+                                }}
+                                className="text-[10px] font-medium text-teal-700 hover:underline"
+                              >
+                                {editingTagsId === skill.id ? '收起标签' : '+ 编辑标签'}
+                              </button>
+                            </div>
+                            {editingTagsId === skill.id && (
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="text"
+                                  value={tagsDraft}
+                                  onChange={(e) => setTagsDraft(e.target.value)}
+                                  placeholder="逗号分隔，如：长线样本, 悬念钩子"
+                                  className="h-6 min-w-0 flex-1 rounded border bg-background px-1.5 text-[10.5px]"
+                                />
+                                <Button
+                                  type="button"
+                                  variant="teal"
+                                  size="sm"
+                                  className="h-6 px-2 text-[10px]"
+                                  disabled={isBusy}
+                                  onClick={() => void handleSaveTags(skill)}
+                                >
+                                  保存
+                                </Button>
+                              </div>
+                            )}
+                          </div>
 
                           {skipped.length > 0 && (
                             <p className="mt-1.5 text-[10px] text-amber-800">
@@ -688,6 +972,118 @@ export function AssetsLibraryView() {
           )}
         </div>
       </div>
+      {/* 页内直编新建空白 Skill 弹窗 */}
+      {isCreateModalOpen && (
+        <div
+          id="modal-create-inline-skill"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/45 p-4 backdrop-blur-[1px]"
+          onClick={() => setIsCreateModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl rounded-xl border bg-card p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b pb-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-teal-700" />
+                <h3 className="text-sm font-semibold text-stone-900">新建空白 writing_skill</h3>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setIsCreateModalOpen(false)}
+                aria-label="关闭新建弹窗"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="text-[11px] font-medium text-stone-700">Skill 名称 *</label>
+                  <input
+                    id="input-inline-skill-name"
+                    type="text"
+                    value={inlineDraft.name}
+                    onChange={(e) => setInlineDraft((d) => ({ ...d, name: e.target.value }))}
+                    placeholder="例如：冷硬对话精修卡"
+                    className="mt-1 h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-medium text-stone-700">归属槽位 *</label>
+                  <select
+                    id="select-inline-skill-slot"
+                    value={inlineDraft.slot}
+                    onChange={(e) =>
+                      setInlineDraft((d) => ({
+                        ...d,
+                        slot: e.target.value as WritingSkillSlot,
+                      }))
+                    }
+                    className="mt-1 h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                  >
+                    {WRITING_SKILL_SLOTS.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}（{s.id}）
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-medium text-stone-700">
+                  标签（逗号分隔，最多 10 个）
+                </label>
+                <input
+                  id="input-inline-skill-tags"
+                  type="text"
+                  value={inlineDraft.tags}
+                  onChange={(e) => setInlineDraft((d) => ({ ...d, tags: e.target.value }))}
+                  placeholder="例如：冷硬, 对话流, 悬念钩子"
+                  className="mt-1 h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-medium text-stone-700">
+                  Markdown 正文内容 *
+                </label>
+                <textarea
+                  id="textarea-inline-skill-content"
+                  rows={8}
+                  value={inlineDraft.content}
+                  onChange={(e) => setInlineDraft((d) => ({ ...d, content: e.target.value }))}
+                  placeholder={'# 规则摘要\n- 对话短促有力，避免情绪总结旁白。\n- 章末保留具体危机或信息差钩子。'}
+                  className="mt-1 w-full rounded-md border border-input bg-background p-2.5 font-mono text-xs leading-relaxed"
+                />
+              </div>
+            </div>
+
+            <div className="mt-4 flex justify-end gap-2 border-t pt-3">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsCreateModalOpen(false)}
+                disabled={creatingInline}
+              >
+                取消
+              </Button>
+              <Button
+                id="btn-submit-inline-skill"
+                variant="teal"
+                size="sm"
+                disabled={creatingInline}
+                onClick={() => void handleCreateInlineSkill()}
+              >
+                {creatingInline ? '保存入库中…' : '保存并入库'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
