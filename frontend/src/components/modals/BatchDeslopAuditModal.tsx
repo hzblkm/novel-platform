@@ -23,6 +23,7 @@ import {
   type BatchAuditMode,
   type BatchAuditResponse,
 } from '@/api/batchAudit'
+import { getModelRoutingApi } from '@/api/modelRouting'
 import {
   getBookWritingSkillsApi,
   listWritingSkillsApi,
@@ -56,6 +57,7 @@ export function BatchDeslopAuditModal() {
   const [mode, setMode] = useState<BatchAuditMode>('scan_only')
   const [normalizeFormat, setNormalizeFormat] = useState(true)
   const [selectedSkillId, setSelectedSkillId] = useState<string>('')
+  const [selectedModelProfileId, setSelectedModelProfileId] = useState<string>('')
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<BatchAuditResponse | null>(null)
   const [activeAuditChapterId, setActiveAuditChapterId] = useState<string>('')
@@ -76,6 +78,12 @@ export function BatchDeslopAuditModal() {
     queryKey: ['writing-skills', 'deslop_polish'],
     queryFn: () => listWritingSkillsApi('deslop_polish'),
     enabled: isOpen && !IS_MOCK_MODE,
+  })
+
+  const { data: modelRouting } = useQuery({
+    queryKey: ['settings-model-routing'],
+    queryFn: getModelRoutingApi,
+    enabled: isOpen,
   })
 
   const { data: bookSkills } = useQuery({
@@ -185,6 +193,7 @@ export function BatchDeslopAuditModal() {
           chapter_ids: ids,
           mode,
           deslop_skill_id: selectedSkillId || null,
+          model_profile_id: selectedModelProfileId || null,
           normalize_format: normalizeFormat,
         },
         { bookTitle: worldBible.title, chapters: selectedNodes }
@@ -394,6 +403,32 @@ export function BatchDeslopAuditModal() {
                   ))}
                 </select>
               </div>
+
+              {(modelRouting?.model_profiles?.length ?? 0) > 0 && (
+                <div className="space-y-1">
+                  <label className="block text-[10.5px] font-medium text-stone-600">
+                    改写模型档位（polish_climax）
+                  </label>
+                  <select
+                    id="select-audit-model-profile"
+                    value={selectedModelProfileId}
+                    onChange={(e) => setSelectedModelProfileId(e.target.value)}
+                    className="h-7 w-full rounded-md border border-input bg-card px-2 text-[11px] text-stone-800"
+                  >
+                    <option value="">
+                      跟随精修路由
+                      {modelRouting?.task_routing?.polish_climax
+                        ? `（${modelRouting.model_profiles.find((p) => p.id === modelRouting.task_routing.polish_climax)?.name ?? ''}）`
+                        : '（默认 BYOK）'}
+                    </option>
+                    {modelRouting!.model_profiles.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        临时：{p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <label className="flex cursor-pointer items-center gap-2 text-[11px] text-stone-700">
                 <input

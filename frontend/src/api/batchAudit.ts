@@ -58,6 +58,13 @@ export interface BatchAuditResponse {
   deslop_skill: { id: string; name: string; slot: string } | null
   style_target_source: string
   style_target_label: string
+  resolved_llm?: {
+    model: string | null
+    profile_id: string | null
+    profile_name: string | null
+    task_type: string | null
+    source: string | null
+  }
   persisted: boolean
   summary: {
     chapter_count: number
@@ -76,6 +83,7 @@ export interface BatchAuditRequestPayload {
   chapter_ids?: string[]
   mode?: BatchAuditMode
   deslop_skill_id?: string | null
+  model_profile_id?: string | null
   normalize_format?: boolean
 }
 

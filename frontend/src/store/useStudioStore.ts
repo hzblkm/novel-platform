@@ -169,6 +169,7 @@ interface StudioState {
   volumes: VolumeNode[]
   activeChapterId: string
   chapterSkillOverrides: Record<string, Partial<Record<WritingSkillSlot, string | null>>>
+  chapterModelProfileId: string | null
   factSnapshot: FactSnapshot
   openLoops: OpenLoop[]
   stylePreset: StylePresetId
@@ -241,6 +242,7 @@ interface StudioState {
     clearIfMatchesDefault?: boolean
   ) => void
   clearChapterSkillOverrides: (chapterId?: string) => void
+  setChapterModelProfileId: (profileId: string | null) => void
   applyBatchAuditChapter: (
     chapterId: string,
     revisedContent: string,
@@ -466,6 +468,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
           get().chapterSkillOverrides[get().activeChapterId] &&
             Object.keys(get().chapterSkillOverrides[get().activeChapterId] ?? {}).length > 0
         )
+        const hadTempModel = Boolean(get().chapterModelProfileId)
         set((s) => {
           const nextOverrides = { ...s.chapterSkillOverrides }
           delete nextOverrides[s.activeChapterId]
@@ -478,6 +481,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
             workflowCheckpoint: null,
             pendingRefreshTick: s.pendingRefreshTick + 1,
             chapterSkillOverrides: nextOverrides,
+            chapterModelProfileId: null,
             volumes: s.volumes.map((vol) => ({
               ...vol,
               chapters: vol.chapters.map((ch) =>
@@ -494,8 +498,15 @@ export const useStudioStore = create<StudioState>((set, get) => {
           }
         })
         activeStreamHandle = null
-        if (hadTempOverrides) {
-          get().showToast('已按本章临时 Skill 生成，槽位已恢复全书默认', 'success')
+        if (hadTempOverrides || hadTempModel) {
+          get().showToast(
+            hadTempOverrides && hadTempModel
+              ? '已按本章临时 Skill 与模型生成，均已恢复默认'
+              : hadTempModel
+                ? '已按本章临时模型生成，已恢复跟随任务路由'
+                : '已按本章临时 Skill 生成，槽位已恢复全书默认',
+            'success'
+          )
         }
         if (!IS_MOCK_MODE) {
           const st = get()
@@ -608,6 +619,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     volumes: IS_MOCK_MODE ? initialPrimaryBook.volumes : [],
     activeChapterId: IS_MOCK_MODE ? initialPrimaryBook.activeChapterId : '',
     chapterSkillOverrides: {},
+    chapterModelProfileId: null,
     factSnapshot: IS_MOCK_MODE ? initialPrimaryBook.factSnapshot : LIVE_EMPTY_SNAPSHOT,
     openLoops: IS_MOCK_MODE ? initialPrimaryBook.openLoops : [],
     stylePreset: IS_MOCK_MODE ? initialPrimaryBook.worldBible.defaultStylePreset : 'fierce_action',
@@ -845,6 +857,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         activeIssueId: null,
         liveWordCount: chapter.word_count,
         chapterSkillOverrides: nextOverrides,
+        chapterModelProfileId: null,
       })
       editorBridge?.loadChapterContent(chapter.content)
       if (!IS_MOCK_MODE && state.activeBookId) {
@@ -1023,6 +1036,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
         return { chapterSkillOverrides: nextAll }
       })
     },
+    setChapterModelProfileId: (profileId) =>
+      set({ chapterModelProfileId: profileId?.trim() || null }),
     clearChapterSkillOverrides: (chapterId) => {
       if (!chapterId) {
         set({ chapterSkillOverrides: {} })
@@ -1082,6 +1097,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
           books: syncedBooks,
           activeBookId: target.id,
           chapterSkillOverrides: {},
+          chapterModelProfileId: null,
           worldBible: target.worldBible,
           stylePreset: target.worldBible.defaultStylePreset,
           isBookSwitcherOpen: false,
@@ -2249,6 +2265,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
           chapterOverrides && Object.keys(chapterOverrides).length > 0
             ? chapterOverrides
             : undefined,
+        modelProfileId: state.chapterModelProfileId || undefined,
         onEvent: handleWorkflowEvent,
       })
     },
@@ -2292,6 +2309,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
             chapterOverrides && Object.keys(chapterOverrides).length > 0
               ? chapterOverrides
               : undefined,
+          modelProfileId: state.chapterModelProfileId || undefined,
           onEvent: handleWorkflowEvent,
         })
         return

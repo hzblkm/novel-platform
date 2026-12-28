@@ -820,6 +820,7 @@ export function startChapterGenerationStream(params: {
   targetWordCount?: number
   instruction: string
   skillOverrides?: Record<string, string | null>
+  modelProfileId?: string | null
   onEvent: (msg: SSEEventMessage) => void
 }): WorkflowStreamHandle {
   if (IS_MOCK_MODE) {
@@ -856,11 +857,15 @@ export function startChapterGenerationStream(params: {
 
   const hasOverrides =
     params.skillOverrides && Object.keys(params.skillOverrides).length > 0
+  const hasModelOverride = Boolean(params.modelProfileId?.trim())
+  const startBody: Record<string, unknown> = {}
+  if (hasOverrides) startBody.skill_overrides = params.skillOverrides
+  if (hasModelOverride) startBody.model_profile_id = params.modelProfileId!.trim()
 
   apiJson<WorkflowStartResponse>(startUrl, {
     method: 'POST',
-    ...(hasOverrides
-      ? { body: JSON.stringify({ skill_overrides: params.skillOverrides }) }
+    ...(Object.keys(startBody).length > 0
+      ? { body: JSON.stringify(startBody) }
       : {}),
     signal: conn.abortController.signal,
   })

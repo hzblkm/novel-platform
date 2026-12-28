@@ -15,6 +15,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { PluginRegistryModal } from '@/features/prewriting/PluginRegistryModal'
+import { ModelRoutingPanel } from './ModelRoutingPanel'
 import { BYOK_PROVIDERS } from '@/mocks/mockData'
 import { DEFAULT_WORKSPACE_ID, IS_MOCK_MODE } from '@/services/workflowClient'
 import { useStudioStore } from '@/store/useStudioStore'
@@ -156,8 +157,9 @@ export function SettingsHubView() {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <div className="mx-auto max-w-[960px] space-y-5">
-          {/* 1. 模型设置（BYOK） */}
+          {/* 1. 模型设置（BYOK + 多模型档位与任务路由） */}
           {activeTab === 'models' && (
+            <div className="space-y-4">
             <div className="rounded-xl border bg-card p-5 shadow-sm">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -276,6 +278,8 @@ export function SettingsHubView() {
                   </Button>
                 </div>
               </div>
+            </div>
+            <ModelRoutingPanel />
             </div>
           )}
 

@@ -12,6 +12,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
+import { getModelRoutingApi } from '@/api/modelRouting'
 import {
   getBookWritingSkillsApi,
   listWritingSkillsApi,
@@ -45,6 +46,8 @@ export function StylePresetSwitcher() {
   const activeBookId = useStudioStore((s) => s.activeBookId)
   const volumes = useStudioStore((s) => s.volumes)
   const chapterSkillOverrides = useStudioStore((s) => s.chapterSkillOverrides)
+  const chapterModelProfileId = useStudioStore((s) => s.chapterModelProfileId)
+  const setChapterModelProfileId = useStudioStore((s) => s.setChapterModelProfileId)
   const setChapterSkillOverride = useStudioStore((s) => s.setChapterSkillOverride)
   const clearChapterSkillOverrides = useStudioStore((s) => s.clearChapterSkillOverrides)
   const refreshActiveBook = useStudioStore((s) => s.refreshActiveBook)
@@ -71,6 +74,11 @@ export function StylePresetSwitcher() {
     queryKey: ['book-writing-skills', activeBookId],
     queryFn: () => getBookWritingSkillsApi(activeBookId),
     enabled: !IS_MOCK_MODE && Boolean(activeBookId),
+  })
+
+  const { data: modelRouting } = useQuery({
+    queryKey: ['settings-model-routing'],
+    queryFn: getModelRoutingApi,
   })
 
   const { data: allSkills = [] } = useQuery({
@@ -231,6 +239,39 @@ export function StylePresetSwitcher() {
                 : ''}
           </span>
         </button>
+
+        {(modelRouting?.model_profiles?.length ?? 0) > 0 && (
+          <select
+            id="select-chapter-model-override"
+            aria-label="本章临时切模型"
+            title="仅对本章本次生成/精修生效，切章或生成完成后自动恢复跟随任务路由"
+            value={chapterModelProfileId ?? ''}
+            onChange={(e) => {
+              const val = e.target.value || null
+              setChapterModelProfileId(val)
+              if (val) {
+                const hit = modelRouting?.model_profiles.find((p) => p.id === val)
+                showToast(
+                  `已设置本章临时模型：${hit?.name || val}（切章或生成后自动复位）`,
+                  'info'
+                )
+              }
+            }}
+            className={cn(
+              'h-7 max-w-[175px] rounded-md border px-2 text-[11px] font-medium transition-colors',
+              chapterModelProfileId
+                ? 'border-amber-500 bg-amber-50 text-amber-950'
+                : 'border-border bg-background/70 text-stone-600 hover:text-stone-900'
+            )}
+          >
+            <option value="">模型：跟随任务路由</option>
+            {modelRouting!.model_profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                临时：{p.name}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {isSkillSlotOpen && (
