@@ -33,6 +33,11 @@ import { FreezeProfileModal } from './FreezeProfileModal'
 import { InlineBlueprintCheckout } from './InlineBlueprintCheckout'
 import { MarketRadarDirectPanel } from './MarketRadarDirectPanel'
 import { QuickFreeStartPanel } from './QuickFreeStartPanel'
+import { Upload } from 'lucide-react'
+import {
+  importDeconstructPackApi,
+  type DeconstructPackImportResponse,
+} from '@/api/skills'
 import { DeconstructCardsPanel } from './DeconstructCardsPanel'
 import { SaveTemplateModal } from './SaveTemplateModal'
 import { SparkCardPanel } from './SparkCardPanel'
@@ -89,6 +94,30 @@ export function IdeationWorkshopTab({
   const [selectedDeconstructCards, setSelectedDeconstructCards] = useState<
     DeconstructAssetCard[]
   >([])
+  const [importingPack, setImportingPack] = useState(false)
+  const [importedPack, setImportedPack] = useState<DeconstructPackImportResponse | null>(null)
+  const packInputRef = useRef<HTMLInputElement | null>(null)
+
+  const handleImportPackFile = async (file: File) => {
+    setImportingPack(true)
+    try {
+      const res = await importDeconstructPackApi(file)
+      setImportedPack(res)
+      setDeconstructTitle(res.benchmark_title)
+      showToast(
+        `已解析外部拆书包「${res.benchmark_title}」：${res.sample_chapters} 章 · ${res.asset_cards.length} 张离散卡`,
+        'success'
+      )
+    } catch (err) {
+      showToast(
+        `导入拆书包失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setImportingPack(false)
+      if (packInputRef.current) packInputRef.current.value = ''
+    }
+  }
 
   useEffect(() => {
     setMode(initialMode)
@@ -312,6 +341,27 @@ export function IdeationWorkshopTab({
             >
               填入示例样章
             </button>
+            <input
+              ref={packInputRef}
+              id="input-import-deconstruct-pack-workshop"
+              type="file"
+              accept=".zip"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f) void handleImportPackFile(f)
+              }}
+            />
+            <Button
+              id="btn-import-deconstruct-pack-workshop"
+              variant="outline"
+              size="sm"
+              disabled={importingPack}
+              onClick={() => packInputRef.current?.click()}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              {importingPack ? '解析中…' : '导入外部拆书包 (.zip)'}
+            </Button>
             <Button
               id="btn-run-deconstruct"
               variant="teal"
@@ -401,16 +451,18 @@ export function IdeationWorkshopTab({
               </div>
             )}
 
-            {/* P2-8 定量拆书卡片视图（5 维计数 + 勾选沉淀 Skill / 模板） */}
-            {extra.asset_cards && extra.asset_cards.length > 0 && (
+            {/* P2-8 定量拆书卡片视图（5 维计数 + 勾选沉淀 Skill / 模板，兼容外部重资产 ZIP 包） */}
+            {(importedPack || (extra.asset_cards && extra.asset_cards.length > 0)) && (
               <DeconstructCardsPanel
-                kitId={activeKitId}
-                benchmarkTitle={deconstructTitle}
-                cards={extra.asset_cards}
-                cardCounts={extra.card_counts}
-                sampleScope={extra.sample_scope}
-                sampleScopeLabel={extra.sample_scope_label}
-                sampleChapterCount={empiricalMetrics?.batch_summary.chapter_count}
+                kitId={importedPack ? null : activeKitId}
+                benchmarkTitle={importedPack?.benchmark_title || deconstructTitle}
+                cards={importedPack?.asset_cards ?? extra.asset_cards ?? []}
+                cardCounts={importedPack?.card_counts ?? extra.card_counts}
+                sampleScope={importedPack?.sample_scope ?? extra.sample_scope}
+                sampleScopeLabel={importedPack?.sample_scope_label ?? extra.sample_scope_label}
+                sampleChapterCount={
+                  importedPack?.sample_chapters ?? empiricalMetrics?.batch_summary.chapter_count
+                }
                 onSelectedCardsChange={setSelectedDeconstructCards}
               />
             )}
