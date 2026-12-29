@@ -89,6 +89,8 @@ export function BatchDeslopAuditModal() {
     try {
       const prepared = await preparePublishDrafts({
         platform: 'fanqie',
+        book_id: activeBookId || undefined,
+        book_title: worldBible.title || undefined,
         chapters: result.chapters.map((ch) => ({
           chapter_number: ch.chapter_num,
           title: ch.normalized_title,

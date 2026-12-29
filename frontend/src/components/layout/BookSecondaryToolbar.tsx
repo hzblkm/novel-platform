@@ -109,6 +109,7 @@ export function BookSecondaryToolbar() {
       const prepared = await preparePublishDrafts({
         platform: 'fanqie',
         book_id: activeBookId,
+        book_title: worldBible.title,
         chapter_numbers: [activeChapter.number],
       })
       dispatchDraftToExtension(prepared)

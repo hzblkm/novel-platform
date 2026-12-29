@@ -1,5 +1,5 @@
 (() => {
-  const VERSION = '1.1.0'
+  const VERSION = '1.2.0'
   document.documentElement.dataset.mohengRankSync = VERSION
   document.documentElement.dataset.mohengPublisher = VERSION
 
@@ -10,7 +10,7 @@
         {
           type: 'MOHENG_RANK_SYNC_PONG',
           version: VERSION,
-          capabilities: ['rank_sync', 'publisher_draft'],
+          capabilities: ['rank_sync', 'publisher_draft', 'smart_fill'],
         },
         '*'
       )

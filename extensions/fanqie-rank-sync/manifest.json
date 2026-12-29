@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "墨衡创作助手（榜单采集 + 平台草稿）",
-  "version": "1.1.0",
-  "description": "在番茄小说榜单页一键采集当前可见榜单条目并推送至本地墨衡工作台；在番茄作家后台安全填充待发草稿标题与正文（绝不自动发布）。",
+  "name": "墨衡创作助手（榜单采集 + 智能草稿）",
+  "version": "1.2.0",
+  "description": "番茄小说榜单采集 + 作家后台智能草稿填充（直达绑定、拆章号防重复、自动填充、存草稿切下一章，绝不自动点击发布）。",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [
     "https://fanqienovel.com/*",

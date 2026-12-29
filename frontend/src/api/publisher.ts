@@ -10,6 +10,7 @@ export interface PublisherChapterInput {
 export interface PublisherPrepareRequest {
   platform?: string
   book_id?: string
+  book_title?: string
   chapter_numbers?: number[]
   chapters?: PublisherChapterInput[]
 }
@@ -19,6 +20,9 @@ export interface PublisherPrepareResponse {
   platform: string
   platform_name: string
   target_url: string
+  target_chapter_url?: string | null
+  book_id?: string | null
+  book_title?: string | null
   expires_at: string
   chapter_count: number
   total_words: number
@@ -56,6 +60,7 @@ export async function preparePublishDrafts(
     body: JSON.stringify({
       platform: req.platform || 'fanqie',
       book_id: req.book_id,
+      book_title: req.book_title,
       chapter_numbers: req.chapter_numbers,
       chapters: req.chapters,
     }),

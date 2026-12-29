@@ -41,7 +41,11 @@ async function pullAndOpenDrafts(draftToken, fallbackTargetUrl) {
           pulled_at: Date.now(),
         },
       })
-      const targetUrl = data.target_url || fallbackTargetUrl || 'https://fanqienovel.com/main/writer/'
+      const targetUrl =
+        data.target_chapter_url ||
+        data.target_url ||
+        fallbackTargetUrl ||
+        'https://fanqienovel.com/main/writer/'
       const existingTabs = await chrome.tabs.query({ url: `${targetUrl}*` })
       if (existingTabs && existingTabs.length > 0 && existingTabs[0].id) {
         await chrome.tabs.update(existingTabs[0].id, { active: true })
@@ -49,7 +53,11 @@ async function pullAndOpenDrafts(draftToken, fallbackTargetUrl) {
       } else {
         await chrome.tabs.create({ url: targetUrl })
       }
-      return { ok: true, count: data.chapter_count || (data.chapters || []).length }
+      return {
+        ok: true,
+        count: data.chapter_count || (data.chapters || []).length,
+        targetUrl,
+      }
     } catch (err) {
       lastError = err
     }
@@ -57,6 +65,30 @@ async function pullAndOpenDrafts(draftToken, fallbackTargetUrl) {
   return {
     ok: false,
     error: lastError instanceof Error ? lastError.message : '拉取待发草稿失败，请检查墨衡后端（8000）',
+  }
+}
+
+async function bindChapterUrl(payload) {
+  let lastError = null
+  for (const base of API_BASES) {
+    try {
+      const resp = await fetch(`${base}/api/v1/plugins/publisher/bind-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const data = await resp.json().catch(() => ({}))
+      if (!resp.ok) {
+        throw new Error(data?.error?.message || data?.detail || `HTTP ${resp.status}`)
+      }
+      return { ok: true, data }
+    } catch (err) {
+      lastError = err
+    }
+  }
+  return {
+    ok: false,
+    error: lastError instanceof Error ? lastError.message : '绑定写章入口失败',
   }
 }
 
@@ -77,6 +109,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       .then((result) => sendResponse(result))
       .catch((err) =>
         sendResponse({ ok: false, error: err instanceof Error ? err.message : '草稿拉取失败' })
+      )
+    return true
+  }
+
+  if (message.type === 'MOHENG_BIND_CHAPTER_URL' && message.payload) {
+    bindChapterUrl(message.payload)
+      .then((result) => sendResponse(result))
+      .catch((err) =>
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : '绑定失败' })
       )
     return true
   }
