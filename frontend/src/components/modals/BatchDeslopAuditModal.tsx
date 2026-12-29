@@ -10,11 +10,18 @@ import {
   FileSearch,
   Link2,
   Loader2,
+  Send,
   ShieldCheck,
   Sparkles,
   Square,
   X,
 } from 'lucide-react'
+import {
+  dispatchDraftToExtension,
+  isPublisherExtensionReady,
+  preparePublishDrafts,
+} from '@/api/publisher'
+import { RankSyncInstallModal } from '@/features/prewriting/RankSyncInstallModal'
 import {
   buildBatchExportTxt,
   runBatchAuditApi,
@@ -69,6 +76,41 @@ export function BatchDeslopAuditModal() {
   // Apply confirmation & busy states
   const [confirmApplyId, setConfirmApplyId] = useState<string | null>(null)
   const [applyingId, setApplyingId] = useState<string | null>(null)
+  const [pushingBatchDraft, setPushingBatchDraft] = useState(false)
+  const [installModalOpen, setInstallModalOpen] = useState(false)
+
+  const handleBatchPushDraft = async () => {
+    if (!result || result.chapters.length === 0) return
+    if (!isPublisherExtensionReady()) {
+      setInstallModalOpen(true)
+      return
+    }
+    setPushingBatchDraft(true)
+    try {
+      const prepared = await preparePublishDrafts({
+        platform: 'fanqie',
+        chapters: result.chapters.map((ch) => ({
+          chapter_number: ch.chapter_num,
+          title: ch.normalized_title,
+          content: ch.revised_content,
+        })),
+      })
+      dispatchDraftToExtension(prepared)
+      const warnSuffix =
+        prepared.warnings.length > 0 ? `（提醒 ${prepared.warnings.length} 条：${prepared.warnings[0]}）` : ''
+      showToast(
+        `已批量推送 ${prepared.chapter_count} 章草稿（共 ${prepared.total_words} 字），请在番茄后台逐章核对填充${warnSuffix}`,
+        prepared.warnings.length > 0 ? 'warning' : 'success'
+      )
+    } catch (err) {
+      showToast(
+        `批量推送草稿失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setPushingBatchDraft(false)
+    }
+  }
 
   const leftScrollRef = useRef<HTMLDivElement | null>(null)
   const rightScrollRef = useRef<HTMLDivElement | null>(null)
@@ -856,11 +898,28 @@ export function BatchDeslopAuditModal() {
                   一键导出清洗后 TXT
                   {result && result.chapters.length > 1 ? `（${result.chapters.length}章）` : ''}
                 </Button>
+                <Button
+                  id="btn-batch-push-draft"
+                  type="button"
+                  variant="teal"
+                  size="sm"
+                  disabled={pushingBatchDraft || !result || result.chapters.length === 0}
+                  onClick={() => void handleBatchPushDraft()}
+                  title="将当前扫描/清洗结果推送到番茄作家草稿箱（仅填充，绝不自动发布）"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  {pushingBatchDraft ? '推送中…' : '推送到番茄草稿箱'}
+                </Button>
               </div>
             </div>
           </div>
         </div>
       </div>
+      <RankSyncInstallModal
+        isOpen={installModalOpen}
+        onClose={() => setInstallModalOpen(false)}
+        mode="publisher"
+      />
     </div>
   )
 }

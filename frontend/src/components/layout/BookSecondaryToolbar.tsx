@@ -8,9 +8,16 @@ import {
   FileText,
   History,
   ListTree,
+  Send,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react'
+import {
+  dispatchDraftToExtension,
+  isPublisherExtensionReady,
+  preparePublishDrafts,
+} from '@/api/publisher'
+import { RankSyncInstallModal } from '@/features/prewriting/RankSyncInstallModal'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { IS_MOCK_MODE } from '@/services/workflowClient'
@@ -34,10 +41,13 @@ export function BookSecondaryToolbar() {
   const simulateHistoricalChapterEdit = useStudioStore(
     (s) => s.simulateHistoricalChapterEdit
   )
+  const showToast = useStudioStore((s) => s.showToast)
 
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const [historyMenuOpen, setHistoryMenuOpen] = useState(false)
   const [selectedHistoryChapterId, setSelectedHistoryChapterId] = useState('')
+  const [pushingDraft, setPushingDraft] = useState(false)
+  const [installModalOpen, setInstallModalOpen] = useState(false)
   const exportRef = useRef<HTMLDivElement | null>(null)
   const historyRef = useRef<HTMLDivElement | null>(null)
 
@@ -81,8 +91,42 @@ export function BookSecondaryToolbar() {
   }
 
   const activeBook = books.find((b) => b.id === activeBookId)
+  const activeChapter = allChapters.find((c) => c.id === activeChapterId)
   const hasOpenBook = IS_MOCK_MODE || Boolean(activeBookId)
   if (!hasOpenBook) return null
+
+  const handlePushCurrentChapterDraft = async () => {
+    if (!isPublisherExtensionReady()) {
+      setInstallModalOpen(true)
+      return
+    }
+    if (!activeBookId || !activeChapter) {
+      showToast('请先选择要推送的章节', 'warning')
+      return
+    }
+    setPushingDraft(true)
+    try {
+      const prepared = await preparePublishDrafts({
+        platform: 'fanqie',
+        book_id: activeBookId,
+        chapter_numbers: [activeChapter.number],
+      })
+      dispatchDraftToExtension(prepared)
+      const warnSuffix =
+        prepared.warnings.length > 0 ? `（提醒：${prepared.warnings[0]}）` : ''
+      showToast(
+        `已准备第 ${activeChapter.number} 章草稿（${prepared.total_words} 字），正在打开番茄作家后台${warnSuffix}`,
+        prepared.warnings.length > 0 ? 'warning' : 'success'
+      )
+    } catch (err) {
+      showToast(
+        `推送草稿失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'warning'
+      )
+    } finally {
+      setPushingDraft(false)
+    }
+  }
 
   return (
     <div
@@ -270,6 +314,19 @@ export function BookSecondaryToolbar() {
         </div>
 
         <Button
+          id="btn-push-chapter-draft"
+          variant="ghost"
+          size="sm"
+          disabled={pushingDraft || !activeChapter}
+          onClick={() => void handlePushCurrentChapterDraft()}
+          title="将当前选中章节清洗格式并推送到番茄作家草稿箱（仅填充，绝不自动发布）"
+          className="h-7 px-2 text-[11.5px] text-stone-700"
+        >
+          <Send className="h-3.5 w-3.5 text-teal-700" />
+          <span className="hidden lg:inline">{pushingDraft ? '推送中…' : '推送草稿箱'}</span>
+        </Button>
+
+        <Button
           id="btn-open-batch-audit"
           variant="ghost"
           size="sm"
@@ -330,6 +387,11 @@ export function BookSecondaryToolbar() {
           )}
         </div>
       </div>
+      <RankSyncInstallModal
+        isOpen={installModalOpen}
+        onClose={() => setInstallModalOpen(false)}
+        mode="publisher"
+      />
     </div>
   )
 }

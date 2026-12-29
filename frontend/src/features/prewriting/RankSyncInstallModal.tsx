@@ -11,7 +11,8 @@ import { useStudioStore } from '@/store/useStudioStore'
 interface RankSyncInstallModalProps {
   isOpen: boolean
   onClose: () => void
-  onImported: (snapshot: RankSnapshotSummary) => void
+  onImported?: (snapshot: RankSnapshotSummary) => void
+  mode?: 'rank' | 'publisher'
 }
 
 const EXTENSION_REL_PATH = 'extensions/fanqie-rank-sync'
@@ -20,6 +21,7 @@ export function RankSyncInstallModal({
   isOpen,
   onClose,
   onImported,
+  mode = 'rank',
 }: RankSyncInstallModalProps) {
   const showToast = useStudioStore((s) => s.showToast)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -67,7 +69,7 @@ export function RankSyncInstallModal({
         `已导入榜单快照 ${summary.snapshot_date}（共 ${summary.total_count} 本）`,
         'success'
       )
-      onImported(summary)
+      onImported?.(summary)
       onClose()
     } catch (err) {
       showToast(
@@ -96,10 +98,14 @@ export function RankSyncInstallModal({
             </div>
             <div>
               <h3 className="text-sm font-semibold text-stone-900">
-                安装「墨衡 · 番茄榜单采集助手」扩展
+                {mode === 'publisher'
+                  ? '安装 / 升级「墨衡创作助手 v1.1.0」扩展'
+                  : '安装「墨衡 · 番茄榜单采集助手」扩展'}
               </h3>
               <p className="text-[11px] text-muted-foreground">
-                本地 MV3 扩展，在浏览器端一键采集并直推 127.0.0.1:8000，无跨域问题
+                {mode === 'publisher'
+                  ? '推送草稿箱需 v1.1.0 双能力扩展（仅填充标题与正文，绝不自动点击发布）'
+                  : '本地 MV3 扩展，在浏览器端一键采集并直推 127.0.0.1:8000，无跨域问题'}
               </p>
             </div>
           </div>
@@ -159,35 +165,37 @@ export function RankSyncInstallModal({
           </li>
         </ol>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-          <div className="text-[11px] text-muted-foreground">
-            暂时不想装插件？也可以直接上传本地榜单 JSON 快照：
+        {mode === 'rank' && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+            <div className="text-[11px] text-muted-foreground">
+              暂时不想装插件？也可以直接上传本地榜单 JSON 快照：
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                ref={fileInputRef}
+                id="input-upload-rank-snapshot"
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  if (file) void handleUploadSnapshot(file)
+                }}
+              />
+              <Button
+                id="btn-upload-rank-snapshot"
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={uploading}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {uploading ? '导入中…' : '上传本地 JSON 快照'}
+              </Button>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <input
-              ref={fileInputRef}
-              id="input-upload-rank-snapshot"
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                if (file) void handleUploadSnapshot(file)
-              }}
-            />
-            <Button
-              id="btn-upload-rank-snapshot"
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={uploading}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Upload className="h-3.5 w-3.5" />
-              {uploading ? '导入中…' : '上传本地 JSON 快照'}
-            </Button>
-          </div>
-        </div>
+        )}
       </div>
     </div>
   )
