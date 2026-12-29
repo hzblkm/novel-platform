@@ -140,3 +140,166 @@ def test_tide_countdown_synced_and_expired_march15_items_pruned():
     assert "3月15日下午15:00" not in cond
     assert reconciled.deadline_constraints["D16"].status == "expired"
     assert reconciled.deadline_constraints["灵气潮汐降临"].status == "active"
+
+
+def test_resync_filters_bare_entity_ids_from_prompt_and_changes():
+    from app.modules.ledger.models import ItemState, PlaceState
+    from app.modules.ledger.resync import (
+        _compact_previous_snapshot,
+        _filter_bare_id_changes,
+        _deterministic_mock_changes,
+    )
+
+    prev = FactSnapshot(
+        location_states={
+            "L3": PlaceState(status="旧仓库"),
+            "回收铺": PlaceState(status="铁门半掩"),
+        },
+        character_states={
+            "C5": CharacterState(realm="普通人"),
+            "周野": CharacterState(realm="警觉"),
+        },
+        item_states={
+            "ITEM8": ItemState(holder="C5", status="旧物品"),
+            "检漏仪": ItemState(holder="周野", status="正常"),
+        },
+    )
+    compact = _compact_previous_snapshot(prev)
+    assert "L3" not in compact
+    assert "C5" not in compact
+    assert "ITEM8" not in compact
+    assert "回收铺" in compact
+    assert "周野" in compact
+    assert "检漏仪" in compact
+
+    raw_changes = [
+        {"kind": "location_state_change", "location_id": "L3", "status": "昏暗"},
+        {"kind": "character_state_change", "character_id": "C5", "realm": "普通人"},
+        {"kind": "item_transfer", "item_id": "ITEM8", "from_holder": "C5", "to_holder": "C6"},
+        {"kind": "character_state_change", "character_id": "曹斌", "realm": "试探"},
+        {"kind": "location_state_change", "location_id": "回收铺", "status": "卷帘门锁上"},
+        {"kind": "item_transfer", "item_id": "检漏仪", "from_holder": "钱老板娘", "to_holder": "周野"},
+    ]
+    cleaned, dropped = _filter_bare_id_changes(parse_changes(json.dumps(raw_changes, ensure_ascii=False)))
+    assert dropped == 3
+    assert len(cleaned) == 3
+
+    mock_changes = _deterministic_mock_changes(
+        2,
+        "十一点四十，周野走进回收铺。\n十二点四十七，他收起检漏仪离开。",
+        prev,
+    )
+    assert mock_changes[0]["period"] == "十一点四十→十二点四十七"
+    assert "C5" not in mock_changes[1]["characters"]
+    assert "周野" in mock_changes[1]["characters"]
+
+
+import pytest
+
+
+@pytest.mark.asyncio
+async def test_resync_real_mode_uses_p3_routing_and_never_overwrites_on_failure(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from types import SimpleNamespace
+    from app.core.errors import ApiError
+    from app.modules.ledger import resync as resync_mod
+
+    saved_calls = []
+
+    class _FakeStore:
+        async def fetch_one(self, query: str, params=None):
+            if "FROM chapters" in query:
+                return {
+                    "id": "ch-2",
+                    "title": "第2章 夜探",
+                    "content": "十一点四十，周野来到回收铺。\n十二点四十七，曹斌与钱老板娘核对检漏仪。",
+                    "created_by": "u-1",
+                }
+            if "FROM fact_snapshots" in query:
+                return {"id": "snap-2", "version": 3, "is_dirty": False, "updated_at": ""}
+            return None
+
+        async def execute(self, query: str, params=None):
+            return 0
+
+    async def _fake_load_snapshot(store, *, workspace_id, book_id, chapter_num):
+        return FactSnapshot()
+
+    async def _fake_load_locked_keys(store, *, workspace_id, book_id):
+        return set()
+
+    async def _fake_save_snapshot(store, **kwargs):
+        saved_calls.append(kwargs)
+
+    async def _fake_resolve_llm(store, *, workspace_id, user_id, task_type):
+        assert task_type == "draft_bulk"
+        return {
+            "model": "openai/deepseek-v4.1-flash",
+            "api_base": "https://relay.example.com/v1",
+            "api_key": "sk-test-secret",
+            "profile_id": "draft_ds",
+            "profile_name": "日常初稿",
+            "task_type": "draft_bulk",
+            "source": "task_routing",
+        }
+
+    gateway_kwargs = {}
+
+    async def _fake_complete_placeholder(messages, **kwargs):
+        gateway_kwargs.update(kwargs)
+        # Only bare IDs -> must be rejected without overwriting existing snapshot
+        return json.dumps(
+            [
+                {"kind": "location_state_change", "location_id": "L3", "status": "昏暗"},
+                {"kind": "character_state_change", "character_id": "C5", "realm": "普通人"},
+                {"kind": "item_transfer", "item_id": "ITEM8", "from_holder": "C5", "to_holder": "C6"},
+            ],
+            ensure_ascii=False,
+        )
+
+    monkeypatch.setattr(resync_mod, "get_settings", lambda: SimpleNamespace(llm_mock_mode=False))
+    monkeypatch.setattr(resync_mod, "load_snapshot", _fake_load_snapshot)
+    monkeypatch.setattr(resync_mod, "load_locked_keys", _fake_load_locked_keys)
+    monkeypatch.setattr(resync_mod, "save_snapshot", _fake_save_snapshot)
+    monkeypatch.setattr(
+        "app.modules.llm_gateway.routing.resolve_workspace_llm_config",
+        _fake_resolve_llm,
+    )
+    monkeypatch.setattr(
+        "app.modules.llm_gateway.gateway.gateway.complete",
+        _fake_complete_placeholder,
+    )
+
+    with pytest.raises(ApiError) as exc:
+        await resync_mod.resync_chapter_snapshot_and_rag(
+            _FakeStore(),  # type: ignore[arg-type]
+            workspace_id="ws-1",
+            user_id="u-1",
+            book_id="book-1",
+            chapter_num=2,
+        )
+    assert exc.value.code == "RESYNC_PLACEHOLDER_REJECTED"
+    assert saved_calls == []
+    assert gateway_kwargs["model"] == "openai/deepseek-v4.1-flash"
+    assert gateway_kwargs["api_base"] == "https://relay.example.com/v1"
+    assert gateway_kwargs["api_key"] == "sk-test-secret"
+
+    # LLM runtime failure must also preserve existing snapshot
+    async def _fake_complete_error(messages, **kwargs):
+        raise RuntimeError("upstream 502")
+
+    monkeypatch.setattr(
+        "app.modules.llm_gateway.gateway.gateway.complete",
+        _fake_complete_error,
+    )
+    with pytest.raises(ApiError) as exc2:
+        await resync_mod.resync_chapter_snapshot_and_rag(
+            _FakeStore(),  # type: ignore[arg-type]
+            workspace_id="ws-1",
+            user_id="u-1",
+            book_id="book-1",
+            chapter_num=2,
+        )
+    assert exc2.value.code == "RESYNC_LLM_FAILED"
+    assert saved_calls == []
