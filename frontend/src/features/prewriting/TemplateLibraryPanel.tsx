@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
   BookMarked,
+  Radar,
   RefreshCw,
 } from 'lucide-react'
 import {
@@ -11,7 +12,13 @@ import {
   type BookTemplateSummary,
   type TemplateSourceType,
 } from '@/api/templates'
+import {
+  fetchLatestRankSnapshot,
+  type LatestRankSnapshotResponse,
+  type TemplateFreshnessStatus,
+} from '@/api/rankRadar'
 import type { BookBlueprint } from '@/api/prewriting'
+import { RankSyncInstallModal } from '@/features/prewriting/RankSyncInstallModal'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useStudioStore } from '@/store/useStudioStore'
@@ -27,34 +34,104 @@ const SOURCE_LABELS: Record<TemplateSourceType, { label: string; variant: 'teal'
   classic_proven: { label: '常青骨架', variant: 'outline' },
 }
 
+const FRESHNESS_BADGE_STYLES: Record<
+  TemplateFreshnessStatus,
+  { label: string; className: string }
+> = {
+  fresh: {
+    label: '当季实证',
+    className: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
+  },
+  cooling: {
+    label: '赛道降温',
+    className: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200',
+  },
+  needs_calibration: {
+    label: '预设待校准',
+    className: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200',
+  },
+}
+
+const FANQIE_RANK_SYNC_URL = 'https://fanqienovel.com/rank#moheng_sync=1'
+
 export function TemplateLibraryPanel({ onApplyTemplate }: TemplateLibraryPanelProps) {
   const showToast = useStudioStore((s) => s.showToast)
 
   const [templates, setTemplates] = useState<BookTemplateSummary[]>([])
+  const [rankSnapshotState, setRankSnapshotState] = useState<LatestRankSnapshotResponse | null>(null)
   const [platformFilter, setPlatformFilter] = useState<string>('')
   const [sourceFilter, setSourceFilter] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [applyingId, setApplyingId] = useState<string | null>(null)
+  const [extensionReady, setExtensionReady] = useState<boolean>(
+    () => typeof document !== 'undefined' && Boolean(document.documentElement.dataset.mohengRankSync)
+  )
+  const [isInstallModalOpen, setIsInstallModalOpen] = useState(false)
 
-  const fetchList = async () => {
+  const detectExtension = useCallback(() => {
+    if (typeof document !== 'undefined' && document.documentElement.dataset.mohengRankSync) {
+      setExtensionReady(true)
+      return
+    }
+    setExtensionReady(false)
+    if (typeof window !== 'undefined') {
+      window.postMessage({ type: 'MOHENG_RANK_SYNC_PING' }, '*')
+    }
+  }, [])
+
+  const fetchList = useCallback(async () => {
     setLoading(true)
     try {
-      const rows = await listBookTemplates({
-        platform_target: platformFilter || undefined,
-        source_type: sourceFilter || undefined,
-      })
+      const [rows, latest] = await Promise.all([
+        listBookTemplates({
+          platform_target: platformFilter || undefined,
+          source_type: sourceFilter || undefined,
+        }),
+        fetchLatestRankSnapshot().catch(() => null),
+      ])
       setTemplates(rows)
+      if (latest) setRankSnapshotState(latest)
     } catch (err) {
       showToast(`加载模板库失败：${err instanceof Error ? err.message : '未知错误'}`, 'warning')
     } finally {
       setLoading(false)
     }
-  }
+  }, [platformFilter, sourceFilter, showToast])
 
   useEffect(() => {
     void fetchList()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [platformFilter, sourceFilter])
+  }, [fetchList])
+
+  useEffect(() => {
+    detectExtension()
+    const handleMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'MOHENG_RANK_SYNC_PONG') {
+        setExtensionReady(true)
+      }
+    }
+    const handleFocus = () => {
+      detectExtension()
+      void fetchList()
+    }
+    window.addEventListener('message', handleMessage)
+    window.addEventListener('focus', handleFocus)
+    return () => {
+      window.removeEventListener('message', handleMessage)
+      window.removeEventListener('focus', handleFocus)
+    }
+  }, [detectExtension, fetchList])
+
+  const handleRankSyncClick = () => {
+    if (extensionReady) {
+      window.open(FANQIE_RANK_SYNC_URL, '_blank', 'noopener,noreferrer')
+      showToast(
+        '已打开番茄榜单页，请在右上角悬浮条点击『一键采集并推送到墨衡』，完成后切回本页将自动刷新',
+        'info'
+      )
+      return
+    }
+    setIsInstallModalOpen(true)
+  }
 
   const handleUseTemplate = async (tpl: BookTemplateSummary) => {
     setApplyingId(tpl.id)
@@ -110,11 +187,43 @@ export function TemplateLibraryPanel({ onApplyTemplate }: TemplateLibraryPanelPr
             <option value="deconstruct_verified">拆书沉淀</option>
             <option value="classic_proven">常青骨架</option>
           </select>
+          <Button
+            id="btn-fanqie-rank-sync"
+            type="button"
+            variant={extensionReady ? 'outline' : 'secondary'}
+            size="sm"
+            className={cn(
+              'gap-1.5',
+              extensionReady && 'border-emerald-300 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
+            )}
+            onClick={handleRankSyncClick}
+          >
+            <span
+              className={cn(
+                'h-2 w-2 rounded-full',
+                extensionReady ? 'bg-emerald-500' : 'bg-stone-400'
+              )}
+            />
+            <Radar className="h-3.5 w-3.5" />
+            {extensionReady ? '采集番茄榜单（插件就绪）' : '采集番茄榜单（配置插件）'}
+          </Button>
           <Button type="button" variant="ghost" size="sm" onClick={() => void fetchList()}>
             <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
           </Button>
         </div>
       </div>
+
+      {rankSnapshotState?.has_snapshot && rankSnapshotState.snapshot && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal-200/70 bg-teal-50/50 px-3 py-1.5 text-[11px] text-teal-900">
+          <span>
+            最新榜单快照：<strong>{rankSnapshotState.snapshot.snapshot_date}</strong>（
+            {rankSnapshotState.snapshot.source} · {rankSnapshotState.snapshot.total_count} 本）
+          </span>
+          <span className="font-mono text-[10px] text-teal-700">
+            覆盖 {Object.keys(rankSnapshotState.snapshot.categories).length} 个分类
+          </span>
+        </div>
+      )}
 
       {loading && templates.length === 0 ? (
         <div className="rounded-lg border border-dashed p-8 text-center text-xs text-muted-foreground">
@@ -124,6 +233,16 @@ export function TemplateLibraryPanel({ onApplyTemplate }: TemplateLibraryPanelPr
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {templates.map((tpl) => {
             const badge = SOURCE_LABELS[tpl.source_type]
+            const freshness = rankSnapshotState?.freshness?.[tpl.id]
+            const fallbackStatus: TemplateFreshnessStatus =
+              tpl.source_type === 'classic_proven' && !(tpl.evidence_meta.sample_count && tpl.evidence_meta.sample_count > 0)
+                ? 'needs_calibration'
+                : tpl.needs_refresh
+                ? 'needs_calibration'
+                : 'fresh'
+            const freshnessStatus = freshness?.status ?? fallbackStatus
+            const freshnessStyle = FRESHNESS_BADGE_STYLES[freshnessStatus]
+            const freshnessLabel = freshness?.label ?? freshnessStyle.label
             return (
               <div
                 key={tpl.id}
@@ -138,6 +257,15 @@ export function TemplateLibraryPanel({ onApplyTemplate }: TemplateLibraryPanelPr
                       <Badge variant="muted" className="text-[10px]">
                         {tpl.platform_target === 'qidian' ? '起点' : '番茄'}
                       </Badge>
+                      <span
+                        data-testid={`freshness-badge-${tpl.id}`}
+                        className={cn(
+                          'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium',
+                          freshnessStyle.className
+                        )}
+                      >
+                        {freshnessLabel}
+                      </span>
                       {tpl.workspace_id && (
                         <Badge variant="amber" className="text-[10px]">
                           我的沉淀
@@ -178,11 +306,21 @@ export function TemplateLibraryPanel({ onApplyTemplate }: TemplateLibraryPanelPr
                   )}
                 </div>
 
-                <div className="mt-3 flex items-center justify-between border-t pt-2.5">
-                  <span className="font-mono text-[10px] text-muted-foreground">
-                    验证：{tpl.verified_at.slice(0, 10)}
-                    {tpl.is_evergreen ? ' · 常青' : ''}
-                  </span>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
+                  <div className="flex flex-col gap-0.5 font-mono text-[10px] text-muted-foreground">
+                    <span>
+                      验证：{tpl.verified_at.slice(0, 10)}
+                      {tpl.is_evergreen ? ' · 常青' : ''}
+                    </span>
+                    {freshness?.snapshot_date && (
+                      <span className={cn(freshness.status === 'cooling' && 'text-rose-600 font-semibold')}>
+                        快照：{freshness.snapshot_date}
+                        {freshness.delta_pct !== null
+                          ? `（均读 ${freshness.delta_pct >= 0 ? '+' : ''}${freshness.delta_pct}%）`
+                          : ''}
+                      </span>
+                    )}
+                  </div>
                   <Button
                     id={`btn-use-template-${tpl.id.slice(-4)}`}
                     type="button"
@@ -200,6 +338,14 @@ export function TemplateLibraryPanel({ onApplyTemplate }: TemplateLibraryPanelPr
           })}
         </div>
       )}
+
+      <RankSyncInstallModal
+        isOpen={isInstallModalOpen}
+        onClose={() => setIsInstallModalOpen(false)}
+        onImported={() => {
+          void fetchList()
+        }}
+      />
     </section>
   )
 }
