@@ -127,11 +127,27 @@ _COLON_TIME_RE = re.compile(
 _CN_TIME_RE = re.compile(
     r"(?P<prefix>凌晨|早上|清晨|上午|中午|下午|傍晚|晚上|深夜|夜里)?"
     r"(?P<hour>(?:二十[一二三]?|十[一二三四五六七八九]?|[零〇一二两三四五六七八九]))点"
-    r"(?P<minute>整|半|一刻|三刻|[零〇一二三四五][一二三四五六七八九]?分?|[零〇一二三四五]?十[一二三四五六七八九]?分?|[零〇一二三四五六七八九]分?)?"
+    r"(?P<minute>[二三四五]?十[一二三四五六七八九]?分?|一刻|三刻|整|半|[零〇][一二三四五六七八九]分?|[一二三四五六七八九]分?)?"
 )
 _FLASHBACK_HINT_RE = re.compile(
     r"(?:前世|回忆|想起|昨晚|昨天|前天|那天|曾经|当初|倒计时|定时|闹钟|排期|约定|截止|之前|此前|那时|原本)"
 )
+_QUOTED_SPAN_RE = re.compile(r"“([^”]*)”|「([^」]*)」")
+_DEADLINE_QUOTE_RE = re.compile(
+    r"(?:离.{0,8}(?:还差|还有|剩)|还差|还有|只剩|不到|截止|期限|约定|准时|按时|等到|赶在|"
+    r"之前|以前|前(?![往进])|换锁|锁一换|一换|锁门|关门|动手|开锁|交出|见面|开门|算账|清算|"
+    r"就.{0,4}(?:换|锁|关|走|杀|来|断|停|收))"
+)
+
+
+def _is_quoted_deadline(para: str, start: int, end: int) -> bool:
+    """Return True if [start, end) lies inside Chinese quotes expressing a spoken deadline/threat."""
+    for qm in _QUOTED_SPAN_RE.finditer(para):
+        if qm.start() <= start and end <= qm.end():
+            quote_text = qm.group(1) if qm.group(1) is not None else (qm.group(2) or "")
+            if _DEADLINE_QUOTE_RE.search(quote_text):
+                return True
+    return False
 
 
 def _normalize_hour(hour: int, prefix: str) -> int:
@@ -203,6 +219,8 @@ def check_timeline_regression(paragraphs: list[str]) -> list[ContinuityHit]:
         for pos, curr_min, raw_text in times:
             ctx_before = para[max(0, pos - 16) : pos]
             if _FLASHBACK_HINT_RE.search(ctx_before):
+                continue
+            if _is_quoted_deadline(para, pos, pos + len(raw_text)):
                 continue
 
             if max_minutes is None:

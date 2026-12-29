@@ -74,6 +74,46 @@ def test_timeline_midnight_rollover_and_flashback_do_not_false_positive():
     assert [h for h in hits if h.rule == "timeline_regression"] == []
 
 
+def test_timeline_chinese_two_digit_minutes_not_truncated():
+    body = (
+        "陈默抬腕看表，时间是十一点四十七。\n"
+        "他快步穿过巷口，手机屏幕跳到十一点五十一。"
+    )
+    hits = scan_continuity(body, None)
+    assert [h for h in hits if h.rule == "timeline_regression"] == []
+
+    regressed = (
+        "陈默抬腕看表，时间是十一点五十一。\n"
+        "走到楼梯转角时，墙上的挂钟却写着十一点四十七分。"
+    )
+    r_hits = [h for h in scan_continuity(regressed, None) if h.rule == "timeline_regression"]
+    assert len(r_hits) == 1
+    assert "十一点五十一" in r_hits[0].truth
+    assert "11:51" in r_hits[0].truth
+    assert "十一点四十七分" in r_hits[0].match_text
+    assert "11:47" in r_hits[0].message
+
+
+def test_timeline_ignores_quoted_deadline_but_flags_real_regression():
+    body = (
+        "门外传来低沉的警告：“十二点整，锁一换，谁也别想进去。”\n"
+        "刀哥咬牙道：“离十二点整还差二十分钟，我们必须九点前把东西送到。”\n"
+        "陈默低头看表，指针刚刚划过十一点五十一。"
+    )
+    hits = scan_continuity(body, None)
+    assert [h for h in hits if h.rule == "timeline_regression"] == []
+
+    real = (
+        "门外警告：“十二点整，锁一换。”\n"
+        "陈默低头看表，指针刚刚划过十一点五十一。\n"
+        "走廊尽头的电子钟忽然显示十一点四十七分。"
+    )
+    r_hits = [h for h in scan_continuity(real, None) if h.rule == "timeline_regression"]
+    assert len(r_hits) == 1
+    assert "11:51" in r_hits[0].truth
+    assert "11:47" in r_hits[0].message
+
+
 def test_chapter7_counter_regression_detects_panel_rollback():
     snap = _make_ch6_snapshot()
     body = (
