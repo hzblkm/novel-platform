@@ -16,7 +16,16 @@ class TenantMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         settings = get_settings()
         if request.method == "OPTIONS" or request.url.path.startswith(
-            ("/docs", "/openapi.json", "/redoc", "/health", "/mcp", "/api/v1/evals/")
+            (
+                "/docs",
+                "/openapi.json",
+                "/redoc",
+                "/health",
+                "/mcp",
+                "/api/v1/evals/",
+                "/api/v1/plugins/rank-radar/",
+                "/api/v1/plugins/rank-snapshots/import",
+            )
         ):
             return await call_next(request)
         raw = request.headers.get(settings.workspace_header) or request.query_params.get("workspace_id")

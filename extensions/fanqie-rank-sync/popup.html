@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>墨衡 · 番茄榜单采集</title>
+    <style>
+      body {
+        width: 280px;
+        margin: 0;
+        padding: 14px;
+        font: 13px/1.5 system-ui, -apple-system, sans-serif;
+        color: #1c1917;
+        background: #fafaf9;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 14px;
+        color: #0f766e;
+      }
+      p {
+        margin: 0 0 10px;
+        font-size: 12px;
+        color: #57534e;
+      }
+      button {
+        width: 100%;
+        padding: 8px 10px;
+        margin-bottom: 8px;
+        border: 1px solid #0f766e;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      #btn-scrape {
+        background: #0f766e;
+        color: #fff;
+      }
+      #btn-open-moheng {
+        background: #fff;
+        color: #0f766e;
+      }
+      #status {
+        margin-top: 4px;
+        font-size: 12px;
+        color: #44403c;
+        min-height: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>墨衡 · 番茄榜单采集助手</h1>
+    <p>在番茄小说榜单页点击下方按钮，将当前可见条目推送至本地墨衡（127.0.0.1:8000）。</p>
+    <button id="btn-scrape" type="button">采集当前番茄页并推送</button>
+    <button id="btn-open-moheng" type="button">打开墨衡模板库</button>
+    <div id="status"></div>
+    <script src="popup.js"></script>
+  </body>
+</html>

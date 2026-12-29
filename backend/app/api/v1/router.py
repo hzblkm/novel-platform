@@ -8,6 +8,7 @@ from app.modules.prewriting.router import router as prewriting_router
 from app.modules.skills.router import router as skills_router
 from app.modules.templates.router import router as templates_router
 from app.modules.trend_profile.router import router as trend_profile_router
+from app.plugins.rank_radar.router import router as rank_radar_router
 
 router = APIRouter()
 router.include_router(books.router)
@@ -24,3 +25,4 @@ router.include_router(guided_router)
 router.include_router(skills_router)
 router.include_router(templates_router)
 router.include_router(trend_profile_router)
+router.include_router(rank_radar_router)

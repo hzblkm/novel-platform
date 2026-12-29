@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "墨衡 · 番茄榜单采集助手",
+  "version": "1.0.0",
+  "description": "在番茄小说榜单页一键采集当前可见榜单条目并推送至本地墨衡工作台，自动评估实证模板保鲜度。",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": [
+    "https://fanqienovel.com/*",
+    "http://127.0.0.1:8000/*",
+    "http://localhost:8000/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1:5173/*",
+        "http://localhost:5173/*"
+      ],
+      "js": ["content_moheng.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://fanqienovel.com/*"
+      ],
+      "js": ["content_fanqie.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "墨衡 · 番茄榜单采集"
+  }
+}
