@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "墨衡 · 番茄榜单采集助手",
-  "version": "1.0.0",
-  "description": "在番茄小说榜单页一键采集当前可见榜单条目并推送至本地墨衡工作台，自动评估实证模板保鲜度。",
-  "permissions": ["activeTab", "scripting"],
+  "name": "墨衡创作助手（榜单采集 + 平台草稿）",
+  "version": "1.1.0",
+  "description": "在番茄小说榜单页一键采集当前可见榜单条目并推送至本地墨衡工作台；在番茄作家后台安全填充待发草稿标题与正文（绝不自动发布）。",
+  "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [
     "https://fanqienovel.com/*",
     "http://127.0.0.1:8000/*",
@@ -27,10 +27,17 @@
       ],
       "js": ["content_fanqie.js"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://fanqienovel.com/main/writer/*"
+      ],
+      "js": ["content_fanqie_writer.js"],
+      "run_at": "document_idle"
     }
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "墨衡 · 番茄榜单采集"
+    "default_title": "墨衡创作助手"
   }
 }
