@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+import io
+import json
+import zipfile
+
 import pytest
 
 from app.core.errors import ApiError, NotFoundError
 from app.plugins.publisher.adapters import clean_fanqie_body, clean_fanqie_title
 from app.plugins.publisher.service import (
+    bind_chapter_url,
+    get_bound_chapter_url,
     get_staged_draft_payload,
     list_platforms,
     prepare_publish_drafts,
 )
+from app.plugins.rank_radar.service import DEFAULT_EXTENSION_DIR, build_extension_zip
 
 
 def test_list_platforms_contains_fanqie_and_planned():
@@ -93,3 +101,47 @@ async def test_prepare_rejects_disabled_platform():
 def test_get_staged_draft_payload_missing_token_raises_404():
     with pytest.raises(NotFoundError):
         get_staged_draft_payload("pub_nonexistent_token")
+
+
+@pytest.mark.asyncio
+async def test_bind_chapter_url_persistence_and_prepare_returns_direct_url(tmp_path: Path):
+    bindings_file = tmp_path / "publisher_bindings.json"
+    direct_url = "https://fanqienovel.com/main/writer/book-123/publish/new"
+
+    assert get_bound_chapter_url("book-123", "fanqie", bindings_path=bindings_file) is None
+
+    saved = bind_chapter_url(
+        book_id="book-123",
+        platform="fanqie",
+        target_url=direct_url,
+        bindings_path=bindings_file,
+    )
+    assert saved["target_url"] == direct_url
+    assert bindings_file.is_file()
+    assert get_bound_chapter_url("book-123", "fanqie", bindings_path=bindings_file) == direct_url
+
+    prepared = await prepare_publish_drafts(
+        None,
+        workspace_id="ws-1",
+        platform="fanqie",
+        book_id="book-123",
+        book_title="问道沧溟",
+        chapters=[{"chapter_number": 1, "title": "第1章 初章", "content": "正文内容"}],
+        bindings_path=bindings_file,
+    )
+    assert prepared["book_id"] == "book-123"
+    assert prepared["book_title"] == "问道沧溟"
+    assert prepared["target_chapter_url"] == direct_url
+
+    pulled = get_staged_draft_payload(prepared["draft_token"])
+    assert pulled["target_chapter_url"] == direct_url
+    assert pulled["book_title"] == "问道沧溟"
+
+
+def test_extension_zip_manifest_version_is_1_2_0():
+    raw_zip = build_extension_zip(DEFAULT_EXTENSION_DIR)
+    with zipfile.ZipFile(io.BytesIO(raw_zip), "r") as zf:
+        names = set(zf.namelist())
+        assert "content_fanqie_writer.js" in names
+        manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+        assert manifest["version"] == "1.2.0"

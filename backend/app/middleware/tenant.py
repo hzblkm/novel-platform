@@ -26,6 +26,7 @@ class TenantMiddleware(BaseHTTPMiddleware):
                 "/api/v1/plugins/rank-radar/",
                 "/api/v1/plugins/rank-snapshots/import",
                 "/api/v1/plugins/publisher/payload/",
+                "/api/v1/plugins/publisher/bind-url",
             )
         ):
             return await call_next(request)
