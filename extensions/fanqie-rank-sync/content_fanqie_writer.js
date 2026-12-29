@@ -61,10 +61,28 @@
     return el.offsetParent !== null || el.getClientRects().length > 0
   }
 
-  function findChapterNumberInput() {
+  function isBetweenDiAndZhang(el) {
+    if (!el) return false
+    const prevText = (
+      (el.previousSibling?.textContent || '') +
+      (el.previousElementSibling?.textContent || '')
+    ).replace(/\s+/g, '')
+    const nextText = (
+      (el.nextSibling?.textContent || '') +
+      (el.nextElementSibling?.textContent || '')
+    ).replace(/\s+/g, '')
+    return prevText.includes('第') && nextText.includes('章')
+  }
+
+  function findChapterNumberInput(titleEl) {
     const selectors = [
       'input[placeholder*="章节号"]',
+      'input[placeholder*="章号"]',
       'input[placeholder*="序号"]',
+      'input[placeholder*="数字"]',
+      'input[aria-label*="章号"]',
+      'input[aria-label*="章节号"]',
+      'input[aria-label*="数字"]',
       'input[name*="chapterNum" i]',
       'input[name*="chapter_num" i]',
       '.chapter-index input',
@@ -72,9 +90,42 @@
     ]
     for (const sel of selectors) {
       const el = document.querySelector(sel)
-      if (isVisible(el)) return el
+      if (el && el !== titleEl && isVisible(el)) return el
+    }
+
+    // Heuristic for Fanqie's dual-input header: "第 [chap-num] 章" + "[title 0/30]"
+    const containers = []
+    if (titleEl?.parentElement) containers.push(titleEl.parentElement)
+    if (titleEl?.parentElement?.parentElement) containers.push(titleEl.parentElement.parentElement)
+
+    for (const container of containers) {
+      const containerText = (container.textContent || '').replace(/\s+/g, '')
+      const inputs = Array.from(container.querySelectorAll('input')).filter(
+        (el) => el !== titleEl && isVisible(el)
+      )
+      for (const el of inputs) {
+        if (titleEl && !(el.compareDocumentPosition(titleEl) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+          continue
+        }
+        const meta = `${el.getAttribute('placeholder') || ''} ${el.getAttribute('aria-label') || ''}`
+        const rectWidth = el.getBoundingClientRect ? el.getBoundingClientRect().width : 0
+        const hasLabelHint = /(章号|章节号|序号|数字)/.test(meta)
+        const hasDiZhangWrap = isBetweenDiAndZhang(el)
+        const isNarrowInDiZhangRow =
+          rectWidth > 0 && rectWidth <= 140 && containerText.includes('第') && containerText.includes('章')
+        if (hasDiZhangWrap || hasLabelHint || isNarrowInDiZhangRow) {
+          return el
+        }
+      }
     }
     return null
+  }
+
+  function isLikelyChapterNumberInput(el) {
+    if (!el) return false
+    const meta = `${el.getAttribute('placeholder') || ''} ${el.getAttribute('aria-label') || ''} ${el.getAttribute('name') || ''}`
+    if (/(章号|章节号|序号|数字|chapterNum|chapter_num)/i.test(meta)) return true
+    return isBetweenDiAndZhang(el)
   }
 
   function findTitleInput() {
@@ -82,12 +133,23 @@
       'input[placeholder*="标题"]',
       'input[placeholder*="章节名"]',
       'input[name*="title" i]',
+      'input[maxlength="30"]',
       '.chapter-title input',
       '[class*="title"] input',
     ]
     for (const sel of selectors) {
-      const el = document.querySelector(sel)
-      if (isVisible(el)) return el
+      const candidates = Array.from(document.querySelectorAll(sel)).filter(
+        (el) => isVisible(el) && !isLikelyChapterNumberInput(el)
+      )
+      if (candidates.length === 1) return candidates[0]
+      if (candidates.length > 1) {
+        candidates.sort((a, b) => {
+          const wa = a.getBoundingClientRect ? a.getBoundingClientRect().width : 0
+          const wb = b.getBoundingClientRect ? b.getBoundingClientRect().width : 0
+          return wb - wa
+        })
+        return candidates[0]
+      }
     }
     return null
   }
@@ -172,16 +234,19 @@
   }
 
   function fillDraftIntoEditor(chapter) {
-    const numEl = findChapterNumberInput()
     const titleEl = findTitleInput()
+    const numEl = findChapterNumberInput(titleEl)
     const bodyEl = findBodyEditor()
     const { chapterNumber, cleanTitle } = splitChapterTitle(chapter.title, chapter.chapter_number)
 
+    let filledChapterNum = false
     let filledTitle = false
     let filledBody = false
 
     if (numEl && chapterNumber) {
+      numEl.focus()
       setNativeValue(numEl, chapterNumber)
+      filledChapterNum = true
     }
 
     if (titleEl) {
@@ -215,6 +280,7 @@
     }
 
     return {
+      filledChapterNum,
       filledTitle,
       filledBody,
       split: { chapterNumber, cleanTitle },
