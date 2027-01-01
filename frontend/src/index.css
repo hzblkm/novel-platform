@@ -3,7 +3,9 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
+  /* ==================== 墨衡素宣（Ink Paper） ==================== */
+  :root,
+  :root[data-theme="ink-paper"] {
     --background: 40 20% 97%;
     --foreground: 24 10% 11%;
 
@@ -32,6 +34,112 @@
     --paper: 42 33% 98%;
     --paper-surface: 40 24% 96%;
 
+    --workbench-sidebar: 40 18% 95%;
+    --workbench-tabbar: 40 22% 96%;
+    --workbench-statusbar: 40 18% 94%;
+    --workbench-nav-active-bg: 222 33% 18%;
+    --workbench-nav-active-fg: 40 20% 98%;
+    --workbench-nav-active-border: 222 33% 18%;
+    --workbench-highlight-bg: 222 25% 18% / 0.08;
+
+    --editor-text: #1c1917;
+    --editor-caret: #1e293b;
+    --editor-placeholder: #a8a29e;
+
+    --radius: 0.5rem;
+  }
+
+  /* ==================== 暖笺朱砂（Cinnabar Scroll） ==================== */
+  :root[data-theme="cinnabar-scroll"] {
+    /* 暖米纸底 #FAF5EA */
+    --background: 41 57% 95%;
+    --foreground: 24 18% 15%;
+
+    --card: 42 52% 97%;
+    --card-foreground: 24 18% 15%;
+
+    /* 朱砂红主色 #C83E2B */
+    --primary: 7 65% 48%;
+    --primary-foreground: 42 52% 98%;
+
+    --secondary: 39 40% 90%;
+    --secondary-foreground: 24 18% 18%;
+
+    --muted: 39 36% 90%;
+    --muted-foreground: 28 12% 42%;
+
+    --accent: 36 42% 88%;
+    --accent-foreground: 24 20% 14%;
+
+    --destructive: 0 72% 48%;
+    --destructive-foreground: 42 52% 98%;
+
+    --border: 36 28% 83%;
+    --input: 36 26% 80%;
+    --ring: 7 65% 48%;
+
+    --paper: 42 62% 98%;
+    --paper-surface: 41 52% 94%;
+
+    /* 浅米侧栏 #F4ECDC */
+    --workbench-sidebar: 40 50% 91%;
+    --workbench-tabbar: 40 44% 93%;
+    --workbench-statusbar: 39 42% 89%;
+    --workbench-nav-active-bg: 7 68% 95%;
+    --workbench-nav-active-fg: 7 68% 36%;
+    --workbench-nav-active-border: 7 62% 62%;
+    --workbench-highlight-bg: 7 65% 48% / 0.1;
+
+    --editor-text: #2a211a;
+    --editor-caret: #c83e2b;
+    --editor-placeholder: #a49480;
+
+    --radius: 0.5rem;
+  }
+
+  /* ==================== 夜读松烟（Night Study） ==================== */
+  :root[data-theme="night-study"] {
+    color-scheme: dark;
+    --background: 28 12% 11%;
+    --foreground: 38 22% 88%;
+
+    --card: 28 11% 14%;
+    --card-foreground: 38 22% 88%;
+
+    --primary: 8 62% 58%;
+    --primary-foreground: 30 15% 98%;
+
+    --secondary: 28 10% 19%;
+    --secondary-foreground: 38 18% 86%;
+
+    --muted: 28 10% 18%;
+    --muted-foreground: 32 10% 62%;
+
+    --accent: 28 12% 22%;
+    --accent-foreground: 38 22% 92%;
+
+    --destructive: 0 65% 56%;
+    --destructive-foreground: 0 0% 98%;
+
+    --border: 28 10% 24%;
+    --input: 28 10% 26%;
+    --ring: 8 62% 58%;
+
+    --paper: 28 11% 13%;
+    --paper-surface: 28 12% 10%;
+
+    --workbench-sidebar: 28 12% 12%;
+    --workbench-tabbar: 28 12% 13%;
+    --workbench-statusbar: 28 12% 10%;
+    --workbench-nav-active-bg: 8 52% 22%;
+    --workbench-nav-active-fg: 16 80% 84%;
+    --workbench-nav-active-border: 8 55% 48%;
+    --workbench-highlight-bg: 8 62% 58% / 0.16;
+
+    --editor-text: #e6dfd3;
+    --editor-caret: #e07a5f;
+    --editor-placeholder: #7a7066;
+
     --radius: 0.5rem;
   }
 
@@ -47,8 +155,68 @@
   }
 
   body {
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    transition: background-color 180ms ease, color 180ms ease;
   }
+}
+
+/* ==================== 工作台导航语义工具类 ==================== */
+.workbench-sidebar-surface {
+  background-color: hsl(var(--workbench-sidebar));
+}
+
+.workbench-tabbar-surface {
+  background-color: hsl(var(--workbench-tabbar));
+}
+
+.workbench-statusbar-surface {
+  background-color: hsl(var(--workbench-statusbar));
+}
+
+.workbench-nav-active {
+  background-color: hsl(var(--workbench-nav-active-bg));
+  color: hsl(var(--workbench-nav-active-fg));
+  border-color: hsl(var(--workbench-nav-active-border));
+}
+
+/* ==================== 夜读松烟下兼容旧子组件硬编码浅色 ==================== */
+:root[data-theme="night-study"] .text-stone-950,
+:root[data-theme="night-study"] .text-stone-900,
+:root[data-theme="night-study"] .text-stone-800 {
+  color: hsl(38 22% 88%);
+}
+
+:root[data-theme="night-study"] .text-stone-700,
+:root[data-theme="night-study"] .text-stone-600 {
+  color: hsl(34 14% 74%);
+}
+
+:root[data-theme="night-study"] .text-stone-500 {
+  color: hsl(32 10% 60%);
+}
+
+:root[data-theme="night-study"] .bg-white,
+:root[data-theme="night-study"] .bg-white\/90,
+:root[data-theme="night-study"] .bg-white\/80 {
+  background-color: hsl(var(--card));
+}
+
+:root[data-theme="night-study"] .bg-stone-50,
+:root[data-theme="night-study"] .bg-stone-100 {
+  background-color: hsl(var(--muted));
+}
+
+:root[data-theme="night-study"] .border-stone-200,
+:root[data-theme="night-study"] .border-stone-300 {
+  border-color: hsl(var(--border));
+}
+
+:root[data-theme="night-study"] input,
+:root[data-theme="night-study"] textarea,
+:root[data-theme="night-study"] select {
+  color: hsl(var(--foreground));
 }
 
 /* Custom sleek scrollbars for writing studio */
@@ -70,16 +238,24 @@
   background: rgba(120, 113, 108, 0.42);
 }
 
+:root[data-theme="night-study"] ::-webkit-scrollbar-thumb {
+  background: rgba(214, 200, 180, 0.22);
+}
+
+:root[data-theme="night-study"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(214, 200, 180, 0.38);
+}
+
 /* ==================== TipTap ProseMirror Editorial Canvas ==================== */
 .novel-editor-content .ProseMirror {
   outline: none;
   min-height: 460px;
   padding-bottom: 140px;
-  color: #1c1917;
+  color: var(--editor-text);
   font-size: 16.5px;
   line-height: 1.95;
   letter-spacing: 0.015em;
-  caret-color: #1e293b;
+  caret-color: var(--editor-caret);
 }
 
 .novel-editor-content .ProseMirror p {
@@ -93,7 +269,7 @@
 .novel-editor-content .ProseMirror p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;
-  color: #a8a29e;
+  color: var(--editor-placeholder);
   pointer-events: none;
   height: 0;
   text-indent: 0;
@@ -142,6 +318,42 @@
 .pm-deslop-highlight.pm-issue-active {
   background-color: rgba(204, 251, 241, 0.95) !important;
   box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.45);
+}
+
+/* 夜读松烟暗色模式下编辑器审校高亮 */
+:root[data-theme="night-study"] .pm-gate-warning {
+  background-color: rgba(217, 119, 6, 0.18);
+  box-shadow: inset 3px 0 0 0 #f59e0b;
+}
+
+:root[data-theme="night-study"] .pm-gate-warning:hover {
+  background-color: rgba(217, 119, 6, 0.28);
+}
+
+:root[data-theme="night-study"] .pm-gate-inline {
+  background-color: rgba(245, 158, 11, 0.28);
+  border-bottom-color: #fbbf24;
+  color: #fef3c7;
+}
+
+:root[data-theme="night-study"] .pm-deslop-highlight {
+  background-color: rgba(20, 184, 166, 0.2);
+  border-bottom: 2px dashed #2dd4bf;
+  color: #ccfbf1;
+}
+
+:root[data-theme="night-study"] .pm-deslop-highlight:hover {
+  background-color: rgba(20, 184, 166, 0.32);
+}
+
+:root[data-theme="night-study"] .pm-issue-active {
+  background-color: rgba(245, 158, 11, 0.34) !important;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.55);
+}
+
+:root[data-theme="night-study"] .pm-deslop-highlight.pm-issue-active {
+  background-color: rgba(20, 184, 166, 0.38) !important;
+  box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.58);
 }
 
 /* Streaming tail pulse caret */

@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1 import books, chapters, evals, open_loops, pending, settings, workflows
+from app.api.v1 import books, chapters, evals, open_loops, pending, settings, story_bible, workflows
 from app.modules.ledger.archive_router import router as archive_router
 from app.modules.outline.router import router as outline_router
 from app.modules.prewriting.guided_router import router as guided_router
@@ -16,6 +16,7 @@ router.include_router(books.router)
 router.include_router(chapters.router)
 router.include_router(workflows.router)
 router.include_router(open_loops.router)
+router.include_router(story_bible.router)
 router.include_router(archive_router)
 router.include_router(pending.router)
 router.include_router(settings.router)

@@ -24,6 +24,10 @@ class ChapterReviewRunPayload(BaseModel):
     model_profile_id: str | None = None
 
 
+class ChapterAnalyzePayload(BaseModel):
+    model_profile_id: str | None = None
+
+
 @router.post(
     "/books/{book_id}/chapters/{num}/workflow/start",
     response_model=WorkflowStartResponse,
@@ -567,4 +571,25 @@ async def batch_audit_chapters_endpoint(
         skill_overrides=payload.skill_overrides,
         model_profile_id=payload.model_profile_id,
         normalize_format=payload.normalize_format,
+    )
+
+
+@router.post("/books/{book_id}/chapters/{num}/analyze")
+async def analyze_chapter_endpoint(
+    book_id: UUID,
+    num: Annotated[int, Path(gt=0)],
+    store: StoreDep,
+    tenant: TenantDep,
+    payload: ChapterAnalyzePayload | None = Body(default=None),
+) -> dict[str, Any]:
+    """Two-tier single-chapter quality analysis (deterministic + optional LLM critique)."""
+    from app.modules.pipeline.chapter_analyze import analyze_chapter_quality
+
+    return await analyze_chapter_quality(
+        store,
+        workspace_id=tenant.workspace_id,
+        user_id=tenant.user_id,
+        book_id=str(book_id),
+        chapter_num=num,
+        model_profile_id=payload.model_profile_id if payload else None,
     )
