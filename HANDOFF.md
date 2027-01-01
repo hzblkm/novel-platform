@@ -2,7 +2,7 @@
 
 > **项目**：墨衡 Novel Platform（长篇网文 AI 写作平台）  
 > **仓库路径**：`D:\workspace\novel-platform`（GitHub：`hzblkm/novel-platform`，当前可见性：**PUBLIC**）  
-> **当前基线**：`main` @ `7f4ab48`（最新里程碑标签：**`v1.2.0`**；前序标签：`v0.1.0-ma`、`v1.0.0-mvp`、`v1.0.1`、`v1.0.2`、`v1.1.0-w6`、`v1.1.1`、`v1.1.2`）  
+> **当前基线**：`main`（最新里程碑标签：**`v1.3.0`**；前序标签：`v0.1.0-ma`、`v1.0.0-mvp`、`v1.0.1`、`v1.0.2`、`v1.1.0-w6`、`v1.1.1`、`v1.1.2`、`v1.2.0`）  
 > **面向对象**：接手本项目的后续开发者或 AI Agent（如 Orca）
 
 ---
@@ -19,7 +19,7 @@
 
 ---
 
-## 2. 当前项目状态与已验收里程碑（W1–W6 & v1.1.2–v1.2.0）
+## 2. 当前项目状态与已验收里程碑（W1–W6 & v1.1.2–v1.3.0）
 
 ### 后端 (`backend/`)
 - **技术栈**：Python 3.12 + FastAPI + SQLAlchemy 2.0 (async) + Alembic + ARQ (Redis) + LiteLLM + 官方 Python `mcp` SDK
@@ -50,9 +50,14 @@
     - **P1 技法资产、归档降噪与量化文风**：新增工作区级 `writing_skills` 与 3 槽位挂载（`outline_rhythm` / `prose_dialogue` / `deslop_polish`）、优先级锁与 BYOK 透传（`0006_p1_writing_skills`）；新增卷/实体/伏笔归档降噪与 `locked` 豁免（`0007_p1_volume_archive`）；新增 `StyleMetricsTarget` 量化文风区间与纯规则章后 `style_drift` 旁路偏移检测。
     - **P2 拆书卡片化、批量消痕与单章临时覆盖**（零新增迁移）：`single_deconstruct` 输出 5 类定量离散卡与 `sample_scope`；[`pack_importer.py`](./backend/app/plugins/skills/pack_importer.py) 支持纯标准库导入 100 章+ 外部 `.zip` 拆书包（防 Zip Slip、流式限额、`state.json` 漏卷容错、节拍 `dict` 可读中文格式化 `7f4ab48`）并一键沉淀带 `tags` 的 Skill；新增 `POST /api/v1/books/{book_id}/chapters/batch-audit` 只读预审/消痕改写预览与双栏 Diff/TXT 导出；支持 Skill 页内直编、标签筛选与单章临时 `skill_overrides` 覆盖。
     - **P3 多模型路由与创作地图**（零新增迁移）：在 `workspaces.settings` 新增 `model_profiles`（最多 12 个，独立 Key AES-256-GCM 加密存 `user_api_keys` 且脱敏回显）与三档 `task_routing`（`outline_plan` / `draft_bulk` / `polish_climax`），新增 `GET/PUT /api/v1/settings/model-routing` 及 `workflow/start`、`review/run`、`batch-audit` 的 `model_profile_id` 临时覆盖与脱敏 `resolved_llm` 元数据。
+  - **v1.3.0 工作台升级、故事圣经可视化与番茄生态插件（`eb509a2..f400433`，零新增迁移）**：
+    - **双层混合故事圣经 API**（[`backend/app/api/v1/story_bible.py`](./backend/app/api/v1/story_bible.py)）：`GET /api/v1/books/{book_id}/story-bible` 聚合最新 15 维 `fact_snapshots`、`workspaces.settings["story_bible_profiles"]` 静态底稿、`open_loops` 及实体锁/归档态；`PUT /api/v1/books/{book_id}/story-bible/profiles` 强校验 `If-Match` 乐观锁（409）；`POST /api/v1/books/{book_id}/open-loops` 支持自动递增 `LOOP-001` 或自定义编号新建伏笔。
+    - **单章质量诊断引擎**（[`backend/app/modules/pipeline/chapter_analyze.py`](./backend/app/modules/pipeline/chapter_analyze.py)）：`POST /api/v1/books/{book_id}/chapters/{num}/analyze` 提供确定性 5 维评分（节奏/钩子/张力/人物一致性/文笔）+ 可选单次 LLM 深度点评（无 Key/异常自动优雅降级至 `analysis_mode="deterministic"`）。
+    - **番茄生态插件链**（`d961391..f0bad3c`）：新增 `rank_radar` 与 `publisher` 后端插件及 Chrome MV3 `extensions/fanqie-rank-sync`（升级至 v1.2.0 智能填充、独立章号与标题清洗、绑定直达 URL 持久化）。
+    - **审校与重同步修复**（`5f40f63`、`f207a59`）：修复中文分钟解析及引号内截止时间导致的 `time_regression` 误报；修复 `snapshot/resync` 占位符覆写与统一 LLM 路由。
 - **测试状态**：
-  - `v1.2.0` 全量 `LLM_MOCK_MODE=true` `uv run pytest -q` 实测 **170 passed**（隔离库 `novel_test`，绝不清空开发库 `novel_db`）；
-  - `alembic current`：`0007_p1_volume_archive (head)`，覆盖 `0001`–`0007`（`v15`–`v21`），无漂移。
+  - `v1.3.0` 全量 `pytest app/tests` 实测 **193 passed / 0 failed**（含新增 `test_story_bible_api.py` 4 项与 `test_chapter_analyze.py` 3 项，隔离库 `novel_test`）；
+  - `alembic current`：`0007_p1_volume_archive (head)`，覆盖 `0001`–`0007`（`v15`–`v21`），`v1.3.0` 零新增迁移。
 
 ### 前端 (`frontend/`)
 - **技术栈**：React 18 + TypeScript + Vite SPA + TailwindCSS + shadcn/ui + TipTap (ProseMirror) + Zustand + TanStack Query
@@ -63,7 +68,13 @@
   - [`OutlineStudioDrawer.tsx`](./frontend/src/features/outline/OutlineStudioDrawer.tsx) 支持待撰写 L3 悬停单删与顶部「批量清理待撰写」确认面板（已于 `17b16b2` 修复 Hooks 顺序白屏）；
   - [`prewriting.ts`](./frontend/src/api/prewriting.ts) 已兼容字符串与历史单字数组的 `secret_or_flaw` 渲染；
   - 已完成两层顶栏 IA 重构（一级固定 `作品 | 立项 | 资产库 | 设置`）、右栏 `待确认 (N)` 与「撤销本轮」、书架删书二次确认、左栏快捷实体锁定与归档开关、中栏「＋ 挂载 Skill」3 槽位挂载与「仅本章生效」临时覆盖、Skill 库页内直编与标签筛选、`DeconstructCardsPanel` 与外部 ZIP 导入入口、`BatchDeslopAuditModal` 双栏对照/「只看改动」/「同步滚动」/导出 TXT、`ModelRoutingPanel` 与「本章临时切模型」、以及右上角 `?` 4 步创作地图抽屉（`GuideMapDrawer.tsx`）与可关闭空态引导；
-  - `npm --prefix frontend run build`（`tsc -b && vite build`）**0 错误通过**。
+  - **`v1.3.0` 新版沉浸式工作台与可视化视图**：
+    - 三套一键切换主题（`cinnabar-scroll` 暖笺朱砂 / `ink-paper` 墨衡素宣 / `night-study` 夜读松烟，`localStorage` 持久化）；
+    - 独立 `useWorkbenchStore` 多标签状态管理：`WorkbenchNavSidebar`（4 模式图标切换：导航 / 卷章树 / 全书速搜 / 15 维快照）、`WorkspaceTabBar`（多标签页签 + 精简书内工具）、`WorkbenchStatusBar` + `WorkflowLogDrawer`（书架、运行日志、恢复界面、主题与 API 状态胶囊）；
+    - 独立 `BookshelfHomeView`（书架首页仪表盘与快速开篇 CTA）与 `WorldBiblePageView`（整页世界观圣经）；
+    - Phase 2 可视化：`CharacterCardsView`、`RelationshipGraphView`（`@xyflow/react`）、`FactionsView`、`ForeshadowingBoardView`、`StyleLabView`；
+    - Phase 3 单章闭环与状态总览：`ChapterPolishView`（双栏精修对照与逐段采纳写回）、`ChapterAnalyzeView`（5 维诊断报告与段落定位）、`StoryStatusView`（时间轴/信息差/誓言倒计时/脏快照巡检）；
+  - `npm --prefix frontend run build`（`tsc -b && vite build`）**0 错误通过**；Playwright Chromium LIVE 联调实测 **15/15 通过**（0 控制台报错、0 请求失败）。
 
 ### 容器与评测 (`docker-compose.yml` / `evals/`)
 - **生产打包**：[`backend/Dockerfile`](./backend/Dockerfile)（多阶段 `uv` 构建，单镜像支持 `api` 与 `worker`）+ [`docker-compose.yml`](./docker-compose.yml)（含 `postgres`、`redis`、`minio`、`api`、`worker` 及健康检查）。
@@ -82,6 +93,8 @@
    - `v1.1.2` 发版已清理完全合入 `main` 的 4 个 `feat/*` 历史分支（`feat/backend-core`、`feat/frontend-ui`、`feat/ma-integration`、`feat/w3-fullstack-persistence`）；本地仍保留 `hzblkm/w1-outline` ~ `hzblkm/w6-consistency-and-ux` worktree 分支，如需释放磁盘可后续按需移除 worktree。
 3. **公开仓库安全意识**：
    - `hzblkm/novel-platform` 当前为 **`PUBLIC`** 仓库，提交前务必确认不包含 `.env`、`frontend/.env.local`、私钥或任何明文 API Key。
+4. **`[BACKLOG]` 翻译当前章节（网文出海多语种翻译）**：
+   - 已明确暂缓、不纳入 `v1.3.0`。后续有明确出海需求时，可在左侧「创作中心」新增入口，后端基于 `workflows` 异步抽取 `fact_snapshots` 专有名词构建术语表（Glossary），前端提供双栏对照与译文导出。
 
 ---
 

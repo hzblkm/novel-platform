@@ -3,7 +3,7 @@
 长篇网文 AI 协同创作台（面向长篇连载的状态账本、流式正文、旁路审校与三级大纲工作台）。  
 关联 companion MCP 服务：`novel-radar`（负责榜单快照采集、高频梗提取与风格档案草拟；本仓库通过 [`contracts/trend_style_profile.schema.json`](./contracts/trend_style_profile.schema.json) 契约消费风格档案）。
 
-> **当前基线**：`main` @ `7f4ab48`（最新标签：`v1.2.0`，前序：`v0.1.0-ma` / `v1.0.0-mvp` / `v1.0.1` / `v1.0.2` / `v1.1.0-w6` / `v1.1.1` / `v1.1.2`）
+> **当前基线**：`main`（最新标签：`v1.3.0`，前序：`v0.1.0-ma` / `v1.0.0-mvp` / `v1.0.1` / `v1.0.2` / `v1.1.0-w6` / `v1.1.1` / `v1.1.2` / `v1.2.0`）
 
 ---
 
@@ -12,13 +12,14 @@
 | 层级 | 技术栈 |
 | --- | --- |
 | **Backend** (`backend/`) | Python 3.12 · FastAPI · SQLAlchemy 2.0 (async) · Alembic · ARQ (Redis) · LiteLLM · 官方 Python `mcp` SDK（Streamable HTTP `/mcp/`） |
-| **Frontend** (`frontend/`) | React 18 · TypeScript · Vite (纯 SPA) · TailwindCSS · shadcn/ui · TipTap (ProseMirror) · Zustand · TanStack Query |
+| **Frontend** (`frontend/`) | React 18 · TypeScript · Vite (纯 SPA) · TailwindCSS · shadcn/ui · TipTap (ProseMirror) · `@xyflow/react` · Zustand · TanStack Query |
 | **Database & Infra** | PostgreSQL 16 + `pgvector`（BGE-M3 1024 维 + `jieba` 中文分词 GIN）· Redis 7 · MinIO (S3 兼容) |
 
 ```text
 novel-platform/
 ├── backend/              # FastAPI API、ARQ Worker、写作 DAG、15 维账本、RAG、MCP Server 与 migrations/
-├── frontend/             # React 18 SPA（TipTap 编辑器、侧栏工作台、大纲抽屉、开书向导）
+├── frontend/             # React 18 SPA（多主题多标签工作台、TipTap 编辑器、故事圣经可视化、单章精修/诊断）
+├── extensions/           # Chrome MV3 扩展（fanqie-rank-sync：榜单同步 + 草稿箱智能填充 v1.2.0）
 ├── contracts/            # 【只读契约】schema.sql、openapi.yaml、mcp_schema.json、JSON Schema
 ├── evals/                # 一致性/节奏评测集与 HNSW 压测脚本（run_eval.py、benchmark_hnsw.py）
 ├── docs/                 # 设计规格与阶段计划（docs/plans/v1.5-prewriting-and-outline-spec.md 等）
@@ -30,7 +31,7 @@ novel-platform/
 
 ---
 
-## 2. 核心功能里程碑（W1–W6 & v1.1.2–v1.2.0）
+## 2. 核心功能里程碑（W1–W6 & v1.1.2–v1.3.0）
 
 | 里程碑 | 核心能力 |
 | --- | --- |
@@ -42,6 +43,16 @@ novel-platform/
 | **v1.1.1 (`750a6ac..483e7b6`)** | 零 LLM 连续性硬校验与局部 Patch、快照重同步护栏、Checkpoint 摘要与续批标题优化、草稿 L3 删除/批量清理、人物树与首行标题小修 |
 | **v1.1.2 (`0a5c43e..7150395`)** | 批量拆书与实证指标提取、轻量商业书名与简介生成器、`start-dev.bat` 迁移收口至 Alembic、`empirical_metrics` → `TrendStyleProfile` 一键联动 |
 | **v1.2.0 (`7150395..7f4ab48`)** | P0 待确认队列 / 核心卡锁定 / 整轮回滚 / 二层顶栏 IA、P1 三槽位 Writing Skills / 卷与实体归档降噪 / 文风偏移规则检测、P2 5 类拆书卡片 / 100 章+ ZIP 拆书导入 / 发书前批量去 AI 味双栏 Diff 与 TXT 导出 / Skill 页内直编与标签 / 单章临时 Skill 覆盖、P3 多模型档位与三档任务路由（含单章临时切模型）与 4 步创作地图抽屉 |
+| **v1.3.0 (`eb509a2..f400433`)** | **多主题多标签沉浸式工作台**（暖笺朱砂 / 墨衡素宣 / 夜读松烟三主题、左侧 4 模式控制台、多标签工作栏、底栏日志抽屉、独立书架首页与整页世界观圣经）、**双层混合故事圣经可视化**（`story-bible` 零迁移聚合/静态底稿 API、人物卡片墙、`@xyflow/react` 关系图谱、组织势力、四列伏笔看板、风格实验室）、**单章深度闭环与故事状态总览**（`POST /chapters/{num}/analyze` 5 维诊断、双栏精修工作台、时间线/信息差/誓言倒计时）、**番茄生态插件与 MV3 扩展 v1.2.0**（榜单雷达同步、草稿箱智能填充）、`time_regression` 与 `snapshot/resync` 误报/覆写修复 |
+
+### `v1.3.0` 已合入改动摘要（`v1.2.0 → v1.3.0`）
+
+- **多主题多标签沉浸式工作台（`f400433`）**：新增独立 `useWorkbenchStore` 与 3 套实时可切换主题（`cinnabar-scroll` 暖笺朱砂 / `ink-paper` 墨衡素宣 / `night-study` 夜读松烟，`localStorage` 持久化）；左侧导航控制台支持 4 模式切换（导航 / 卷章目录树 / 全书速搜 / 15 维事实锚点）；顶部紧凑多标签栏（支持章节页签与高频书内工具）；底部状态工具栏集成书架、运行日志抽屉、恢复界面、字数/版本、主题与模型路由胶囊；新增独立 `BookshelfHomeView`（书架首页 + 快速开篇 CTA + 近期章节速览）与 `WorldBiblePageView`（整页世界观圣经）。
+- **双层混合故事圣经可视化（`f400433`，零新增数据库迁移）**：采用「`workspaces.settings["story_bible_profiles"]` 静态底稿 + `fact_snapshots` / `open_loops` / 实体锁动态快照」双层混合架构，不改动只读 `contracts/schema.sql`。新增 `GET /api/v1/books/{book_id}/story-bible`、`PUT /api/v1/books/{book_id}/story-bible/profiles`（`If-Match` 409 乐观锁）与 `POST /api/v1/books/{book_id}/open-loops`；前端新增人物卡片墙（`CharacterCardsView`）、`@xyflow/react` 交互式关系图谱（`RelationshipGraphView`）、组织势力（`FactionsView`）、四列伏笔看板（`ForeshadowingBoardView`）与风格实验室（`StyleLabView`）。
+- **单章深度闭环与故事状态总览（`f400433`）**：后端新增 `chapter_analyze.py` 与 `POST /api/v1/books/{book_id}/chapters/{num}/analyze`（确定性 5 维指标 + 可选单次 LLM 点评，无 Key/异常优雅降级）；前端新增 `ChapterPolishView`（去 AI 味/文风重写双栏对照与逐段采纳写回）、`ChapterAnalyzeView`（综合得分与 5 维诊断，支持点击段落定位回编辑器）与 `StoryStatusView`（纵向时间线、秘密信息差、契约誓言与倒计时、全书脏快照巡检）。
+- **P3 番茄生态插件链与 MV3 扩展（`d961391..f0bad3c`）**：新增 `rank_radar` 榜单雷达插件、`publisher` 草稿箱推送插件（含 `bind-url` 直达持久化与书名元数据）及 Chrome MV3 `fanqie-rank-sync` 扩展（升级至 v1.2.0 智能填充、独立章号与标题清洗）；前端接入榜单同步入口、安装引导弹窗、模板新鲜度徽标与一键推送番茄草稿箱按钮。
+- **稳定性与准确性修复（`5f40f63`、`f207a59`）**：修复中文分钟解析及引号内截止时间导致的 `time_regression` 误报；修复 `snapshot/resync` 中占位符覆写与 LLM 路由统一。
+- **测试基线**：后端全量 `pytest app/tests` **193 passed / 0 failed**（`v1.2.0` 为 170 passed）；前端 `npm run build` 0 错误；LIVE 前后端联调 Playwright 15/15 实测通过。
 
 ### `v1.2.0` 已合入改动摘要（`v1.1.2 → v1.2.0`）
 
